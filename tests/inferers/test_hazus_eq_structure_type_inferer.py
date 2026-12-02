@@ -49,6 +49,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_eq_design_level_inferer impo
     assign_design_levels,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_eq_structure_type_inferer import (
+    LETTER_FALLBACKS,
     UNREINFORCED_MASONRY_TYPES,
     HazusEQStructureTypeInferer,
 )
@@ -1124,3 +1125,160 @@ def test_the_completion_outside_the_west_coast_is_refused() -> None:
     """Only the West Coast tables are completed."""
     with pytest.raises(ValueError, match='West Coast tables'):
         _inferer(state='Iowa', complete_tables=True)
+
+
+# ---------------------------------------------------------------------
+# structure types for a building type the cell gives no weight
+
+STEEL_RES1 = dict(HOME, BuildingType='S')
+CONCRETE_RES1 = dict(HOME, BuildingType='C')
+LATER_LEVELS = ('Low-Code', 'Moderate-Code', 'High-Code')
+
+
+@pytest.mark.parametrize(
+    ('design_level', 'expected'),
+    [
+        ('Pre-Code', (('S3', 'S5'), (1.0, 1.0))),
+        *[(level, (('S3',), (1.0,))) for level in LATER_LEVELS],
+    ],
+)
+def test_a_named_steel_res1_draws_from_its_fallback(
+    build_inventory: Callable[..., AssetInventory],
+    design_level: str,
+    expected: tuple,
+) -> None:
+    """A named RES1 with S draws S3 and S5 equally, S5 only at Pre-Code."""
+    features = dict(STEEL_RES1, DesignLevel=design_level)
+    inferer = _inferer(letter_fallback_assets={'a'})
+    verdict = inferer._resolve(features, set(), fallback=True)
+    inventory = build_inventory({'a': features})
+    assert inferer.check(inventory).loc['a', 'diagnosis'] == DIAGNOSIS_OK
+    assert (verdict.types, verdict.weights) == expected
+
+
+@pytest.mark.parametrize('design_level', ['Pre-Code', *LATER_LEVELS])
+def test_a_named_concrete_res1_draws_c2(
+    build_inventory: Callable[..., AssetInventory],
+    design_level: str,
+) -> None:
+    """A named RES1 with C draws C2 alone at every design level."""
+    features = dict(CONCRETE_RES1, DesignLevel=design_level)
+    inferer = _inferer(letter_fallback_assets={'a'})
+    verdict = inferer._resolve(features, set(), fallback=True)
+    inventory = build_inventory({'a': features})
+    assert inferer.check(inventory).loc['a', 'diagnosis'] == DIAGNOSIS_OK
+    assert (verdict.types, verdict.weights) == (('C2',), (1.0,))
+
+
+def test_an_unnamed_res1_with_a_fallback_letter_stays_infeasible(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """Assets the caller does not name are diagnosed as without the keyword."""
+    inventory = build_inventory(
+        {'steel': dict(STEEL_RES1), 'concrete': dict(CONCRETE_RES1)}
+    )
+    named_other = _inferer(letter_fallback_assets={'other'}).check(inventory)
+    default = _inferer().check(inventory)
+    assert all(default['diagnosis'] == DIAGNOSIS_INFEASIBLE)
+    assert named_other.equals(default)
+
+
+def test_a_named_asset_without_a_fallback_entry_stays_infeasible(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """MH on a RES1 and W on a two-story RES2 have no entry to draw from."""
+    inventory = build_inventory(
+        {
+            'manufactured': dict(HOME, BuildingType='MH'),
+            'wood': dict(STORE, OccupancyClass='RES2', BuildingType='W'),
+        }
+    )
+    inferer = _inferer(letter_fallback_assets={'manufactured', 'wood'})
+    assert all(inferer.check(inventory)['diagnosis'] == DIAGNOSIS_INFEASIBLE)
+
+
+def test_a_named_asset_with_weight_draws_as_an_unnamed_one(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """A RES1 with W draws W1 whether or not it is named."""
+    inventory = build_inventory(
+        {f'asset_{index}': dict(HOME, BuildingType='W') for index in range(20)}
+    )
+    named = _inferer(letter_fallback_assets=inventory.get_asset_ids())
+    drawn = named.draw(inventory)
+    assert set(drawn) == {'W1'}
+    assert drawn.equals(_inferer().draw(inventory))
+
+
+def test_the_fallback_draws_s5_half_the_time_and_repeats(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """At Pre-Code a named steel RES1 draws S5 with probability one half."""
+    sample = 2000
+    inventory = build_inventory(
+        {f'asset_{index}': dict(STEEL_RES1) for index in range(sample)}
+    )
+    ids = inventory.get_asset_ids()
+    drawn = _inferer(letter_fallback_assets=ids, world=1).draw(inventory)
+    share = (drawn == 'S5').sum() / sample
+    assert set(drawn) == set(LETTER_FALLBACKS[('RES1', 'S')])
+    assert share == pytest.approx(0.5, abs=4 * np.sqrt(0.25 / sample))
+    repeat = _inferer(letter_fallback_assets=ids, world=1).draw(inventory)
+    assert repeat.equals(drawn)
+
+
+def test_the_cell_queries_ignore_the_named_assets() -> None:
+    """``cell_is_unpublished`` and ``cell_fill`` answer as without the keyword."""
+    named = _inferer(complete_tables=True, letter_fallback_assets={'a'})
+    default = _inferer(complete_tables=True)
+    for features in (STEEL_RES1, SCHOOL):
+        assert named.cell_is_unpublished(features) == default.cell_is_unpublished(
+            features
+        )
+        assert named.cell_fill(features) == default.cell_fill(features)
+
+
+def test_a_frame_read_without_the_keyword_is_not_a_fallback_frame() -> None:
+    """``_read_frame`` sets ``fallback`` only when the caller asks."""
+    frame, failure = _inferer()._read_frame(dict(STEEL_RES1), set())
+    assert failure is None
+    assert frame.fallback is False
+
+
+def test_a_reordered_subset_of_named_assets_draws_alike(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """A named asset's draw does not depend on the other assets drawn with it."""
+    features = {f'asset_{index}': dict(STEEL_RES1) for index in range(200)}
+    whole = build_inventory(features)
+    part = build_inventory(
+        {key: features[key] for key in reversed(list(features)[::3])}
+    )
+    inferer = _inferer(letter_fallback_assets=whole.get_asset_ids())
+    drawn = inferer.draw(whole)
+    assert inferer.draw(part).equals(drawn[part.get_asset_ids()])
+
+
+def test_the_fallback_draws_differ_by_world(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """A named steel RES1 can draw S3 in one world and S5 in another."""
+    inventory = build_inventory(
+        {f'asset_{index}': dict(STEEL_RES1) for index in range(100)}
+    )
+    ids = inventory.get_asset_ids()
+    first = _inferer(letter_fallback_assets=ids, world=0).draw(inventory)
+    second = _inferer(letter_fallback_assets=ids, world=1).draw(inventory)
+    assert not first.equals(second)
+
+
+def test_outside_the_west_coast_a_named_steel_res1_stays_infeasible(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """In the Mid-West a named steel RES1 is infeasible, a concrete one draws C2."""
+    res1 = {'OccupancyClass': 'RES1', 'DesignLevel': 'Pre-Code'}
+    steel = build_inventory({'steel': dict(res1, BuildingType='S')})
+    concrete = build_inventory({'concrete': dict(res1, BuildingType='C')})
+    inferer = _inferer(state='Iowa', letter_fallback_assets={'steel', 'concrete'})
+    assert inferer.check(steel).loc['steel', 'diagnosis'] == DIAGNOSIS_INFEASIBLE
+    assert inferer.draw(concrete)['concrete'] == 'C2'

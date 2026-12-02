@@ -6,8 +6,9 @@ Hazus earthquake inventory tables
 Technical Manual, transcribed in ``hazus_rulesets.py``, each by a getter
 whose docstring names the manual table it transcribes. This page states
 which editions of the manual the tables come from, what the completion of
-the West Coast tables in ``hazus_table_completion.py`` rests on, and the
-scope of the rule on unreinforced structure types.
+the West Coast tables in ``hazus_table_completion.py`` rests on, the scope of
+the rule on unreinforced structure types, and the structure types BRAILS draws
+for building types that the ``RES1`` row gives no weight.
 
 The transcribed tables
 ----------------------
@@ -83,3 +84,25 @@ parameterizes them under Pre-Code and Low-Code only, nationwide, and the
 fragility library ships that bound. A caller who would apply it on the West
 Coast passes ``unreinforced_design_levels=('Pre-Code', 'Low-Code')`` to
 ``HazusEQStructureTypeInferer``.
+
+Building types without weight on RES1
+-------------------------------------
+
+The West Coast ``RES1`` rows give the steel structure types on the ``RES1`` type
+list, ``S3`` and ``S5``, no weight, and the rows of California and of most other
+states of the region give the concrete one, ``C2``, none either. An asset of the
+occupancy class ``RES1`` whose observed general building type is S (steel) or C
+(concrete) then has no structure type to draw. For the assets a caller names in
+``letter_fallback_assets``, ``LETTER_FALLBACKS`` gives such an asset ``S3`` and
+``S5`` for the building type S and ``C2`` for the building type C. These changes are
+specific to BRAILS, and no edition of the manual prints them. Each holds the structure
+types of its building type that the West Coast ``RES1`` type list carries, with equal
+weight where there are two, since the manual gives no weight to choose between them.
+
+The rule on unreinforced types applies as it does to a printed row: at a design level
+that does not admit ``S5`` (Pre-Code alone admits it on the West Coast, unless
+``unreinforced_design_levels`` gives another set), an asset of building type S draws
+``S3`` alone. The ``RES1`` type lists of the Mid-West and East Coast tables hold no
+steel structure type, so an asset of building type S there stays infeasible. An asset
+the caller does not name, and every other pair of occupancy class and building type
+that the cell gives no weight, stays infeasible.

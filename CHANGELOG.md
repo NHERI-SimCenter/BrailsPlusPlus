@@ -56,6 +56,12 @@ compiler runs. The README beside each module describes that module in full.
   draw from tables of the Hazus Inventory Technical Manual. The tables do not print
   71 West Coast mid-rise and high-rise cells, and `complete_tables=True` fills them.
   A state is given by its full name.
+- **A structure type for a building type the tables give no weight.**
+  `HazusEQStructureTypeInferer` takes `letter_fallback_assets`, the ids of assets
+  that draw from `LETTER_FALLBACKS`. Such a `RES1` asset draws there where the
+  tables give its building type no weight. On the West Coast, a `RES1` of building
+  type S draws `S3` or `S5` with equal weight at Pre-Code and `S3` at later design
+  levels, and one of building type C draws `C2`.
 - **Census and footprint inferers.** `ACSUnitBudget` places the ACS B25024 housing
   units of a block group on its footprints. `ACSYearBuiltSampler` and
   `YearBuiltSampler` draw construction years from ACS tables or around a tract
