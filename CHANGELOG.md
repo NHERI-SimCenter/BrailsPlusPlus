@@ -225,6 +225,10 @@ compiler runs. The README beside each module describes that module in full.
 - **The compiler cuts a B25034 table (year built) given in `CompilerInputs` to the
   rows of the footprints' block groups and tracts**, as it does a table it reads. A
   missing estimate in another row therefore no longer stops the compilation.
+- **`ACSUnitBudget` makes mobile homes only of footprints of 450 to 4,000 sq ft of
+  plan area**, the defaults of its new arguments `mh_min_area_sqft` and
+  `mh_max_area_sqft`. A footprint under 450 sq ft near a mobile-home park can
+  therefore be dropped.
 
 ---
 

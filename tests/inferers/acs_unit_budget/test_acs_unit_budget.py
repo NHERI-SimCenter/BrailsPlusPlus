@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import random
 from copy import deepcopy
@@ -70,6 +71,7 @@ from brails.inferers.acs_unit_budget.acs_unit_budget import (
     PURPOSE_UNIT_BUDGET,
     UnitBudgetResult,
 )
+from brails.scrapers.footprint_scraper import DEFAULT_MIN_AREA_SQFT
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.utils import Importer
 from brails.utils.source_updates import WITHHELD_COLUMNS, apply_to_sources
@@ -574,6 +576,20 @@ class TestDropped:
         result = budget(rows, []).allocate(targets, inventory({'r0': house(0, 50)}))
         assert result.dropped == ('flat',)
 
+    def test_mh_park_does_not_exempt_below_the_mobile_home_minimum(self) -> None:
+        """A park spares from the drop only targets of mh_min_area_sqft or more."""
+        rows = table({BG_A: {}})
+        # Sides of 6.3 m and 8 m give 427 and 689 sq ft.
+        targets = inventory(
+            {'tiny': empty(-300, 0, 6.3), 'near': empty(-300, 60, 8)}
+        )
+        reached = inventory({'r0': house(0, 0)})
+        result = budget(rows, [lonlat(*MH_PARK)]).allocate(targets, reached)
+        assert result.dropped == ('tiny',)
+        assert result.nonresidential == ('near',)
+        lower = budget(rows, [lonlat(*MH_PARK)], mh_min_area_sqft=400.0)
+        assert lower.allocate(targets, reached).dropped == ()
+
     def test_threshold_argument(self) -> None:
         """A threshold below the footprint's area keeps it."""
         result = run(threshold_sqft=600.0)
@@ -656,6 +672,51 @@ class TestMobileHomes:
         }
         assert mobile == expected
 
+    @pytest.mark.parametrize(
+        ('maximum', 'expected'),
+        [(4000.0, {'low', 'high'}), (None, {'low', 'high', 'over'})],
+    )
+    def test_plan_area_window(self, maximum: float | None, expected: set) -> None:
+        """A target becomes RES2 only at 450 to 4,000 sq ft; None sets no maximum."""
+        rows = table({BG_A: {'010': (9, 1)}})
+        # Sides of 6.3, 6.6, 19.2 and 19.4 m give 427, 469, 3,968 and 4,051 sq ft.
+        targets = inventory(
+            {
+                'under': empty(-490, 0, 6.3),
+                'low': empty(-470, 0, 6.6),
+                'high': empty(-440, 0, 19.2),
+                'over': empty(-400, 0, 19.4),
+            }
+        )
+        result = budget(rows, [lonlat(*MH_PARK)], mh_max_area_sqft=maximum).allocate(
+            targets, inventory({})
+        )
+        mobile = {
+            a for a, f in features_of(result.imputed).items() if f.get(OCC) == 'RES2'
+        }
+        assert mobile == expected
+
+    def test_plan_area_window_includes_its_bounds(self) -> None:
+        """A target at either bound becomes RES2, and one just outside does not."""
+        rows = table({BG_A: {'010': (2, 1)}})
+        targets = inventory({'low': empty(-470, 0, 8), 'high': empty(-440, 0, 15)})
+        parks = [lonlat(*MH_PARK)]
+        area = budget(rows, parks).allocate(targets, inventory({})).log
+        sqft = area.set_index('asset_id')['plan_area_sqft']
+        for low, high, expected in (
+            (sqft['low'], sqft['high'], {'low', 'high'}),
+            (sqft['low'] + 1e-6, sqft['high'] - 1e-6, set()),
+        ):
+            result = budget(
+                rows, parks, mh_min_area_sqft=low, mh_max_area_sqft=high
+            ).allocate(targets, inventory({}))
+            mobile = {
+                a
+                for a, f in features_of(result.imputed).items()
+                if f.get(OCC) == 'RES2'
+            }
+            assert mobile == expected
+
     def test_reached_res2_reduces_residual(self) -> None:
         """Reached RES2 units count against the mobile-home estimate."""
         rows = table({BG_A: {'010': (2, 1)}})
@@ -717,6 +778,21 @@ class TestRelabel:
         )
         assert result.withheld['asset_id'].tolist() == ['rp']
         assert set(result.diagnostic['bin']) >= {'1', 'total', 'mobile_home'}
+
+    def test_plan_area_window(self) -> None:
+        """A RES1 footprint above 4,000 sq ft is relabeled only without a maximum."""
+        rows = table({BG_A: {'010': (1, 1)}})
+        # A 19.4 m side gives 4,051 sq ft.
+        reached = inventory({'rp': house(-450, 0, 19.4)})
+        parks = [lonlat(*MH_PARK)]
+        result = budget(rows, parks).allocate(
+            inventory({}), reached, relabel_sources=RELABEL
+        )
+        assert result.withheld.empty
+        unbounded = budget(rows, parks, mh_max_area_sqft=None).allocate(
+            inventory({}), reached, relabel_sources=RELABEL
+        )
+        assert unbounded.withheld['asset_id'].tolist() == ['rp']
 
     def test_relabel_sources(self) -> None:
         """Only the named footprints are relabeled, under their source label."""
@@ -789,6 +865,22 @@ class TestNoAcs:
         assert kept.dropped == ()
         dropped = budget(rows, [], drop_without_acs=True).allocate(targets, reached)
         assert dropped.dropped == ('s',)
+
+    def test_drop_without_acs_near_a_park(self) -> None:
+        """Near a park, drop_without_acs drops a target only under the minimum."""
+        rows = table({})
+        reached = inventory(
+            {
+                f'c{i}': asset(0, 40 * i, 20.0, **in_bg(**{OCC: 'COM1', STORIES: 1}))
+                for i in range(5)
+            }
+        )
+        # Sides of 8 m and 6.3 m give 689 and 427 sq ft.
+        targets = inventory({'s': empty(30, 0, 8), 'tiny': empty(30, 40, 6.3)})
+        result = budget(rows, [lonlat(30, 20)], drop_without_acs=True).allocate(
+            targets, reached
+        )
+        assert result.dropped == ('tiny',)
 
 
 class TestReading:
@@ -1148,10 +1240,27 @@ class TestCapacityOrder:
 class TestArguments:
     """Unusable arguments raise."""
 
+    def test_mobile_home_minimum_is_the_footprint_floor(self) -> None:
+        """The default mobile-home minimum is the footprint scrapers' area floor."""
+        default = inspect.signature(ACSUnitBudget).parameters['mh_min_area_sqft']
+        assert default.default == DEFAULT_MIN_AREA_SQFT
+
     def test_negative_threshold(self) -> None:
         """A negative threshold raises."""
         with pytest.raises(ValueError, match='negative'):
             budget(table({}), [], threshold_sqft=-1.0)
+
+    @pytest.mark.parametrize(
+        ('window', 'match'),
+        [
+            ({'mh_min_area_sqft': -1.0}, 'negative'),
+            ({'mh_min_area_sqft': 500.0, 'mh_max_area_sqft': 400.0}, 'below'),
+        ],
+    )
+    def test_mobile_home_window(self, window: dict[str, float], match: str) -> None:
+        """A negative mobile-home minimum, or a maximum below it, raises."""
+        with pytest.raises(ValueError, match=match):
+            budget(table({}), [], **window)
 
     def test_unit_area_not_positive(self) -> None:
         """A gross area per unit of zero raises."""

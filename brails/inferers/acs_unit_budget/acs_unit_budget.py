@@ -65,6 +65,7 @@ from brails.constants import (
     STORIES_KEY,
     UNITS_KEY,
 )
+from brails.scrapers.footprint_scraper import DEFAULT_MIN_AREA_SQFT
 from brails.types.asset_inventory import Asset, AssetInventory, is_missing_value
 from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
 from brails.utils.source_updates import WITHHELD_COLUMNS
@@ -378,8 +379,11 @@ class ACSUnitBudget:
     reached footprints' units are subtracted: :meth:`allocate` makes some of them
     :data:`MOBILE_HOME_CLASS` mobile homes and some dwellings with an occupancy class
     of :data:`BIN_CLASSES` in each possible world, drops the small targets left and
-    passes the others to the non-residential stage. The README beside this module
-    states the method, the tables and the defaults.
+    passes the others to the non-residential stage. Only a footprint within
+    :attr:`mh_park_radius_m` of a mobile-home park point, with a plan area from
+    :attr:`mh_min_area_sqft` to :attr:`mh_max_area_sqft`, may become a mobile home.
+    Such a footprint is never dropped. The README beside this module states the
+    method, the tables and the defaults.
 
     Each target has a capacity, the whole number of units its gross area holds at
     :attr:`min_unit_area_sqft` square feet per unit. The gross area is the target's
@@ -420,6 +424,8 @@ class ACSUnitBudget:
         min_unit_area_sqft: float = 300.0,
         drop_without_acs: bool = False,
         per_bin: bool = False,
+        mh_min_area_sqft: float = DEFAULT_MIN_AREA_SQFT,
+        mh_max_area_sqft: float | None = 4000.0,
     ) -> None:
         """
         Configure the budget.
@@ -445,7 +451,8 @@ class ACSUnitBudget:
                 home nor a dwelling is dropped.
             mh_park_radius_m (float, optional):
                 The distance to a mobile-home park point in meters within which a
-                footprint may become a mobile home and is never dropped.
+                footprint may become a mobile home, and within which no footprint
+                that could become a mobile home is dropped.
             moe_factor (float, optional):
                 The multiple of the margin of error that bounds the diagnostic.
             min_unit_area_sqft (float, optional):
@@ -458,16 +465,23 @@ class ACSUnitBudget:
             per_bin (bool, optional):
                 Whether each bin's residual stands on its own instead of sharing the
                 block group's total deficit.
+            mh_min_area_sqft (float, optional):
+                The least plan area in square feet of a footprint that may become a
+                mobile home.
+            mh_max_area_sqft (float | None, optional):
+                The greatest plan area in square feet of a footprint that may become
+                a mobile home. ``None`` sets no greatest area.
 
         Raises:
             ValueError:
-                If a threshold, radius or factor is negative, the gross area per unit
-                is not positive, the table lacks a column, holds a GEOID that is not
-                a string of :data:`~brails.constants.GEOID_LENGTH` digits or repeats
-                one, a mobile-home park geometry is not a point, or a mobile-home
-                park array is not of longitude and latitude pairs, or ``imputer``
-                reads a status other than the residential occupancy classes, its
-                default.
+                If a threshold, radius, factor or ``mh_min_area_sqft`` is negative,
+                ``mh_max_area_sqft`` is below ``mh_min_area_sqft``, the gross area
+                per unit is not positive, the table lacks a column, holds a GEOID
+                that is not a string of :data:`~brails.constants.GEOID_LENGTH`
+                digits or repeats one, a mobile-home park geometry is not a point,
+                or a mobile-home park array is not of longitude and latitude pairs,
+                or ``imputer`` reads a status other than the residential occupancy
+                classes, its default.
         """
         status = (imputer.status_key, set(imputer.status_values))
         if status != (OCCUPANCY_KEY, set(UNIT_COUNT_CLASSES)):
@@ -477,10 +491,16 @@ class ACSUnitBudget:
                 f'{UNIT_COUNT_CLASSES}.'
             )
             raise ValueError(msg)
-        if min(threshold_sqft, mh_park_radius_m, moe_factor) < 0:
+        if min(threshold_sqft, mh_park_radius_m, moe_factor, mh_min_area_sqft) < 0:
             msg = (
-                'threshold_sqft, mh_park_radius_m and moe_factor must not be '
-                'negative.'
+                'threshold_sqft, mh_park_radius_m, moe_factor and mh_min_area_sqft '
+                'must not be negative.'
+            )
+            raise ValueError(msg)
+        if mh_max_area_sqft is not None and mh_max_area_sqft < mh_min_area_sqft:
+            msg = (
+                f'mh_max_area_sqft ({mh_max_area_sqft}) must not be below '
+                f'mh_min_area_sqft ({mh_min_area_sqft}).'
             )
             raise ValueError(msg)
         if not min_unit_area_sqft > 0:
@@ -496,6 +516,10 @@ class ACSUnitBudget:
         self.min_unit_area_sqft = float(min_unit_area_sqft)
         self.drop_without_acs = bool(drop_without_acs)
         self.per_bin = bool(per_bin)
+        self.mh_min_area_sqft = float(mh_min_area_sqft)
+        self.mh_max_area_sqft = (
+            None if mh_max_area_sqft is None else float(mh_max_area_sqft)
+        )
         self._rows = _read_b25024(b25024)
         mh_parks = _mh_park_lonlat(mh_park_points)
         self._mh_park_tree = (
@@ -810,6 +834,7 @@ class ACSUnitBudget:
             for a in group.target_ids
             if call.target_sites[a].mh_park_m <= self.mh_park_radius_m
             and call.target_sites[a].capacity >= 1
+            and self._fits_mobile_home(call.target_sites[a])
         ]
         relabel_sources = call.relabel_sources or {}
         for asset_id in group.reached_ids:
@@ -820,6 +845,7 @@ class ACSUnitBudget:
             if (
                 occupancy == RELABEL_CLASS
                 and site.mh_park_m <= self.mh_park_radius_m
+                and self._fits_mobile_home(site)
             ):
                 eligible.append((site.mh_park_m, str(asset_id), asset_id, True))
         eligible.sort(key=lambda item: (item[0], item[1]))
@@ -1202,9 +1228,28 @@ class ACSUnitBudget:
 
         return read
 
+    def _fits_mobile_home(self, site: _BudgetSite) -> bool:
+        """
+        Return whether a site's plan area lies within the bounds of a mobile home.
+
+        Args:
+            site (_BudgetSite):
+                The footprint's measures, of which the plan area is read.
+
+        Returns:
+            bool:
+                Whether its plan area in square feet is at least
+                :attr:`mh_min_area_sqft` and at most :attr:`mh_max_area_sqft`, both
+                bounds included.
+        """
+        area_sqft = site.area_m2 / UNIT_TO_METER['ft'] ** 2
+        return self.mh_min_area_sqft <= area_sqft and (
+            self.mh_max_area_sqft is None or area_sqft <= self.mh_max_area_sqft
+        )
+
     def _is_small(self, site: _BudgetSite) -> bool:
         """
-        Return whether a site may be dropped: small, beyond every mobile-home park.
+        Return whether a site is under the threshold and not exempted by a park.
 
         Args:
             site (_BudgetSite):
@@ -1212,12 +1257,14 @@ class ACSUnitBudget:
 
         Returns:
             bool:
-                Whether its plan area is under :attr:`threshold_sqft` and it lies
-                beyond :attr:`mh_park_radius_m` of every mobile-home park point.
+                Whether its plan area is under :attr:`threshold_sqft`, unless it lies
+                within :attr:`mh_park_radius_m` of a mobile-home park point and its
+                plan area is at least :attr:`mh_min_area_sqft`.
         """
-        return (
-            site.area_m2 / UNIT_TO_METER['ft'] ** 2 < self.threshold_sqft
-            and not site.mh_park_m <= self.mh_park_radius_m
+        area_sqft = site.area_m2 / UNIT_TO_METER['ft'] ** 2
+        return area_sqft < self.threshold_sqft and not (
+            site.mh_park_m <= self.mh_park_radius_m
+            and area_sqft >= self.mh_min_area_sqft
         )
 
 

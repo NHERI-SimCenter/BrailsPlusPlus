@@ -69,11 +69,10 @@ prefers the targets most likely to be residential, by a probability the
 observed-donor imputer computes for each target with the ``reached`` footprints
 as donors. In each possible world it gives the bins' structures and units to
 the dwellings in a random order weighted by gross area. A target that becomes
-neither a mobile home nor a dwelling is dropped when its plan area is under
-``threshold_sqft`` and it lies beyond ``mh_park_radius_m`` of every mobile-home
-park point, and passed on as non-residential otherwise. The section "Concepts"
-of ``brails/compilers/README.rst`` describes these terms under "Possible
-worlds" and "Donors".
+neither a mobile home nor a dwelling is dropped when it is small, as the next
+paragraph defines, and passed on as non-residential otherwise. The section "Concepts"
+of ``brails/compilers/README.rst`` describes these terms under "Possible worlds" and
+"Donors".
 
 ``allocate`` first measures every footprint, the targets and the reached alike:
 its plan area, its gross area and capacity as the class docstring defines
@@ -82,11 +81,11 @@ mobile-home park point, infinite for a footprint without area or where no point
 is given. The imputer then gives a residential probability, with the reached
 footprints as donors, to each target with area that lies in a block group with
 a budget or, under ``drop_without_acs``, is small. A target is small when its
-plan area is under ``threshold_sqft`` and it lies beyond ``mh_park_radius_m``
-of every mobile-home park point. A reached footprint's occupancy class is its
-``OccupancyClass``, and its units are its ``NumberOfUnits`` as
-``unit_contribution`` in ``brails/utils/unit_count_rules.py`` counts a
-record's.
+plan area is under ``threshold_sqft``, unless it lies within ``mh_park_radius_m`` of
+a mobile-home park point and its plan area is at least ``mh_min_area_sqft``. A
+reached footprint's occupancy class is its ``OccupancyClass``, and its units are its
+``NumberOfUnits`` as ``unit_contribution`` in ``brails/utils/unit_count_rules.py``
+counts a record's.
 
 The footprints are grouped by the block group they hold under
 ``BLOCKGROUP_GEOID``, and those without one form a group without a budget.
@@ -104,12 +103,13 @@ is the number of footprints made ``MOBILE_HOME_CLASS``, each with
 ascending order of the id as a string, from the footprints within
 ``mh_park_radius_m`` of a mobile-home park point: the targets with a capacity
 of at least one unit, and the reached ``RELABEL_CLASS`` footprints that
-``allocate`` names in ``relabel_sources``. A reached footprint made a mobile
-home keeps its source's unit count, so its capacity is not checked, and its
-occupancy class is withheld from its source. Where too few footprints qualify,
-the shortfall is recorded under ``GAP_MOBILE_HOME_SHORTFALL``. The mobile homes
-take no part in the steps that follow. The diagnostic's mobile-home rows are
-recorded here.
+``allocate`` names in ``relabel_sources``. Only footprints whose plan area is at
+least ``mh_min_area_sqft`` and at most ``mh_max_area_sqft`` qualify, the targets and
+the reached footprints alike. A reached footprint made a mobile home keeps its
+source's unit count, so its capacity is not checked, and its occupancy class is
+withheld from its source. Where too few footprints qualify, the shortfall is recorded
+under ``GAP_MOBILE_HOME_SHORTFALL``. The mobile homes take no part in the steps that
+follow. The diagnostic's mobile-home rows are recorded here.
 
 Each structure-size bin's residual is then its estimate less the units of the
 reached footprints of its occupancy class in ``BIN_CLASSES``, floored at zero,
@@ -177,16 +177,25 @@ times the margin on either side.
 Scope
 -----
 
-None of the four defaults below was calibrated against data. Each is a setting
-to tune for the study area.
+None of the six defaults below was calibrated against census counts. Each is a
+setting to tune for the study area.
 
-``threshold_sqft``, 1,000 sq ft of plan area, guards against keeping small
-structures without housing units, such as garages and sheds, which the budget
-drops unless they lie within the mobile-home park radius.
+``threshold_sqft``, 1,000 sq ft of plan area, guards against keeping garages, sheds
+and other structures without housing units, which the budget drops below that area
+unless they lie within the mobile-home park radius and measure at least
+``mh_min_area_sqft``.
 
-``mh_park_radius_m``, 300 m, is how far from a mobile-home park point a
-footprint may become a mobile home, and within it no small footprint is
+``mh_park_radius_m``, 300 m, is how far from a mobile-home park point a footprint may
+become a mobile home, and within it no footprint that could become a mobile home is
 dropped.
+
+``mh_min_area_sqft`` and ``mh_max_area_sqft``, 450 and 4,000 sq ft of plan area,
+bound the footprints that may become mobile homes, with both bounds included. The
+minimum equals ``DEFAULT_MIN_AREA_SQFT`` of ``brails/scrapers/footprint_scraper.py``,
+the smallest plan area ``from_place`` keeps. The maximum lies above 3,069 sq ft, the
+99th percentile of the plan areas of the 13,045 ``RES2`` features of the local
+inventory files for eleven San Francisco Bay Area cities, so that it keeps the
+largest mobile homes and leaves out buildings such as a park's community building.
 
 ``moe_factor``, 2, sets the width of the diagnostic's bounds. The ACS states
 its margins at 90 percent confidence, so a margin is about 1.645 standard
