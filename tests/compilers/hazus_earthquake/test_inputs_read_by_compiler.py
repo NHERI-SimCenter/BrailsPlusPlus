@@ -468,6 +468,92 @@ class TestCensusTables:
         ).compile(study_area._replace(b25034_block_groups=None))
         assert_same_compilation(result, compiled(1))
 
+    def test_given_b25034_rows_without_footprints_are_cut(
+        self,
+        study_area: CompilerInputs,
+        compiled: Callable[[int], CompilationResult],
+    ) -> None:
+        """Given NaN rows of a block group and tract without footprints are cut."""
+        # A block group and a tract of the county that hold no footprint.
+        b25034_block_groups = pd.concat(
+            [
+                study_area.b25034_block_groups,
+                study_area.b25034_block_groups.loc[[BG_WEST]].rename(
+                    index={BG_WEST: '060759999001'}
+                )
+                * np.nan,
+            ]
+        )
+        b25034_tracts = pd.concat(
+            [
+                study_area.b25034_tracts,
+                study_area.b25034_tracts.loc[[TRACT]].rename(
+                    index={TRACT: '06075999900'}
+                )
+                * np.nan,
+            ]
+        )
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+        ).compile(
+            study_area._replace(
+                b25034_block_groups=b25034_block_groups, b25034_tracts=b25034_tracts
+            )
+        )
+        assert_same_compilation(result, compiled(1))
+
+    def test_given_b25034_unfit_row_of_a_footprint_is_refused(
+        self, study_area: CompilerInputs
+    ) -> None:
+        """A given B25034 estimate of a footprint's block group must be finite."""
+        b25034 = study_area.b25034_block_groups.copy()
+        b25034.loc[BG_WEST, 'B25034_002E'] = np.nan
+        with pytest.raises(
+            ValueError, match='b25034_block_groups holds a value .* not finite'
+        ):
+            HazusEQInventoryCompiler(
+                seismic_zone='4', seed=SEED, n_worlds=1
+            ).compile(study_area._replace(b25034_block_groups=b25034))
+
+    @pytest.mark.parametrize('name', ['b25034_block_groups', 'b25034_tracts'])
+    @pytest.mark.parametrize(
+        ('malformed', 'match'),
+        [
+            (lambda table: table.rename(index=int), 'must be indexed by GEOID'),
+            (
+                lambda table: table.rename(index=lambda geoid: str(int(geoid))),
+                'must be indexed by GEOID',
+            ),
+            # A GEOID of the county that holds no footprint, twice.
+            (
+                lambda table: pd.concat(
+                    [table]
+                    + [
+                        table.iloc[[0]].rename(
+                            index=lambda geoid: geoid[:5] + '9' * (len(geoid) - 5)
+                        )
+                    ]
+                    * 2
+                ),
+                'more than once',
+            ),
+        ],
+        ids=['integer', 'leading_zero_lost', 'repeated_outside'],
+    )
+    def test_given_b25034_with_malformed_geoids_is_refused(
+        self,
+        study_area: CompilerInputs,
+        name: str,
+        malformed: Callable[[pd.DataFrame], pd.DataFrame],
+        match: str,
+    ) -> None:
+        """A given B25034 table with a malformed or repeated GEOID stops the run."""
+        table = malformed(getattr(study_area, name))
+        with pytest.raises(ValueError, match=f'{name} .*{match}'):
+            HazusEQInventoryCompiler(
+                seismic_zone='4', seed=SEED, n_worlds=1
+            ).compile(study_area._replace(**{name: table}))
+
     @pytest.mark.parametrize('vintage', ['2024', True, 2024.0])
     def test_vintage_must_be_an_integer(self, vintage: object) -> None:
         """An ACS vintage that is not an integer year is refused."""

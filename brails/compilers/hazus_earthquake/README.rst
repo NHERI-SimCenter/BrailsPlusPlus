@@ -248,17 +248,18 @@ keyed by the caller's asset ids.
 
 Where a census table of ``CompilerInputs`` is ``None``, ``ACSTableScraper`` reads it
 from the Census Data API, from the ACS five-year release that the compiler's
-``acs_vintage`` names. A table that is given is used as it is. The requests cover
-every block group or tract of each county that holds one of the footprints' block
-groups, so a single footprint across a county line brings in the whole of that
-county. Reading a table needs a Census API key, which ``find_census_api_key`` in
-``brails/utils/census_api_key.py`` looks up. Before ``s01_footprints`` starts,
-``compile`` asks the API whether it accepts the key. Without a key, or with one the
-API refuses, the run stops there. The year sampler receives the rows of B25034 for
-the footprints' block groups and their tracts, and every tract of B25127, whose
-county totals it sums. The run stops if one of those rows holds an estimate the
-Census Bureau does not publish. The report records the release among its settings
-and, in a notice, the tables and the counties read, and it times the reading as
+``acs_vintage`` names. A table that is given is not requested, and given B25024 and
+B25127 tables are used as they are. The requests cover every block group or tract of
+each county that holds one of the footprints' block groups, so a single footprint
+across a county line brings in the whole of that county. Reading a table needs a
+Census API key, which ``find_census_api_key`` in ``brails/utils/census_api_key.py``
+looks up. Before ``s01_footprints`` starts, ``compile`` asks the API whether it
+accepts the key. Without a key, or with one the API refuses, the run stops there. The
+year sampler receives the rows of B25034 for the footprints' block groups and their
+tracts, whether the table is given or read, and every tract of B25127, whose county
+totals it sums. The run stops if one of those rows holds an estimate the Census
+Bureau does not publish. The report records the release among its settings and, in a
+notice, the tables and the counties read, and it times the reading as
 ``s01_acs_tables``.
 
 Where ``CompilerInputs.mh_park_points`` is ``None``, ``MobileHomeParkScraper`` reads

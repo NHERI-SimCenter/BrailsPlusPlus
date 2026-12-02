@@ -545,10 +545,13 @@ class CompilerInputs(NamedTuple):
             Table B25034 per block group, as
             :class:`~brails.inferers.acs_year_built_sampler.acs_year_built_sampler.ACSYearBuiltSampler`
             takes it. ``None``, the default, has the compiler read it, as for
-            ``b25024_block_groups``.
+            ``b25024_block_groups``. The year sampler receives only the rows of the
+            footprints' block groups, whether the table is given or read.
         b25034_tracts (pandas.DataFrame | None):
             Table B25034 per tract, in the same form. ``None``, the default, has the
-            compiler read it, as for ``b25024_block_groups``.
+            compiler read it, as for ``b25024_block_groups``. The year sampler
+            receives only the rows of the footprints' tracts, whether the table is
+            given or read.
         b25127_tracts (pandas.DataFrame | None):
             Table B25127 per tract, in the same form. ``None``, the default, has the
             compiler read it, as for ``b25024_block_groups``.
@@ -1945,7 +1948,9 @@ class HazusEQInventoryCompiler:
         )
         boundary_assets = self._select_inside_boundary(inputs, freeze, report)
         report.set_timing(STAGE_S01_FOOTPRINTS, time.perf_counter() - started)
-        inputs = self._read_census_tables(inputs, acs_scraper, freeze, report)
+        inputs = self._read_and_cut_census_tables(
+            inputs, acs_scraper, freeze, report
+        )
 
         started = time.perf_counter()
         self._join_nsi_to_footprints(inputs, sources, logs, centroids)
@@ -2529,7 +2534,7 @@ class HazusEQInventoryCompiler:
 
         All run before s01, so that a run without a usable key or without the files
         stops before any step. The census tables left as ``None`` are read after s01,
-        by :meth:`_read_census_tables`.
+        by :meth:`_read_and_cut_census_tables`.
 
         Args:
             inputs (CompilerInputs):
@@ -2709,7 +2714,7 @@ class HazusEQInventoryCompiler:
             )
         return inside
 
-    def _read_census_tables(
+    def _read_and_cut_census_tables(
         self,
         inputs: CompilerInputs,
         scraper: ACSTableScraper | None,
@@ -2717,11 +2722,14 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> CompilerInputs:
         """
-        Read the census tables given as ``None`` for the counties of the footprints.
+        Read the census tables not given and cut B25034 to the footprints' rows.
 
-        A county is read whole. The year sampler receives the rows of B25034 for the
-        footprints' block groups and tracts only, and every tract of B25127, whose
-        county totals it sums.
+        A table is read whole for each county of the footprints. The year sampler
+        receives the rows of B25034 for the footprints' block groups and tracts only,
+        whether the table is read or given, and every tract of B25127, whose county
+        totals it sums. The cut keeps every row whose index entry is not a GEOID of
+        the table's level or occurs more than once, so that the year sampler refuses
+        the table.
 
         Args:
             inputs (CompilerInputs):
@@ -2731,7 +2739,7 @@ class HazusEQInventoryCompiler:
                 ``None`` when every table is given, which reads nothing.
             freeze (StageFreeze):
                 The freeze holding :data:`STAGE_S01_FOOTPRINTS`, whose block groups
-                name the counties.
+                name the counties and the rows of B25034.
             report (CompilationReport):
                 The report, whose notice names the release, the tables and the
                 counties, and which times the reading as ``s01_acs_tables``.
@@ -2739,18 +2747,16 @@ class HazusEQInventoryCompiler:
         Returns:
             CompilerInputs:
                 A copy of ``inputs`` holding the tables read, each in the form its
-                field takes.
+                field takes, and the B25034 tables cut to the footprints' rows.
 
         Raises:
             ValueError:
-                If a table the year sampler reads holds, in the rows it receives, an
-                estimate the Census Bureau does not publish, or as
+                If a table read for the year sampler holds, in the rows it receives,
+                an estimate the Census Bureau does not publish, or as
                 :meth:`ACSTableScraper.get_table` raises.
             RuntimeError, requests.exceptions.RequestException:
                 As :meth:`ACSTableScraper.get_table` raises.
         """
-        if scraper is None:
-            return inputs
         started = time.perf_counter()
         block_groups = {
             asset.features[BLOCK_GROUP_KEY]
@@ -2758,31 +2764,54 @@ class HazusEQInventoryCompiler:
         }
         # A county's FIPS code is the first five digits of a GEOID.
         counties = sorted({geoid[:5] for geoid in block_groups})
-        rows = {
-            'b25034_block_groups': block_groups,
-            'b25034_tracts': {geoid[:TRACT_GEOID_LENGTH] for geoid in block_groups},
-        }
         requested = [
             name for name in _ACS_TABLE_REQUESTS if getattr(inputs, name) is None
         ]
-        print(
-            f'Reading the ACS {self.acs_vintage} five-year tables of '
-            f'{", ".join(requested)} for the counties {", ".join(counties)} from '
-            'the Census Data API.'
-        )
-        tables = {}
-        for name in requested:
-            table, level = _ACS_TABLE_REQUESTS[name]
-            frame = scraper.get_table(
-                table, level, counties, vintage=self.acs_vintage
+        if scraper is not None:
+            print(
+                f'Reading the ACS {self.acs_vintage} five-year tables of '
+                f'{", ".join(requested)} for the counties {", ".join(counties)} '
+                'from the Census Data API.'
             )
-            if name == 'b25024_block_groups':
-                # The budget takes the table with a GEOID column.
-                tables[name] = frame.rename_axis(GEOID_COLUMN).reset_index()
+            for name in requested:
+                table, level = _ACS_TABLE_REQUESTS[name]
+                frame = scraper.get_table(
+                    table, level, counties, vintage=self.acs_vintage
+                )
+                if name == 'b25024_block_groups':
+                    # The budget takes the table with a GEOID column.
+                    frame = frame.rename_axis(GEOID_COLUMN).reset_index()
+                inputs = inputs._replace(**{name: frame})
+        rows = {
+            'b25034_block_groups': (block_groups, GEOID_LENGTH),
+            'b25034_tracts': (
+                {geoid[:TRACT_GEOID_LENGTH] for geoid in block_groups},
+                TRACT_GEOID_LENGTH,
+            ),
+        }
+        for name, (geoids, digits) in rows.items():
+            frame = getattr(inputs, name)
+            kept = [
+                geoid in geoids
+                or repeated
+                or not (
+                    isinstance(geoid, str)
+                    and len(geoid) == digits
+                    and geoid.isascii()
+                    and geoid.isdigit()
+                )
+                for geoid, repeated in zip(
+                    frame.index, frame.index.duplicated(keep=False), strict=True
+                )
+            ]
+            inputs = inputs._replace(**{name: frame.loc[kept]})
+        if scraper is None:
+            return inputs
+        for name in requested:
+            if name not in _SAMPLER_VARIABLES:
                 continue
-            if name in rows:
-                frame = frame.loc[frame.index.isin(rows[name])]
-            estimates = frame[_SAMPLER_VARIABLES[name]]
+            table, level = _ACS_TABLE_REQUESTS[name]
+            estimates = getattr(inputs, name)[_SAMPLER_VARIABLES[name]]
             unfit = estimates.index[~np.isfinite(estimates).all(axis=1)]
             if len(unfit):
                 msg = (
@@ -2793,14 +2822,13 @@ class HazusEQInventoryCompiler:
                     'estimates filled, or choose another acs_vintage.'
                 )
                 raise ValueError(msg)
-            tables[name] = frame
         report.note(
             f'ACS {self.acs_vintage} five-year tables read from the Census Data API '
             f'for {", ".join(requested)}, covering the counties '
             f'{", ".join(counties)}.'
         )
         report.set_timing('s01_acs_tables', time.perf_counter() - started)
-        return inputs._replace(**tables)
+        return inputs
 
     def _join_nsi_to_footprints(
         self,

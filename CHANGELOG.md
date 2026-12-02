@@ -213,6 +213,9 @@ compiler runs. The README beside each module describes that module in full.
 - **`ACSTableScraper.get_table` names the constants `LEVEL_BLOCK_GROUP` and
   `LEVEL_TRACT`** in its error for any other level, such as the Census Data API's
   `'block group'`.
+- **The compiler cuts a B25034 table (year built) given in `CompilerInputs` to the
+  rows of the footprints' block groups and tracts**, as it does a table it reads. A
+  missing estimate in another row therefore no longer stops the compilation.
 
 ---
 
