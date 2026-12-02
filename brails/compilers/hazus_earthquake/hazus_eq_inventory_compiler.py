@@ -98,6 +98,8 @@ from brails.compilers.source_composition import (
 )
 from brails.constants import (
     ACCESSORY_BUILDING_KEY,
+    AREA_FROM_PARTS,
+    AREA_FROM_STORIES,
     BLOCK_GROUP_KEY,
     BUILDING_TYPE_KEY,
     DEFAULT_TIGER_VINTAGE,
@@ -201,6 +203,7 @@ from brails.scrapers.overture_maps_scraper.overture_maps_footprint_scraper impor
     OvertureMapsFootprintScraper,
 )
 from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
+    NUM_FLOORS_KEY,
     OVERTURE_PROVIDER,
     SOURCES_KEY,
 )
@@ -309,11 +312,12 @@ _TYPE_KEY = 'type'
 MISSING_DEFAULTS_LOG = 'missing_defaults'
 
 # Every log a run can hold, in the order the steps write them. A run holds
-# stacked_parts and stacked_asset_ids only with merge_stacked. write without detailed
-# removes a file at the stem under any of these names.
+# stacked_parts, stacked_asset_ids and stacked_floors only with merge_stacked. write
+# without detailed removes a file at the stem under any of these names.
 LOG_NAMES = (
     'stacked_parts',
     'stacked_asset_ids',
+    'stacked_floors',
     'footprint_ties',
     'join_links',
     'join_unlinked',
@@ -2047,6 +2051,16 @@ class HazusEQInventoryCompiler:
             AssetInventory(),
         )
         violations, area_rows, value_logs, lacking = [], [], [], []
+        floors = (
+            {
+                asset_id: list(zip(rows['floors'], rows['area_sqft']))
+                for asset_id, rows in logs['stacked_floors'].groupby(
+                    'asset_id', sort=False
+                )
+            }
+            if 'stacked_floors' in logs
+            else {}
+        )
         for world in range(n_computed):
             started = time.perf_counter()
             merged = sources.merge_world(world)
@@ -2058,7 +2072,7 @@ class HazusEQInventoryCompiler:
             excluded = set(excluded_in.get(world, ()))
             violations.append(self._check_schema(world, merged, excluded, report))
             world_areas = self._compute_gross_areas(
-                world, sources, centroids, area_rows, report
+                world, sources, centroids, floors, area_rows, report
             )
             world_costs, value_log = self._impute_replacement_costs(
                 world, sources, centroids, imputer, excluded, world_areas, report
@@ -2420,7 +2434,7 @@ class HazusEQInventoryCompiler:
             )
         return named, self.seismic_zone
 
-    def _prepare_footprints(
+    def _prepare_footprints(  # noqa: C901
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
@@ -2443,8 +2457,10 @@ class HazusEQInventoryCompiler:
                 as :data:`STAGE_S01_FOOTPRINTS` and :data:`STAGE_S01_LOCAL`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``footprint_ties`` and, with
-                ``merge_stacked``, the merge's parts table as ``stacked_parts`` and
-                its id log as ``stacked_asset_ids``.
+                ``merge_stacked``, the merge's parts table as ``stacked_parts``, its
+                id log as ``stacked_asset_ids`` and, as ``stacked_floors``, the plan
+                area reaching each floor count of a merged footprint whose parts
+                differ.
             report (CompilationReport):
                 The report, whose notices count the merges.
             merge_stacked (bool):
@@ -2473,6 +2489,41 @@ class HazusEQInventoryCompiler:
                 merged.id_log,
                 columns=['position', 'geohash', 'area_m2', 'rank', 'id', 'reason'],
             )
+            # The rows of stacked_floors: for a merged footprint whose parts give
+            # two or more floor counts (num_floors, or else the story count of the
+            # part's height), the plan area of the parts that reach each count
+            # (README.rst, s01). The inferer is built as s03 builds its own, so that
+            # a part's height gives the story count s03 would give it.
+            inferer = StoriesFromHeightInferer(length_unit=inputs.height_unit)
+            floor_rows = []
+            stacked = merged.parts[merged.parts['rule'] == RULE_STACKED]
+            for asset_id, rows in stacked.groupby('asset_id', sort=False):
+                floors = {}
+                for key in rows['input_asset_id']:
+                    features = inputs.footprints.inventory[key].features
+                    stated = stated_number(features.get(NUM_FLOORS_KEY))
+                    floors[key] = (
+                        stated
+                        if stated is not None and stated > 0
+                        else inferer.stories_of(features)
+                    )
+                counts = sorted({c for c in floors.values() if c is not None})
+                if len(counts) > 1:
+                    for count in counts:
+                        union = shapely.union_all(
+                            [
+                                inputs.footprints.inventory[key].get_geometry()
+                                for key, part in floors.items()
+                                if part is None or part >= count
+                            ]
+                        )
+                        area_m2 = AssetInventory.centroid_and_plan_area(union)[2]
+                        floor_rows.append(
+                            (asset_id, count, area_m2 / UNIT_TO_METER['ft'] ** 2)
+                        )
+            logs['stacked_floors'] = pd.DataFrame(
+                floor_rows, columns=['asset_id', 'floors', 'area_sqft']
+            ).astype({'asset_id': object})
             # The drawing kept of a set of duplicates is a head too, so the rule
             # tells it from the head of a stack.
             rule = merged.parts['rule']
@@ -4046,6 +4097,7 @@ class HazusEQInventoryCompiler:
         world: int,
         sources: _WorldSources,
         centroids: Mapping[str, list[list[float]]],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
         rows: list[tuple[str, int, str | None]],
         report: CompilationReport,
     ) -> AssetInventory:
@@ -4055,8 +4107,10 @@ class HazusEQInventoryCompiler:
         The area is computed from the footprint in the world's realization of the
         view :data:`STAGE_S08_VIEW`, whose story counts are final, for every building
         of the view, excluded ones included, so that a building the schema check
-        excludes keeps its row in the log ``gross_area``. The section "The run" of
-        the README beside this module states the procedure.
+        excludes keeps its row in the log ``gross_area``. The area of a merged
+        footprint with rows in ``floors`` and a positive story count adds each floor
+        of its parts once and never exceeds its plan area times its story count. The
+        section "The run" of the README beside this module states the procedure.
 
         Args:
             world (int):
@@ -4066,10 +4120,15 @@ class HazusEQInventoryCompiler:
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint, as
+                (floor count, plan area in square feet of the parts that reach it or
+                have no known floor count) in ascending order of floor count.
             rows (list[tuple[str, int, str | None]]):
                 The rows of the log ``gross_area``, to which the step adds the (asset
-                id, world, ``area_source``) that ``footprint_gross_area`` gives each
-                building in the world.
+                id, world, ``area_source``) of each building in the world:
+                :data:`~brails.constants.AREA_FROM_PARTS` for an area counted over
+                the parts, else the source ``footprint_gross_area`` gives.
             report (CompilationReport):
                 The report, which receives the step's time in the world.
 
@@ -4089,6 +4148,20 @@ class HazusEQInventoryCompiler:
         values = {}
         for asset_id, asset in view.get_world_realization(world).inventory.items():
             area, area_source = footprint_gross_area(asset_id, asset)
+            if area_source == AREA_FROM_STORIES and asset_id in floors:
+                # Each row's area times the floors from the previous row's count to
+                # its own, both capped at the story count. The last row's area runs
+                # up to the story count.
+                stories = asset.features[STORIES_KEY]
+                levels = [min(c, stories) for c, _ in floors[asset_id][:-1]]
+                levels.append(stories)
+                area = sum(
+                    part_area * (level - below)
+                    for (_, part_area), level, below in zip(
+                        floors[asset_id], levels, [0, *levels]
+                    )
+                )
+                area_source = AREA_FROM_PARTS
             rows.append((asset_id, world, area_source))
             if area is not None:
                 values[asset_id] = {GROSS_AREA_KEY: area}

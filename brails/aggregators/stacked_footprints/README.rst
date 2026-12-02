@@ -120,5 +120,8 @@ A merged asset takes the tallest part's height over the whole union, with
 the tallest part's source of that height, and the story count and height
 class inferred from the height then apply to all of it. A gross area taken
 as plan area times story count overstates the gross area of a podium with
-a tower on part of it. The ``parts`` table of ``StackedMergeResult`` keeps
-each part's plan area and height.
+a tower on part of it. The ``parts`` table of ``StackedMergeResult`` names the parts
+of each merged asset by their keys in the input inventory.
+``HazusEQInventoryCompiler`` reads the parts from these keys and counts each floor
+once in the merged footprint's gross area, as the section ``s12_gross_area`` of
+``brails/compilers/hazus_earthquake/README.rst`` states.

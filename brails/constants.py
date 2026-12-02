@@ -166,6 +166,9 @@ AREA_FROM_GROSS_AREA = 'gross_area'
 AREA_FROM_STORIES = 'stories'
 AREA_FROM_PLAN_AREA = 'plan_area'
 AREA_FROM_FEATURE = 'feature'
+# The area source the compiler logs for a merged footprint whose parts give different
+# floor counts, and whose gross area adds each floor of its parts once.
+AREA_FROM_PARTS = 'parts'
 
 # The year of the TIGER/Line release read when no vintage is given.
 DEFAULT_TIGER_VINTAGE = 2023

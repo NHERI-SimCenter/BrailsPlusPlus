@@ -51,6 +51,7 @@ import pytest
 
 import brails.compilers
 from brails.aggregators.stacked_footprints.stacked_footprints import (
+    RULE_COPY,
     StackedFootprintMerge,
 )
 from brails.compilers.hazus_earthquake import hazus_eq_inventory_compiler as hc
@@ -65,6 +66,8 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
 )
 from brails.constants import (
     AREA_FROM_FEATURE,
+    AREA_FROM_PARTS,
+    AREA_FROM_STORIES,
     BLOCK_GROUP_KEY,
     BUILDING_TYPE_KEY,
     DESIGN_LEVEL_KEY,
@@ -109,8 +112,10 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
 )
 from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
     HEIGHT_KEY,
+    NUM_FLOORS_KEY,
     OVERTURE_ID_KEY,
     OVERTURE_PROVIDER,
+    SOURCES_KEY,
 )
 from brails.types.asset_inventory import (
     HAZUS_EQ_SOURCE_FEATURES,
@@ -511,6 +516,10 @@ class TestFootprintsAndJoin:
         parts = sorted(result.logs['stacked_parts'][OVERTURE_ID_KEY])
         stacked = ['c04', 'k01', 'p01', 't01'] if merged == 2 else ['p01', 't01']
         assert parts == sorted(['c01', 'c01b', *stacked])
+        # The towers give no story count without sources, and a set of duplicate
+        # drawings gives no floor counts.
+        assert result.logs['stacked_floors'].empty
+        assert AREA_FROM_PARTS not in set(result.logs['gross_area']['area_source'])
         assert list(result.logs['stacked_asset_ids'].columns) == [
             'position',
             'geohash',
@@ -2732,6 +2741,112 @@ class TestLastSteps:
             isinstance(asset.features[GROSS_AREA_KEY], list)
             for asset in areas.inventory.values()
         )
+
+    @pytest.mark.parametrize(
+        ('podium_floors', 'nsi_res1_stories', 'floors', 'stories', 'weights'),
+        [
+            (None, None, [4, 9], 9, (4, 5)),
+            (0, None, [4, 9], 9, (4, 5)),
+            (math.nan, None, [4, 9], 9, (4, 5)),
+            (2, None, [2, 9], 9, (2, 7)),
+            (2, 3, [2, 9], 3, (2, 1)),
+            (None, 1, [4, 9], 1, (1, 0)),
+            (9, None, [], 9, None),
+        ],
+    )
+    def test_merged_footprint_counts_each_floor_once(
+        self,
+        podium_floors: float | None,
+        nsi_res1_stories: int | None,
+        floors: list[int],
+        stories: int,
+        weights: tuple[int, int] | None,
+    ) -> None:
+        """A merged footprint's gross area counts each floor of its parts once."""
+        inputs = build_inputs()
+        footprints = inputs.footprints
+        for asset_id, asset in footprints.inventory.items():
+            asset.features.update(
+                {
+                    FOOTPRINT_PROVIDER_KEY: OVERTURE_PROVIDER,
+                    OVERTURE_ID_KEY: asset_id,
+                }
+            )
+        if podium_floors is not None:
+            footprints.inventory['p01'].features[NUM_FLOORS_KEY] = podium_floors
+        # Two towers on the podium p01, whose height gives 4 stories: t01, whose
+        # height gives 9, and t02, whose height gives no story count without sources.
+        # t01c, a second drawing of t01 half a meter east without a height, is
+        # dropped as a copy and is no part. So is c01b, a second drawing of c01 whose
+        # height gives 2 stories where c01's gives 1.
+        x, y, side, height, sources = FOOTPRINTS['p01']
+        for asset_id, ring, part_height, part_sources in (
+            ('t01', square(x + side - 9.5, y, 10), height + 68.0, sources),
+            ('t02', square(x + 2, y + 2, 8), height + 68.0, None),
+            ('t01c', square(x + side - 9.0, y, 10), None, None),
+            ('c01b', square(50.5, 100, 20), 26.0, sources),
+        ):
+            features = {
+                'type': 'building',
+                FOOTPRINT_PROVIDER_KEY: OVERTURE_PROVIDER,
+                OVERTURE_ID_KEY: asset_id,
+            }
+            if part_height is not None:
+                features[HEIGHT_KEY] = part_height
+            if part_sources is not None:
+                features[SOURCES_KEY] = part_sources
+            footprints.add_asset(asset_id, Asset(asset_id, ring, features))
+        if nsi_res1_stories is not None:
+            # NSI's story count of a RES1 building outranks the height's.
+            inputs.nsi_points.inventory[12].features.update(
+                occtype='RES1-1SNB', resunits=1, num_story=nsi_res1_stories
+            )
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4',
+            seed=SEED,
+            n_worlds=2,
+            projected_crs=METRIC_CRS,
+            merge_stacked=True,
+        ).compile(inputs._replace(footprints=footprints, local=None))
+
+        parts = result.logs['stacked_parts']
+        (merged_id,) = set(parts.loc[parts[OVERTURE_ID_KEY] == 'p01', 'asset_id'])
+        dropped = parts.set_index(OVERTURE_ID_KEY).loc[['t01c', 'c01b']]
+        assert list(dropped['rule']) == [RULE_COPY, RULE_COPY]
+        rows = result.logs['stacked_floors']
+        assert list(rows['floors']) == floors
+        assert set(rows['asset_id']) <= {merged_id}
+        sqft = UNIT_TO_METER['ft'] ** 2
+        values = result.logs['value'].set_index(['asset_id', 'world'])
+        sources = result.logs['gross_area'].set_index(['asset_id', 'world'])
+        for world in range(2):
+            output = features_in(result.inventory, world)
+            features = output[merged_id]
+            assert features[STORIES_KEY] == stories
+            plan = features[PLAN_AREA_KEY]
+            if weights is None:
+                expected, area_source = plan * stories, AREA_FROM_STORIES
+            else:
+                # The podium's floors cover the merged outline, the floors above
+                # only the towers, t02 included.
+                assert math.isclose(rows['area_sqft'].iloc[0], plan)
+                towers = rows['area_sqft'].iloc[1]
+                assert math.isclose(towers, (100 + 64) / sqft, rel_tol=1e-3)
+                expected = plan * weights[0] + towers * weights[1]
+                area_source = AREA_FROM_PARTS
+            assert math.isclose(features[GROSS_AREA_KEY], expected)
+            assert sources.loc[(merged_id, world), 'area_source'] == area_source
+            value = values.loc[(merged_id, world)]
+            assert math.isclose(
+                features[REPLACEMENT_COST_KEY],
+                value['rate'] * features[GROSS_AREA_KEY],
+            )
+            assert all(
+                held[GROSS_AREA_KEY]
+                <= held[PLAN_AREA_KEY] * held[STORIES_KEY] * (1 + 1e-12)
+                for held in output.values()
+                if STORIES_KEY in held and GROSS_AREA_KEY in held
+            )
 
     def test_value_inputs(self, compiled: object) -> None:
         """Step s13 reads ``STAGE_S08_VIEW``, the donors and the areas of s12."""

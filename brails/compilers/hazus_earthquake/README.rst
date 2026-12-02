@@ -239,12 +239,22 @@ and the towers drawn on it, into one footprint, as the section "The method" of
 ``brails/aggregators/stacked_footprints/README.rst`` states. Every later step
 reads the merged footprints under their new geohash ids. A merged footprint
 takes the height of the tallest of the footprints it merges, over the union
-of their outlines. Where its story count comes from that height, the podium
-therefore counts as many stories as the tower. The merge's table of the
-footprints it merged and its log of ids are written as the logs
-``stacked_parts`` and ``stacked_asset_ids``, and a notice in the report
-counts the merges. Without the option the footprints are taken as given,
-keyed by the caller's asset ids.
+of their outlines, so a story count from that height is the tallest part's.
+``s12_gross_area`` then adds the area of each floor once, from the parts that reach
+it. The merge's table of the footprints it merged, its log of ids and, for a merged
+footprint whose parts give different floor counts, the plan area that reaches each
+floor count are written as the logs ``stacked_parts``, ``stacked_asset_ids`` and
+``stacked_floors``, and a notice in the report counts the merges. Without the option
+the footprints are taken as given, keyed by the caller's asset ids.
+
+The log ``stacked_floors`` holds rows for a merged footprint whose parts give at
+least two different floor counts. A part's floor count is its ``num_floors`` where
+that is a finite number above zero, or else the story count its height gives by the
+rule of ``s03``; a part without either has no known floor count. For each floor count
+among the parts, in ascending order, one row holds the merged footprint's
+``asset_id``, the count as ``floors`` and, as ``area_sqft``, the plan area in square
+feet of the union of the parts that reach that count or have no known one. The first
+row's area is the merged footprint's plan area.
 
 Where a census table of ``CompilerInputs`` is ``None``, ``ACSTableScraper`` reads it
 from the Census Data API, from the ACS five-year release that the compiler's
@@ -573,13 +583,18 @@ realization of ``s08_view``. ``footprint_gross_area`` of the replacement cost
 imputer's module gives the plan area of the footprint's outline times the
 story count in that world, or the plan area alone where the building has no
 positive story count. The area therefore differs between worlds where the
-story count does. ``s13`` and ``s15`` read each world's areas as the step
-gives them, and the areas of every world are frozen as the computed stage
-``s12_gross_area`` after the last world (see ``s15_output``). The log
-``gross_area`` names for each building and world whether its area came from
-the story count (``stories``) or from the plan area alone (``plan_area``). A
-building that ``s11`` excludes from a world keeps its row there. The step
-excludes no building.
+story count does. For a merged footprint with rows in the log ``stacked_floors`` and
+a positive story count, the area adds each floor once: the floors that every part
+reaches cover the merged outline, and each floor above covers only the parts that
+reach it and the parts of no known floor count. The tallest parts take the building's
+story count, and the other parts keep their floor counts, capped at it, so the area
+never exceeds the plan area times the story count. ``s13`` and ``s15`` read each
+world's areas as the step gives them, and the areas of every world are frozen as the
+computed stage ``s12_gross_area`` after the last world (see ``s15_output``). The log
+``gross_area`` names for each building and world whether its area came from the story
+count (``stories``), from the floors of the parts (``parts``) or from the plan area
+alone (``plan_area``). A building that ``s11`` excludes from a world keeps its row
+there. The step excludes no building.
 
 ``s13_replacement_cost``
 ~~~~~~~~~~~~~~~~~~~~~~~~

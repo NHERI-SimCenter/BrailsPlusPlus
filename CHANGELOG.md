@@ -177,6 +177,11 @@ compiler runs. The README beside each module describes that module in full.
   the tracts fetched so far. When it raises, it writes nothing. A footprint is
   located by the centroid of its exterior rings. An asset on an edge shared by two
   tracts takes the lower GEOID.
+- **With `merge_stacked`, the gross area of a merged footprint counts each floor
+  once.** The gross area of a podium with a tower on part of it no longer takes the
+  tower's story count over the whole podium, and the replacement cost follows the
+  smaller area. The new log `stacked_floors` holds, for each merged footprint whose
+  parts give different floor counts, the plan area that reaches each floor count.
 
 ### Fixed
 - **`read_from_geojson` reads the possible worlds of a file without `n_worlds`** from
