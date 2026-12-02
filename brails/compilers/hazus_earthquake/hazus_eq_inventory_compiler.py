@@ -154,7 +154,12 @@ from brails.imputers.residential_neighbor_year_sampler.residential_neighbor_year
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
     DEFAULT_MH_PARK_RADIUS_M,
     DROP_PROBABILITY,
+    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_CANDIDATE_SHORTFALL,
+    GAP_MOBILE_HOME_SHORTFALL,
     GAP_NO_ACS,
+    GAP_UNITS_CLIPPED,
+    GAP_UNITS_OVER_CAPACITY,
     GEOID_COLUMN,
     ACSUnitBudget,
     UnitBudgetResult,
@@ -466,7 +471,9 @@ DEFAULT_IMPUTER_OPTIONS: Mapping[str, object] = MappingProxyType(
 _RESERVED_OPTIONS = {
     # The budget and the pair re-draw need the imputer's default status.
     'imputer_options': ('seed', 'status_key', 'status_values', 'status_name'),
-    'budget_options': ('b25024', 'mh_park_points', 'imputer', 'seed'),
+    # The compiler passes these itself; it reports the budget's gaps in a notice, so
+    # it sets warn_gaps.
+    'budget_options': ('b25024', 'mh_park_points', 'imputer', 'seed', 'warn_gaps'),
     # The compiler reads the features under their default names.
     'sampler_options': (
         'b25034_block_groups',
@@ -1676,7 +1683,8 @@ class HazusEQInventoryCompiler:
                 refused.
             budget_options (Mapping[str, object], optional):
                 Keyword arguments of :class:`ACSUnitBudget` other than its table,
-                mobile-home park points, imputer and seed, which the compiler passes.
+                mobile-home park points, imputer, seed and ``warn_gaps``, which the
+                compiler passes.
             sampler_options (Mapping[str, object], optional):
                 Keyword arguments of :class:`ACSYearBuiltSampler` other than its
                 tables, seed and world, which the compiler passes.
@@ -1983,6 +1991,7 @@ class HazusEQInventoryCompiler:
             merged,
             occupancy_source,
             imputer,
+            boundary_assets,
         )
         report.set_timing('s04_unit_budget', time.perf_counter() - started)
         started = time.perf_counter()
@@ -3023,7 +3032,7 @@ class HazusEQInventoryCompiler:
                 )
         return inferer
 
-    def _allocate_units(
+    def _allocate_units(  # noqa: C901
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
@@ -3034,6 +3043,7 @@ class HazusEQInventoryCompiler:
         merged: AssetInventory,
         occupancy_source: Mapping[str, str | None],
         imputer: ObservedDonorImputer,
+        boundary_assets: frozenset[str] | None,
     ) -> UnitBudgetResult:
         """
         Run s04: the unit budget, which drops footprints left without units.
@@ -3057,7 +3067,7 @@ class HazusEQInventoryCompiler:
                 coordinates.
             report (CompilationReport):
                 The report, which receives the relabeled classes and the dropped
-                footprints of every world.
+                footprints of every world, and a notice of the budget's gaps.
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
@@ -3068,6 +3078,9 @@ class HazusEQInventoryCompiler:
                 :func:`_read_occupancy_sources` reads it.
             imputer (ObservedDonorImputer):
                 The imputer whose status round the budget takes and which s05 runs.
+            boundary_assets (frozenset[str] | None):
+                The footprints inside the boundary, whose block groups the notice of
+                the gaps counts, or ``None`` without a boundary.
 
         Returns:
             UnitBudgetResult:
@@ -3109,6 +3122,7 @@ class HazusEQInventoryCompiler:
             parks,
             imputer=imputer,
             seed=self.seed,
+            warn_gaps=False,
             **self.budget_options,
         )
         allocation = budget.allocate(
@@ -3123,6 +3137,65 @@ class HazusEQInventoryCompiler:
         logs['budget_nonresidential'] = pd.DataFrame(
             {'asset_id': list(allocation.nonresidential)}, dtype=object
         )
+        gaps = allocation.gaps
+        short = gaps[gaps['kind'] == GAP_CANDIDATE_SHORTFALL]
+        over = gaps[gaps['kind'] == GAP_UNITS_OVER_CAPACITY]
+        if len(short) or len(over):
+            groups = set(short['block_group']) | set(over['block_group'])
+            # The census housing units of these block groups that the budget left
+            # out, the mobile homes included.
+            lost = gaps[
+                gaps['kind'].isin(
+                    [
+                        GAP_BIN_WITHOUT_STRUCTURE,
+                        GAP_MOBILE_HOME_SHORTFALL,
+                        GAP_UNITS_CLIPPED,
+                        GAP_UNITS_OVER_CAPACITY,
+                    ]
+                )
+                & gaps['block_group'].isin(groups)
+            ]
+            units = int(lost['units'].sum())
+            structures = int(short['count'].sum())
+            where = f'In {len(groups)} block group{"s" * (len(groups) != 1)}, '
+            sentences = []
+            if units:
+                sentences.append(
+                    f'{where}the footprints cannot hold all the housing units the '
+                    f'census counts: {units} housing unit{"s" * (units != 1)} found '
+                    f'no footprint to hold {"them" if units != 1 else "it"}.'
+                )
+            if structures:
+                sentences.append(
+                    ('The census' if units else f'{where}the census')
+                    + ' counts housing units by the number of units in their '
+                    f'structure, and {structures} of the structures those units '
+                    'need, at the middle of each range, found no footprint.'
+                )
+            if units:
+                sentences.append(
+                    'The inventory therefore holds fewer housing units there than '
+                    'the census.'
+                )
+            if boundary_assets is not None:
+                inside = groups & {
+                    merged.inventory[a].features.get(BLOCK_GROUP_KEY)
+                    for a in boundary_assets
+                    if a in merged.inventory
+                }
+                held = int(lost.loc[lost['block_group'].isin(inside), 'units'].sum())
+                sentences.append(
+                    f'Of these block groups, {len(inside)} '
+                    f'hold{"s" * (len(inside) == 1)} footprints inside the boundary'
+                    + (f', with {held} of these housing units.' if held else '.')
+                    if inside
+                    else 'None of these block groups holds footprints inside the '
+                    'boundary.'
+                )
+            sentences.append(
+                'The log budget_gaps lists the units and structures by block group.'
+            )
+            report.note(' '.join(sentences))
         withheld: dict[str, dict[str, str]] = {}
         for row in allocation.withheld.itertuples(index=False):
             withheld.setdefault(row.asset_id, {})[row.feature] = row.source

@@ -40,6 +40,7 @@ import contextlib
 import functools
 import json
 import math
+import warnings
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -106,6 +107,11 @@ from brails.imputers.replacement_cost.replacement_cost_imputer import (
     OUTCOME_VALUE_CODES,
     ReplacementCostImputer,
     footprint_gross_area,
+)
+from brails.inferers.acs_unit_budget.acs_unit_budget import (
+    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_CANDIDATE_SHORTFALL,
+    GAP_UNITS_OVER_CAPACITY,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_height_classes_by_type,
@@ -364,6 +370,7 @@ class TestConstructor:
             ({'imputer_options': {'status_key': 'x'}}, TypeError, 'status_key'),
             ({'budget_options': {'imputer': None}}, TypeError, 'imputer'),
             ({'budget_options': {'radius': 1}}, TypeError, 'radius'),
+            ({'budget_options': {'warn_gaps': True}}, TypeError, 'warn_gaps'),
             ({'sampler_options': {'world': 1}}, TypeError, 'world'),
             (
                 {'sampler_options': {'block_group_key': 'x'}},
@@ -3077,3 +3084,46 @@ class TestLastSteps:
         ]
         assert list(rows['diagnosis']) == ['invalid']
         assert 'no_class' in rows['detail'].iloc[0]
+
+
+class TestBudgetGapsNotice:
+    """The report states the unit budget's gaps, and the budget does not warn."""
+
+    def test_notice_in_place_of_the_warning(
+        self, study_area: CompilerInputs
+    ) -> None:
+        """The gaps make one notice of the units and structures left out."""
+        footprints = AssetInventory()
+        footprints.add_asset('d01', study_area.footprints.inventory['d01'])
+        compiler = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            result = compiler.compile(
+                study_area._replace(footprints=footprints, local=None)
+            )
+        gaps = result.logs['budget_gaps']
+        # d01, whose capacity is below one unit, takes none of its block group's 24
+        # units.
+        assert (
+            gaps.loc[gaps['kind'] == GAP_BIN_WITHOUT_STRUCTURE, 'units'].sum() == 24
+        )
+        notices = result.report.summary()['notices']
+        assert [n for n in notices if 'budget_gaps' in n] == [
+            'In 1 block group, the footprints cannot hold all the housing units '
+            'the census counts: 25 housing units found no footprint to hold them. '
+            'The census counts housing units by the number of units in their '
+            'structure, and 16 of the structures those units need, at the middle of '
+            'each range, found no footprint. The inventory therefore holds fewer '
+            'housing units there than the census. The log budget_gaps lists the '
+            'units and structures by block group.'
+        ]
+
+    def test_no_gap_no_notice(self, compiled: object) -> None:
+        """A budget without these gaps writes no notice of them."""
+        result = compiled(n_worlds=3)
+        kinds = set(result.logs['budget_gaps']['kind'])
+        assert not kinds & {GAP_CANDIDATE_SHORTFALL, GAP_UNITS_OVER_CAPACITY}
+        notices = result.report.summary()['notices']
+        assert not [n for n in notices if 'budget_gaps' in n]

@@ -239,6 +239,14 @@ compiler runs. The README beside each module describes that module in full.
   plan area**, the defaults of its new arguments `mh_min_area_sqft` and
   `mh_max_area_sqft`. A footprint under 450 sq ft near a mobile-home park can
   therefore be dropped.
+- **A compilation reports the gaps of the unit budget in a notice of its report.**
+  The notice gives the block groups where the footprints cannot hold the housing
+  units the census counts, or the structures those units need, how many housing
+  units, mobile homes included, found no footprint, and how many of the structures
+  found none. With a boundary, it says how many of those block groups hold footprints
+  inside it, and how many of the units lie there. A compilation no longer shows the
+  budget's own warning, which named fields of the budget's result. `budget_options`
+  refuses `warn_gaps`, which the compiler sets.
 
 ---
 

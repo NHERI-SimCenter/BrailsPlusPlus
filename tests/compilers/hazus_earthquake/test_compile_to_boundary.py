@@ -51,8 +51,19 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     HazusEQInventoryCompiler,
 )
 from brails.constants import YEAR_BUILT_KEY
+from brails.inferers.acs_unit_budget.acs_unit_budget import (
+    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_COLUMNS,
+    GAP_MOBILE_HOME_SHORTFALL,
+    GAP_UNITS_CLIPPED,
+    GAP_UNITS_OVER_CAPACITY,
+    ACSUnitBudget,
+)
 from brails.types.asset_inventory import AssetInventory
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
+    BG_EAST,
+    BG_FAR,
+    BG_WEST,
     FOOTPRINTS,
     METRIC_CRS,
     SEED,
@@ -62,6 +73,7 @@ from tests.compilers.hazus_earthquake.compiler_fixtures import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 # A place inside the western block group, in meters east and north of the fixture
@@ -542,3 +554,146 @@ def test_defaults_compile_as_their_values(
         for key, value in given.report.summary().items()
         if key != 'timings'
     }
+
+
+class TestBudgetGapsNotice:
+    """The notice of the unit budget's gaps says whether they concern the place."""
+
+    @pytest.mark.parametrize(
+        ('ids', 'inside', 'sentence'),
+        [
+            (
+                ('d01', 'r01'),
+                'r01',
+                'Of these block groups, 1 holds footprints inside the boundary, '
+                'with 13 of these housing units.',
+            ),
+            (
+                ('d01', 'n01'),
+                'n01',
+                'None of these block groups holds footprints inside the boundary.',
+            ),
+        ],
+    )
+    def test_block_groups_inside_the_boundary(
+        self,
+        study_area: CompilerInputs,
+        ids: tuple[str, ...],
+        inside: str,
+        sentence: str,
+    ) -> None:
+        """The notice counts the block groups of the gaps with buildings inside."""
+        footprints = AssetInventory()
+        for asset_id in ids:
+            footprints.add_asset(asset_id, study_area.footprints.inventory[asset_id])
+        x, y = FOOTPRINTS[inside][:2]
+        boundary = place_polygon(
+            ((x - 20, y - 20), (x + 20, y - 20), (x + 20, y + 20), (x - 20, y + 20))
+        )
+        result = compile_with(
+            study_area._replace(
+                footprints=footprints,
+                local=None,
+                boundary=boundary,
+                boundary_record={'provider': 'polygon'},
+            )
+        )
+        notices = result.report.summary()['notices']
+        (notice,) = [n for n in notices if 'budget_gaps' in n]
+        assert sentence in notice
+
+    @pytest.mark.parametrize(
+        ('ids', 'edit', 'sentence'),
+        [
+            (
+                # The block group inside the boundary loses no unit.
+                ('d01', 'r01'),
+                lambda gaps: gaps[
+                    ~(
+                        (gaps['block_group'] == BG_EAST)
+                        & gaps['kind'].isin(
+                            [GAP_BIN_WITHOUT_STRUCTURE, GAP_MOBILE_HOME_SHORTFALL]
+                        )
+                    )
+                ],
+                '25 housing units found no footprint to hold them. The census '
+                'counts housing units by the number of units in their structure, '
+                'and 25 of the structures those units need, at the middle of each '
+                'range, found no footprint. The inventory therefore holds fewer '
+                'housing units there than the census. Of these block groups, 1 '
+                'holds footprints inside the boundary. The log',
+            ),
+            (
+                # No block group loses a unit.
+                ('d01', 'r01'),
+                lambda gaps: gaps[
+                    ~gaps['kind'].isin(
+                        [
+                            GAP_BIN_WITHOUT_STRUCTURE,
+                            GAP_MOBILE_HOME_SHORTFALL,
+                            GAP_UNITS_CLIPPED,
+                            GAP_UNITS_OVER_CAPACITY,
+                        ]
+                    )
+                ],
+                'In 2 block groups, the census counts housing units by the number '
+                'of units in their structure, and 25 of the structures those units '
+                'need, at the middle of each range, found no footprint. Of these '
+                'block groups, 1 holds footprints inside the boundary. The log',
+            ),
+            (
+                # Clipped units count; a block group without a shortfall does not.
+                ('d01', 'r01'),
+                lambda gaps: pd.concat(
+                    [
+                        gaps,
+                        pd.DataFrame(
+                            [
+                                (BG_WEST, '5-9', GAP_UNITS_CLIPPED, 0, 5.0),
+                                (BG_FAR, '5-9', GAP_BIN_WITHOUT_STRUCTURE, 0, 7.0),
+                            ],
+                            columns=list(GAP_COLUMNS),
+                        ),
+                    ],
+                    ignore_index=True,
+                ),
+                'In 2 block groups, the footprints cannot hold all the housing '
+                'units the census counts: 43 housing units found no footprint to '
+                'hold them.',
+            ),
+        ],
+    )
+    def test_units_lost_by_kind_and_block_group(
+        self,
+        study_area: CompilerInputs,
+        ids: tuple[str, ...],
+        edit: Callable[[pd.DataFrame], pd.DataFrame],
+        sentence: str,
+    ) -> None:
+        """The notice counts the units the gaps leave out, and prints no zero."""
+        footprints = AssetInventory()
+        for asset_id in ids:
+            footprints.add_asset(asset_id, study_area.footprints.inventory[asset_id])
+        x, y = FOOTPRINTS['r01'][:2]
+        boundary = place_polygon(
+            ((x - 20, y - 20), (x + 20, y - 20), (x + 20, y + 20), (x - 20, y + 20))
+        )
+        allocate = ACSUnitBudget.allocate
+
+        def edited(budget: ACSUnitBudget, *args: object, **kwargs: object) -> object:
+            result = allocate(budget, *args, **kwargs)
+            return result._replace(gaps=edit(result.gaps))
+
+        with mock.patch.object(ACSUnitBudget, 'allocate', edited):
+            result = compile_with(
+                study_area._replace(
+                    footprints=footprints,
+                    local=None,
+                    boundary=boundary,
+                    boundary_record={'provider': 'polygon'},
+                )
+            )
+        notices = result.report.summary()['notices']
+        (notice,) = [n for n in notices if 'budget_gaps' in n]
+        assert sentence in notice
+        assert ' 0 ' not in notice

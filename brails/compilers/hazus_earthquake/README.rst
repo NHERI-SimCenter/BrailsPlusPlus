@@ -368,7 +368,14 @@ holds the budget's values in each world. The report holds a ``withheld`` row
 under ``s04_unit_budget`` for each replaced occupancy class, and a row in the
 category ``dropped``, with the diagnosis ``not_selected``, for each dropped
 footprint, both in every world. The budget's logs are ``budget``,
-``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``.
+``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``. Where the
+footprints of a block group cannot hold the housing units the census counts, or the
+structures those units need, a notice in the report says how many housing units,
+mobile homes included, found no footprint and how many of the structures found none,
+in how many block groups and, with a boundary, in how many of them with footprints
+inside it and with how many of those units. The census counts housing units by the
+number of units in their structure, and the structures are those the units need at
+the middle of each range. The log ``budget_gaps`` lists them.
 
 ``s05_imputation``
 ~~~~~~~~~~~~~~~~~~
