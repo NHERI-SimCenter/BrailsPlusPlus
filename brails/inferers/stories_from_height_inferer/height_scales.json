@@ -16,6 +16,10 @@
      "max_stories": null
     }
    }
+  },
+  "sbfo_1.1_roof_mean": {
+   "scale": 3.65,
+   "max_stories": 2
   }
  }
 }

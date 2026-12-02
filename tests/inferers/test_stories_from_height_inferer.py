@@ -51,10 +51,12 @@ from brails.inferers.inference_diagnosis import (
 )
 from brails.inferers.stories_from_height_inferer.stories_from_height_inferer import (
     HEIGHT_SCALES_FILE,
+    PROVIDER_KEY,
     StoriesFromHeightInferer,
     parse_sources,
 )
 from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
+    HEIGHT_KEY,
     HEIGHT_PROPERTY,
 )
 from brails.utils import Importer
@@ -67,6 +69,7 @@ if TYPE_CHECKING:
 
 MICROSOFT = 'Microsoft ML Buildings'
 OSM = 'OpenStreetMap'
+SBFO = 'sbfo_1.1_roof_mean'
 
 # Scales used by the tests, not the packaged calibration.
 FIXTURE_SCALES = {
@@ -283,18 +286,28 @@ class TestScales:
     """Scales load from the packaged file, a path or a mapping and are checked."""
 
     def test_packaged_file_holds_only_what_the_calculation_reads(self) -> None:
-        """The packaged file holds the unit and, per Overture source, two numbers."""
+        """The packaged file holds the unit and two numbers per scale entry."""
         with HEIGHT_SCALES_FILE.open(encoding='utf-8') as file:
             packaged = json.load(file)
         assert set(packaged) == {'length_unit', 'providers'}
         assert packaged['length_unit'] == 'm'
-        assert set(packaged['providers']) == {'overture'}
+        assert set(packaged['providers']) == {'overture', SBFO}
         assert set(packaged['providers']['overture']) == {'sources'}
         for entry in packaged['providers']['overture']['sources'].values():
             assert set(entry) == {'scale', 'max_stories'}
+        assert set(packaged['providers'][SBFO]) == {'scale', 'max_stories'}
+
+    @pytest.mark.parametrize(
+        ('height', 'stories'), [(5.47, 1), (5.48, 2), (9.12, 2), (9.13, None)]
+    )
+    def test_packaged_sbfo_scale(self, height: float, stories: int | None) -> None:
+        """An SBFO roof height gives one or two stories, never three or more."""
+        inferer = StoriesFromHeightInferer(length_unit='m')
+        features = {HEIGHT_KEY: height, PROVIDER_KEY: SBFO}
+        assert inferer.stories_of(features) == stories
 
     def test_packaged_sources_are_the_overture_datasets(self) -> None:
-        """The packaged scales calibrate Overture's three height sources alone."""
+        """The packaged Overture entry holds the three Overture height sources."""
         with HEIGHT_SCALES_FILE.open(encoding='utf-8') as file:
             sources = json.load(file)['providers']['overture']['sources']
         assert set(sources) == {MICROSOFT, OSM, 'USGS Lidar'}

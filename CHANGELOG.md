@@ -129,6 +129,10 @@ compiler runs. The README beside each module describes that module in full.
   Berkeley with `filter_to_region` and takes one world. It writes that world for R2D
   with integer ids, the asset type `building` and the class `RES3` in place of
   `RES3A` to `RES3F`.
+- **`StoriesFromHeightInferer` packages a scale for the lidar roof heights of the
+  Statewide Building Footprints for Oregon** as the provider entry
+  `sbfo_1.1_roof_mean`. It was fitted in Clatsop County, gives one or two stories,
+  and gives no story count for a height that reads as three or more.
 
 ### Changed
 - **Python 3.9 is no longer supported.** BRAILS++ requires Python 3.10, 3.11 or 3.12.

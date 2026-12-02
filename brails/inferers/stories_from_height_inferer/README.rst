@@ -14,12 +14,12 @@ The rule that turns a height into a count is stated in the docstring of
 ``length_unit`` of its scales, meters for the packaged file, and per
 footprint provider either ``scale`` and ``max_stories`` or, for ``overture``
 alone, ``scale`` and ``max_stories`` per source of the height under
-``sources``. The packaged file holds one provider, ``overture``, with an
-entry for each of three sources. A scale whose entry sets ``max_stories``
-gives no count above that number, and a provider or source not listed gives
-no count.
+``sources``. The packaged file holds the provider ``overture``, with an entry for
+each of three sources, and the provider entry ``sbfo_1.1_roof_mean`` described
+below. A scale whose entry sets ``max_stories`` gives no count above that number,
+and a provider or source not listed gives no count.
 
-The scales were fitted on buildings of eight cities of the San Francisco Bay
+The Overture scales were fitted on buildings of eight cities of the San Francisco Bay
 Area: Alameda, Berkeley, Fremont, Hayward, Oakland, San Francisco, San Jose
 and Sunnyvale. The footprints and heights are those of the Overture Maps
 buildings theme, release ``2026-10-21.0``. The reference story counts come
@@ -52,13 +52,30 @@ the San Francisco OpenStreetMap heights are whole meters, and 36,725 of them
 are exactly 6 m, which gives one story at a scale of 4.01 m and two at
 4.00 m. Without San Francisco, the OpenStreetMap fit is 3.73 m.
 
+The provider entry ``sbfo_1.1_roof_mean`` holds the scale of the mean roof height
+``ROOF_MEAN`` of the Statewide Building Footprints for Oregon (SBFO), version 1.1, a
+lidar-based height. An asset takes this scale where its ``footprint_provider`` is
+``sbfo_1.1_roof_mean``, although SBFO supplies the height and not the footprint. The
+scale, 3.65 m per story with no story count above 2, was fitted on 10,090 buildings
+of Clatsop County, Oregon, whose story count the county assessor's statistical class
+and the building records of the Oregon Department of Geology and Mineral Industries
+(DOGAMI) give. The scale lies on the plateau of the scales that best separate
+one-story from two-story buildings (3.56 to 3.77 m), and it counts 80.6 percent of
+the one-story and 70.0 percent of the two-story reference buildings correctly. Above
+two stories, height divided by the scale separates the story counts poorly, and only
+21 of the reference buildings have three stories or more, so a height that reads as
+three stories or more gives no story count. The two reference sources are not
+independent of each other, and the layer does not state how its roof heights were
+derived.
+
 Scope
 -----
 
-The scales are a Bay Area calibration of Overture's heights. The packaged
-default applies them unchanged to Overture buildings elsewhere. A caller with
-a calibration of its own passes it as ``scales``. Passing ``scales``
-replaces the packaged file, and footprints of two providers whose heights
+The Overture scales are a Bay Area calibration, which the packaged default applies
+unchanged to Overture buildings elsewhere. The SBFO scale is a calibration of Clatsop
+County, which the packaged default applies unchanged to SBFO heights elsewhere in
+Oregon. A caller with a calibration of its own passes it as ``scales``. Passing
+``scales`` replaces the packaged file, and footprints of two providers whose heights
 differ in key or unit take two inferers.
 
 The scales are keyed by ``footprint_provider``, which every footprint scraper

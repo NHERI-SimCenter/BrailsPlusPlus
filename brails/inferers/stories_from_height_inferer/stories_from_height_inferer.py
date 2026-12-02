@@ -111,8 +111,10 @@ class StoriesFromHeightInferer(InferenceEngine):
     provider or source the scales do not list, nor a count above the trusted maximum
     of its scale.
 
-    The packaged scales calibrate the three sources of Overture's heights. Another
-    provider's heights take an entry of their own in ``scales``.
+    The packaged scales calibrate the three sources of Overture's heights and, under
+    ``sbfo_1.1_roof_mean``, the lidar roof height of the Statewide Building
+    Footprints for Oregon. Another provider's heights take an entry of their own in
+    ``scales``.
 
     The inferer writes the count under ``stories_key`` for every asset and never
     reads what an asset holds there. Nothing is drawn.
