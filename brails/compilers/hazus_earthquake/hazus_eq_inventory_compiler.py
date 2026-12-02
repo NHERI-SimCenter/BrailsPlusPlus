@@ -3660,18 +3660,6 @@ class HazusEQInventoryCompiler:
                 'derived',
             )
 
-        # The screen and the loop, then the type draw.
-        structure = HazusEQStructureTypeInferer(
-            state, seed=self.seed, world=world, complete_tables=True
-        )
-        loop = ResolutionLoop(
-            ComposedScreen(design, structure),
-            report_stages={
-                STAGE_DESIGN_LEVEL: f'{step}_design_level',
-                STAGE_STRUCTURE_TYPE: f'{step}_structure_type',
-                STAGE_RESOLUTION: f'{step}_resolution',
-            },
-        )
         without_structure_type = [
             a
             for a in candidates
@@ -3694,6 +3682,18 @@ class HazusEQInventoryCompiler:
                 if not is_missing_value(value):
                     type_sources[asset_id] = label
                     break
+        # The screen and the loop, then the type draw.
+        structure = HazusEQStructureTypeInferer(
+            state, seed=self.seed, world=world, complete_tables=True
+        )
+        loop = ResolutionLoop(
+            ComposedScreen(design, structure),
+            report_stages={
+                STAGE_DESIGN_LEVEL: f'{step}_design_level',
+                STAGE_STRUCTURE_TYPE: f'{step}_structure_type',
+                STAGE_RESOLUTION: f'{step}_resolution',
+            },
+        )
         resolution = loop.resolve(
             _select_assets(merged_world, without_structure_type),
             report,
