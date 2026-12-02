@@ -42,11 +42,18 @@ import numpy as np
 import pytest
 
 from brails.utils.unit_count_rules import (
+    HOUSING_CLASSES,
     LODGING_CLASSES,
     LODGING_FAMILIES,
     NONRESIDENTIAL_FAMILIES,
     RESIDENTIAL_FAMILIES,
+    TIER_HOMES,
+    TIER_LODGING,
+    TIER_NONRESIDENTIAL,
+    UNIT_COUNT_CLASSES,
+    WHOLE_UNIT_MIDPOINTS,
     count_band,
+    occupancy_tier,
     stated_number,
     unit_contribution,
     unit_range,
@@ -161,3 +168,46 @@ def test_families() -> None:
         'NONRES',
     )
     assert LODGING_FAMILIES == LODGING_CLASSES
+
+
+@pytest.mark.parametrize(
+    ('occupancy', 'expected'),
+    [
+        *((occupancy, TIER_HOMES) for occupancy in HOUSING_CLASSES),
+        *((family, TIER_HOMES) for family in RESIDENTIAL_FAMILIES),
+        *((occupancy, TIER_LODGING) for occupancy in LODGING_CLASSES),
+        ('NONRES', TIER_NONRESIDENTIAL),
+        ('COM1', TIER_NONRESIDENTIAL),
+        ('IND2', TIER_NONRESIDENTIAL),
+        ('res1', TIER_NONRESIDENTIAL),
+        ('', TIER_NONRESIDENTIAL),
+    ],
+)
+def test_occupancy_tier(occupancy: str, expected: int) -> None:
+    """Each class or family has its tier, and any other string is nonresidential."""
+    assert occupancy_tier(occupancy) == expected
+
+
+def test_occupancy_tier_order() -> None:
+    """Tiers rise from homes to lodging and group quarters to nonresidential uses."""
+    assert TIER_HOMES < TIER_LODGING < TIER_NONRESIDENTIAL
+
+
+def test_occupancy_tier_refused() -> None:
+    """An occupancy that is not a string is refused."""
+    with pytest.raises(TypeError, match='must be a string, not None'):
+        occupancy_tier(None)
+
+
+def test_whole_unit_midpoints() -> None:
+    """Each class midpoint is rounded half up to whole units."""
+    assert WHOLE_UNIT_MIDPOINTS == {
+        'RES1': 1,
+        'RES2': 1,
+        'RES3A': 2,
+        'RES3B': 4,
+        'RES3C': 7,
+        'RES3D': 15,
+        'RES3E': 35,
+        'RES3F': 100,
+    }

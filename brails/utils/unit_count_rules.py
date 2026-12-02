@@ -32,7 +32,7 @@
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
 """
-Housing unit counts, occupancy classes and occupancy families.
+Housing unit counts, occupancy classes, occupancy families and occupancy tiers.
 
 .. autosummary::
 
@@ -41,6 +41,7 @@ Housing unit counts, occupancy classes and occupancy families.
       point_class
       stated_number
       unit_range
+      occupancy_tier
 """
 
 from __future__ import annotations
@@ -95,6 +96,13 @@ RESIDENTIAL_FAMILIES = (RESIDENTIAL_FAMILY, 'RES1', 'RES2', 'RES3')
 LODGING_FAMILIES = LODGING_CLASSES
 NONRESIDENTIAL_FAMILIES = ('NONRES',)
 
+# The tiers of an occupancy class or occupancy family. Where records of different
+# tiers describe one building, the lower tier number takes precedence: homes, then
+# lodging and group quarters, then nonresidential uses.
+TIER_HOMES = 0
+TIER_LODGING = 1
+TIER_NONRESIDENTIAL = 2
+
 # Units a housing record contributes when its resunits is zero, negative or missing:
 # the midpoint of its class's unit band, one dwelling for RES1 and RES2, and a fixed
 # count for the open RES3F band.
@@ -108,6 +116,9 @@ UNIT_MIDPOINTS = {
     'RES3E': 34.5,
     'RES3F': 100.0,
 }
+
+# The unit counts of UNIT_MIDPOINTS, rounded half up to whole units.
+WHOLE_UNIT_MIDPOINTS = {c: math.floor(m + 0.5) for c, m in UNIT_MIDPOINTS.items()}
 
 
 def stated_number(value: object) -> float | int | None:
@@ -189,6 +200,41 @@ def unit_range(occupancy: str) -> tuple[int, int | None]:
         )
         raise ValueError(msg)
     return ranges[occupancy]
+
+
+def occupancy_tier(occupancy: str) -> int:
+    """
+    Return the tier of an occupancy class or family.
+
+    A class and a family of the same name have the same tier.
+
+    Args:
+        occupancy (str):
+            An occupancy class, such as an NSI point or a local record holds, or an
+            occupancy family.
+
+    Returns:
+        int:
+            :data:`TIER_HOMES` for a value of :data:`HOUSING_CLASSES` or
+            :data:`RESIDENTIAL_FAMILIES`, :data:`TIER_LODGING` for a value of
+            :data:`LODGING_CLASSES`, and :data:`TIER_NONRESIDENTIAL` for any other
+            string.
+
+    Raises:
+        TypeError:
+            If the occupancy is not a string.
+    """
+    if not isinstance(occupancy, str):
+        msg = (
+            'An occupancy class or occupancy family must be a string, not '
+            f'{occupancy!r}.'
+        )
+        raise TypeError(msg)
+    if occupancy in HOUSING_CLASSES or occupancy in RESIDENTIAL_FAMILIES:
+        return TIER_HOMES
+    if occupancy in LODGING_CLASSES:
+        return TIER_LODGING
+    return TIER_NONRESIDENTIAL
 
 
 def unit_contribution(
