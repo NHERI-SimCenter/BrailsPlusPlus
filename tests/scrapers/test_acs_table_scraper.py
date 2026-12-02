@@ -541,6 +541,7 @@ def test_request_lines_logged_by_the_http_library_are_redacted(
     [
         (('25024', LEVEL_TRACT, ['06001']), 'table must be'),
         (('B25024', 'county', ['06001']), 'level must be'),
+        (('B25024', 'block group', ['06001']), 'LEVEL_BLOCK_GROUP'),
         (('B25024', LEVEL_TRACT, []), 'counties must hold'),
         (('B25024', LEVEL_TRACT, ['6001']), 'counties must hold'),
         (('B25024', LEVEL_TRACT, [6001]), 'counties must hold'),

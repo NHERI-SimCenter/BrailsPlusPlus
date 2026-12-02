@@ -22,7 +22,9 @@ What the scraper reads
 ``B25024``, for every block group or every tract of the counties given, with one
 request per county. The release is named by its last year, ``vintage``, which
 defaults to ``DEFAULT_ACS_VINTAGE``; the 2024 release pools the surveys of 2020 to
-2024.
+2024. ``level`` is ``LEVEL_BLOCK_GROUP`` (``'block_group'``) or ``LEVEL_TRACT``
+(``'tract'``). Both constants are defined in ``census_tract_scraper.py``, and
+``CensusTractScraper.get_census_geographies`` takes the same values in ``levels``.
 
 The result is a data frame with one row per block group or tract and one column of
 floats per estimate and per margin of error, under the Census Bureau's variable

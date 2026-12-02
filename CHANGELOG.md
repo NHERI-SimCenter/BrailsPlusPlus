@@ -210,6 +210,9 @@ compiler runs. The README beside each module describes that module in full.
 - **`OvertureMapsFootprintScraper.get_footprints` and `KnnImputer` no longer print a
   `Pandas4Warning` under pandas 3.1 or later.** They no longer pass `inplace=True` to
   pandas, which pandas 3.1 deprecates.
+- **`ACSTableScraper.get_table` names the constants `LEVEL_BLOCK_GROUP` and
+  `LEVEL_TRACT`** in its error for any other level, such as the Census Data API's
+  `'block group'`.
 
 ---
 

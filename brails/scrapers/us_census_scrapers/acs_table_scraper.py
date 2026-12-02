@@ -232,8 +232,9 @@ class ACSTableScraper:
             raise ValueError(msg)
         if level not in _API_GEOGRAPHY:
             msg = (
-                f'level must be {LEVEL_BLOCK_GROUP!r} or {LEVEL_TRACT!r}, '
-                f'not {level!r}.'
+                f'level must be LEVEL_BLOCK_GROUP ({LEVEL_BLOCK_GROUP!r}) or '
+                f'LEVEL_TRACT ({LEVEL_TRACT!r}) '
+                f'of census_tract_scraper, not {level!r}.'
             )
             raise ValueError(msg)
         counties = [counties] if isinstance(counties, str) else list(counties)
