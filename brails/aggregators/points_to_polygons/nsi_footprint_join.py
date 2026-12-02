@@ -48,6 +48,7 @@ from __future__ import annotations
 import copy
 import math
 import secrets
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import geopandas as gpd
@@ -63,16 +64,20 @@ from brails.utils.geo_tools import GeoTools
 from brails.utils.metric_crs import meter_crs
 from brails.utils.unit_count_rules import (
     COUNTED_FAMILIES,
+    HOUSING_CLASSES,
+    NONRESIDENTIAL_FAMILIES,
     RES3_CLASSES,
+    RESIDENTIAL_FAMILY,
     count_band,
     occupancy_tier,
     point_class,
     stated_number,
     unit_contribution,
+    unit_range,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Hashable, Iterable, Sequence
 
     from pyproj import CRS
 
@@ -115,6 +120,7 @@ REACH_WALK = 'walk'
 STATUS_COUNTED = 'counted'
 STATUS_MIDPOINT_FILLED = 'midpoint_filled'
 STATUS_NONE = 'none'
+STATUS_OUTSIDE_LOCAL_CLASS = 'outside_local_class'
 
 LINK_COLUMNS = ('fd_id', 'asset_id', 'branch', 'distance_m', 'walk_position')
 UNLINKED_COLUMNS = (
@@ -128,6 +134,7 @@ UNLINKED_COLUMNS = (
     'y',
     'reason',
 )
+MASKED_COLUMNS = ('fd_id', 'asset_id', 'local_occupancy')
 
 # NSI fields the join reads, under their NSI names.
 OCCUPANCY_FIELD = 'occtype'
@@ -156,16 +163,22 @@ class NSIJoinResult(NamedTuple):
             and not a sum over the footprint's records. Beside them are
             ``OccupancyClass`` where the governing record's class is taken as it is;
             ``NumberOfUnits`` where every unit was counted; ``GrossArea`` and
-            ``ReplacementCost`` where one received record states the value; and
-            ``NSIGoverningRecord``, ``NSIRecords``, ``NSIReach`` and
-            ``NumberOfUnitsStatus``.
+            ``ReplacementCost`` where one record that is not masked states the
+            value; and ``NSIGoverningRecord``, ``NSIRecords``, ``NSIReach`` and
+            ``NumberOfUnitsStatus``. On a footprint that ``local_occupancy`` names,
+            the section ``s02_nsi_join`` of
+            ``brails/compilers/hazus_earthquake/README.rst`` states which of
+            these the join writes.
         derived (AssetInventory):
             One asset per footprint for which the join derived a value, keyed by its
             asset id in ascending order, with the footprint's
             geometry: ``OccupancyClass`` where the count band set it,
             ``NumberOfUnits`` where any record's units were filled by a class
             midpoint, and ``GrossArea`` and ``ReplacementCost`` where two or more
-            received records state a value, as their sums.
+            records that are not masked state a value, as their sums. On a footprint
+            that ``local_occupancy`` names, the section ``s02_nsi_join`` of
+            ``brails/compilers/hazus_earthquake/README.rst`` states which of
+            these the join writes.
         links (pandas.DataFrame):
             One row per linked point, in ascending ``fd_id``, with the columns in
             :data:`LINK_COLUMNS`. ``walk_position`` is the point's place in the walk
@@ -183,6 +196,11 @@ class NSIJoinResult(NamedTuple):
             The seed of the walk order.
         crs (pyproj.CRS):
             The projected coordinate reference system of the distances.
+        masked (pandas.DataFrame):
+            One row per masked point, in ascending ``fd_id``, with the columns in
+            :data:`MASKED_COLUMNS`: the point, the footprint it is linked to and that
+            footprint's value of ``local_occupancy``. Empty without
+            ``local_occupancy``.
     """
 
     observed: AssetInventory
@@ -192,6 +210,7 @@ class NSIJoinResult(NamedTuple):
     branch_counts: pd.DataFrame
     seed: int
     crs: CRS
+    masked: pd.DataFrame
 
 
 def _ordering_key(value: object) -> tuple[int, float, str, str]:
@@ -280,6 +299,59 @@ def _preview(values: Iterable[object]) -> str:
     return f'{shown} and {more} more' if more > 0 else shown
 
 
+def _check_local_occupancy(
+    local_occupancy: Mapping[Hashable, str] | None, footprint_ids: list[Any]
+) -> Mapping[Hashable, str]:
+    """
+    Check the local occupancy values a join receives.
+
+    Args:
+        local_occupancy (Mapping[Hashable, str] or None):
+            The argument of :meth:`NSIFootprintJoin.join`.
+        footprint_ids (list):
+            The asset ids of the footprints, against which the keys are checked.
+
+    Returns:
+        Mapping[Hashable, str]:
+            ``local_occupancy``, or an empty mapping where it is None.
+
+    Raises:
+        TypeError:
+            If ``local_occupancy`` is neither None nor a mapping.
+        ValueError:
+            If ``local_occupancy`` names an id that no footprint has, or holds a
+            value that is not a string or is blank.
+    """
+    if local_occupancy is None:
+        return {}
+    if not isinstance(local_occupancy, Mapping):
+        msg = (
+            'local_occupancy must be a mapping of footprint ids to occupancy '
+            f'classes or families, not {type(local_occupancy).__name__}.'
+        )
+        raise TypeError(msg)
+    known = set(footprint_ids)
+    unknown = [key for key in local_occupancy if key not in known]
+    if unknown:
+        msg = (
+            f'local_occupancy names {len(unknown)} id(s) that no footprint has: '
+            f'{_preview(unknown)}.'
+        )
+        raise ValueError(msg)
+    bad = [
+        key
+        for key, value in local_occupancy.items()
+        if not isinstance(value, str) or not value.strip()
+    ]
+    if bad:
+        msg = (
+            f'local_occupancy gives {len(bad)} footprint(s) a value that is not '
+            f'an occupancy class or family: {_preview(bad)}.'
+        )
+        raise ValueError(msg)
+    return local_occupancy
+
+
 class _Point(NamedTuple):
     """One NSI record as the join reads it."""
 
@@ -292,40 +364,36 @@ class _Point(NamedTuple):
     group: str
     units: float | int | None
     filled: bool
+    tier: int
 
 
 class NSIFootprintJoin:
     """
     Join NSI points to footprints, one footprint per point at most.
 
-    A point that a footprint covers, its boundary included, belongs to it. A point
-    inside several footprints goes to the smallest, then to the one whose centroid is
-    nearest, then to the lowest asset id. The remaining points are taken in the order
-    of a keyed uniform of their ``fd_id`` (see :meth:`walk_uniforms`), ties by
-    ``fd_id``, and each takes the nearest footprint within ``cap_m`` that accepts it,
-    ties by asset id. The result is the same in every possible world. A footprint
-    holding no point accepts any point. A footprint holding points refuses a point of
-    the single walk group, and accepts any other point only while the class it takes
-    from the points it already holds (below) is outside :data:`SINGLE_CLASSES`. A
-    point that no footprint within the cap accepts is returned as unlinked.
+    A point goes to the footprint that covers it, its boundary included, or else to
+    the nearest footprint within ``cap_m`` that accepts it, and a point that no
+    footprint within the cap accepts is returned as unlinked. Each footprint that
+    receives a point takes the values of one governing record and the units of its
+    housing records. The result is the same in every possible world: the walk takes
+    the points in the order of a keyed uniform of their ``fd_id`` (see
+    :meth:`walk_uniforms`), and the join reads footprint geometry and
+    ``local_occupancy`` only, so footprint features held per possible world do not
+    change it.
 
-    A point's class is its parsed ``occtype`` after the count rule (see
-    :func:`~brails.utils.unit_count_rules.point_class`), and its walk group follows
-    from that class (see :func:`walk_group`). The join reads footprint geometry only,
-    so footprint features held per possible world do not change it.
+    ``local_occupancy`` can give a footprint the occupancy class of its local record,
+    or the occupancy family ``RES`` or ``NONRES`` where the occupancy class is
+    unknown. A footprint it names takes its values only from the points of the tier
+    of that value (see :func:`~brails.utils.unit_count_rules.occupancy_tier`). The
+    other points inside it stay linked to it and are listed in the result's
+    ``masked``, and their housing units go to no footprint. The join refuses a value
+    that is not a string or is blank, and reads any other string by its tier, so a
+    value outside the Hazus occupancy classes and the occupancy families reads as
+    nonresidential. A footprint the mapping does not name admits every point.
 
-    Per footprint, the units are the sum of the housing records' contributions (see
-    :func:`~brails.utils.unit_count_rules.unit_contribution`). The governing record
-    is chosen among every record the footprint receives, inside or by the walk, by
-    the tier of the record's occupancy class (see
-    :func:`~brails.utils.unit_count_rules.occupancy_tier`): a housing occupancy class
-    of :data:`~brails.utils.unit_count_rules.HOUSING_CLASSES` or the occupancy family
-    ``RES`` first, then a class of lodging or group quarters, then any other class.
-    Within a tier the largest stated ``sqft`` comes first, a record stating none
-    ranking last, then the lowest ``fd_id``. The footprint's class is the count band
-    of the units where the governing record's family is in
-    :data:`~brails.utils.unit_count_rules.COUNTED_FAMILIES`, and otherwise the
-    governing record's class.
+    The section ``s02_nsi_join`` of ``brails/compilers/hazus_earthquake/README.rst``
+    states the method: how a point reaches its footprint, the governing record, the
+    points a named footprint admits and masks, its walk, and the values written.
 
     To import the :class:`NSIFootprintJoin` class, use:
 
@@ -399,7 +467,11 @@ class NSIFootprintJoin:
         )
 
     def join(
-        self, footprints: AssetInventory, points: AssetInventory
+        self,
+        footprints: AssetInventory,
+        points: AssetInventory,
+        *,
+        local_occupancy: Mapping[Hashable, str] | None = None,
     ) -> NSIJoinResult:
         """
         Join NSI points to footprints.
@@ -411,6 +483,13 @@ class NSIFootprintJoin:
                 NSI point assets keyed by ``fd_id``, with features under NSI names,
                 as :class:`~brails.scrapers.NSIFileReader` reads them. BRAILS is
                 compatible with the records of the NSI 2026 Base only.
+            local_occupancy (Mapping[Hashable, str], optional):
+                By footprint id, the occupancy class of the footprint's local
+                record, or its occupancy family ``RES`` or ``NONRES`` where the
+                occupancy class is unknown. The section ``s02_nsi_join`` of
+                ``brails/compilers/hazus_earthquake/README.rst`` states which
+                points a footprint it names admits. A footprint it does not name
+                admits every point.
 
         Returns:
             NSIJoinResult:
@@ -418,14 +497,36 @@ class NSIFootprintJoin:
 
         Raises:
             TypeError:
-                If either input is not an ``AssetInventory``.
+                If either input is not an ``AssetInventory``, or ``local_occupancy``
+                is neither None nor a mapping.
             ValueError:
                 If either inventory is empty, a footprint is not a polygon, a point
-                is not a single point, a point has no parseable ``occtype``, or the
-                points hold values per possible world.
+                is not a single point, a point has no parseable ``occtype``, the
+                points hold values per possible world, or ``local_occupancy`` names
+                an id that no footprint has or holds a value that is not a string or
+                is blank.
         """
         footprint_ids, polygons = self._read_footprints(footprints)
         records = self._read_points(points)
+        local = _check_local_occupancy(local_occupancy, footprint_ids)
+        # tier of each footprint that local_occupancy names, by footprint index
+        tiers = {
+            index: occupancy_tier(local[asset_id])
+            for index, asset_id in enumerate(footprint_ids)
+            if asset_id in local
+        }
+        # By point tier, the footprints the mapping names with another tier.
+        barred = {
+            tier: {index for index, named in tiers.items() if named != tier}
+            for tier in {record.tier for record in records}
+        }
+        # By footprint index, whether a local housing occupancy class is single,
+        # which decides the footprint's acceptance in place of its points' class.
+        local_single = {
+            index: local[asset_id] in SINGLE_CLASSES
+            for index, asset_id in enumerate(footprint_ids)
+            if local.get(asset_id) in HOUSING_CLASSES
+        }
 
         crs = (
             self.projected_crs
@@ -454,12 +555,23 @@ class NSIFootprintJoin:
         inside = self._inside_pass(
             polygons, polygons_m, point_geoms, points_m, footprint_rank
         )
+        masked = {
+            point_index
+            for point_index, footprint_index in inside.items()
+            if footprint_index in barred[records[point_index].tier]
+        }
+        # By footprint index, every point it received and the points it admits.
         received: dict[int, list[tuple[int, str]]] = {}
+        admitted: dict[int, list[tuple[int, str]]] = {}
         links: list[dict[str, Any]] = []
         for point_index, footprint_index in sorted(inside.items()):
             received.setdefault(footprint_index, []).append(
                 (point_index, BRANCH_INSIDE)
             )
+            if point_index not in masked:
+                admitted.setdefault(footprint_index, []).append(
+                    (point_index, BRANCH_INSIDE)
+                )
             links.append(
                 {
                     'fd_id': records[point_index].fd_id,
@@ -471,7 +583,7 @@ class NSIFootprintJoin:
             )
 
         held_single = np.zeros(len(footprint_ids), dtype=bool)
-        for footprint_index, arrivals in received.items():
+        for footprint_index, arrivals in admitted.items():
             held_single[footprint_index] = _holds_single(arrivals, records)
 
         walkers = [index for index in range(len(records)) if index not in inside]
@@ -488,11 +600,25 @@ class NSIFootprintJoin:
             group = records[point_index].group
             options = candidates.get(point_index, [])
             for footprint_index, distance in options:
-                held = footprint_index in received
-                if held and (held_single[footprint_index] or group == GROUP_SINGLE):
+                if footprint_index in barred[records[point_index].tier]:
                     continue
-                branch = BRANCH_WALK_TO_SHARED if held else BRANCH_WALK_TO_EMPTY
-                arrivals = received.setdefault(footprint_index, [])
+                held = footprint_index in admitted
+                closed = (
+                    local_single[footprint_index]
+                    if footprint_index in local_single
+                    else held_single[footprint_index] or group == GROUP_SINGLE
+                )
+                if held and closed:
+                    continue
+                branch = (
+                    BRANCH_WALK_TO_SHARED
+                    if footprint_index in received
+                    else BRANCH_WALK_TO_EMPTY
+                )
+                received.setdefault(footprint_index, []).append(
+                    (point_index, branch)
+                )
+                arrivals = admitted.setdefault(footprint_index, [])
                 arrivals.append((point_index, branch))
                 held_single[footprint_index] = _holds_single(arrivals, records)
                 links.append(
@@ -516,7 +642,7 @@ class NSIFootprintJoin:
             )
 
         observed, derived = self._per_footprint(
-            footprints, footprint_ids, received, records
+            footprints, footprint_ids, received, admitted, records, local
         )
         # links table, sorted by fd_id
         rows = sorted(links, key=lambda row: _ordering_key(row['fd_id']))
@@ -533,6 +659,19 @@ class NSIFootprintJoin:
             branch_counts=_branch_counts(links, unlinked, records, inside),
             seed=self.seed,
             crs=crs,
+            masked=pd.DataFrame(
+                [
+                    {
+                        'fd_id': records[index].fd_id,
+                        'asset_id': footprint_ids[inside[index]],
+                        'local_occupancy': local[footprint_ids[inside[index]]],
+                    }
+                    for index in sorted(
+                        masked, key=lambda index: _ordering_key(records[index].fd_id)
+                    )
+                ],
+                columns=list(MASKED_COLUMNS),
+            ),
         )
 
     @staticmethod
@@ -648,6 +787,7 @@ class NSIFootprintJoin:
                     group=walk_group(classified),
                     units=units,
                     filled=filled,
+                    tier=occupancy_tier(classified),
                 )
             )
         if not_points:
@@ -774,7 +914,9 @@ class NSIFootprintJoin:
         footprints: AssetInventory,
         footprint_ids: list[Any],
         received: dict[int, list[tuple[int, str]]],
+        admitted: dict[int, list[tuple[int, str]]],
         records: list[_Point],
+        local: Mapping[Hashable, str],
     ) -> tuple[AssetInventory, AssetInventory]:
         """
         Build the observed and derived values of each receiving footprint.
@@ -786,8 +928,13 @@ class NSIFootprintJoin:
                 The footprint ids by index.
             received (dict):
                 By footprint index, its points as ``(point index, branch)``.
+            admitted (dict):
+                By footprint index, its points that are not masked, in the form of
+                ``received``.
             records (list[_Point]):
                 The points.
+            local (Mapping[Hashable, str]):
+                The local occupancy class or occupancy family by footprint id.
 
         Returns:
             tuple[AssetInventory, AssetInventory]:
@@ -800,8 +947,13 @@ class NSIFootprintJoin:
         ):
             asset_id = footprint_ids[footprint_index]
             arrivals = received[footprint_index]
-            governing = _governing(arrivals, records)
-            features, extra = _footprint_values(arrivals, governing, records)
+            kept = admitted.get(footprint_index, [])
+            # Where every point is masked, the governing record is chosen among the
+            # masked points.
+            governing = _governing(kept or arrivals, records)
+            features, extra = _footprint_values(
+                arrivals, kept, governing, records, local.get(asset_id)
+            )
             coordinates = footprints.inventory[asset_id].coordinates
             observed.add_asset(
                 asset_id, Asset(asset_id, copy.deepcopy(coordinates), features)
@@ -844,8 +996,9 @@ def _governing_key(record: _Point) -> tuple[int, bool, float, tuple]:
 
     Returns:
         tuple:
-            The key of :func:`_governing`'s order, as the class docstring of
-            :class:`NSIFootprintJoin` states it.
+            The key of :func:`_governing`'s order, as the section
+            ``s02_nsi_join`` of ``brails/compilers/hazus_earthquake/README.rst``
+            states it.
     """
     area = stated_number(record.features.get(AREA_FIELD))
     return (
@@ -916,10 +1069,12 @@ def _holds_single(arrivals: list[tuple[int, str]], records: list[_Point]) -> boo
     return _footprint_class(lead, units)[0] in SINGLE_CLASSES
 
 
-def _footprint_values(
+def _footprint_values(  # noqa: C901
     arrivals: list[tuple[int, str]],
+    admitted: list[tuple[int, str]],
     governing: int,
     records: list[_Point],
+    local_value: str | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Compute a footprint's observed and derived features.
@@ -927,16 +1082,20 @@ def _footprint_values(
     Args:
         arrivals (list):
             The footprint's points as ``(point index, branch)``.
+        admitted (list):
+            The arrivals that are not masked.
         governing (int):
             The index of the governing point.
         records (list[_Point]):
             The points.
+        local_value (str or None):
+            The footprint's value of ``local_occupancy``, None where it has none.
 
     Returns:
         tuple[dict, dict]:
             The observed and the derived features.
     """
-    members = [records[index] for index, _ in arrivals]
+    members = [records[index] for index, _ in admitted]
     lead = records[governing]
 
     observed = to_simcenter(lead.features)
@@ -950,25 +1109,47 @@ def _footprint_values(
     ):
         observed.pop(name, None)
     nsi_label = observed.pop('OccupancyClass', None)
+    # Where every point is masked, only the governing record's NSIOccupancyClass is
+    # kept of its fields.
+    if not members:
+        observed = {}
     if nsi_label is not None:
         observed['NSIOccupancyClass'] = nsi_label
     derived: dict[str, Any] = {}
 
     units = _unit_total(members)
+    filled = any(member.filled for member in members)
+    # the range of a local housing occupancy class or of the family RES
+    low, high = (
+        unit_range(local_value)
+        if local_value in (*HOUSING_CLASSES, RESIDENTIAL_FAMILY)
+        else (None, None)
+    )
     if units is None:
         observed['NumberOfUnitsStatus'] = STATUS_NONE
-    elif any(member.filled for member in members):
+    elif low is not None and (
+        filled or not low <= units <= (math.inf if high is None else high)
+    ):
+        observed['NumberOfUnitsStatus'] = STATUS_OUTSIDE_LOCAL_CLASS
+    elif filled:
         observed['NumberOfUnitsStatus'] = STATUS_MIDPOINT_FILLED
         derived['NumberOfUnits'] = float(units)
     else:
         observed['NumberOfUnitsStatus'] = STATUS_COUNTED
         observed['NumberOfUnits'] = units
 
-    footprint_class, banded = _footprint_class(lead, units)
-    if banded:
-        derived['OccupancyClass'] = footprint_class
-    else:
-        observed['OccupancyClass'] = footprint_class
+    # The join writes no OccupancyClass where the local record states one or where
+    # every point is masked.
+    if members and local_value in (
+        None,
+        RESIDENTIAL_FAMILY,
+        *NONRESIDENTIAL_FAMILIES,
+    ):
+        footprint_class, banded = _footprint_class(lead, units)
+        if banded:
+            derived['OccupancyClass'] = footprint_class
+        else:
+            observed['OccupancyClass'] = footprint_class
 
     for field, name in (
         (AREA_FIELD, GROSS_AREA_KEY),
@@ -989,11 +1170,13 @@ def _footprint_values(
     observed['NSIGoverningRecord'] = lead.fd_id
     observed['NSIRecords'] = ';'.join(
         str(fd_id)
-        for fd_id in sorted((member.fd_id for member in members), key=_ordering_key)
+        for fd_id in sorted(
+            (records[index].fd_id for index, _ in arrivals), key=_ordering_key
+        )
     )
     observed['NSIReach'] = (
         REACH_INSIDE
-        if any(branch == BRANCH_INSIDE for _, branch in arrivals)
+        if any(branch == BRANCH_INSIDE for _, branch in admitted or arrivals)
         else REACH_WALK
     )
     return observed, derived

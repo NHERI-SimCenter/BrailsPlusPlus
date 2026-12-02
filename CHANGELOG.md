@@ -101,7 +101,11 @@ compiler runs. The README beside each module describes that module in full.
   `NSIFootprintJoin` joins NSI points to footprints, and it drops none. A footprint
   that holds several points takes its occupancy class, story count and building type
   from a point of a housing occupancy class or the occupancy family `RES` first, then
-  of lodging or group quarters, then of any other use.
+  of lodging or group quarters, then of any other use. `join` takes
+  `local_occupancy`, the occupancy class or occupancy family of a footprint's local
+  record. A footprint it names takes values only from the points of the same one of
+  these three uses as its local record. The other points inside it stay linked to it
+  and are masked.
 - **`AssetInventory`.** `merge` takes each feature from the first source, in an order
   of precedence, that holds a value. It records the source of each feature in
   `SourceString`, which `read_source_string` and `SOURCE_LABELS` read. The inventory

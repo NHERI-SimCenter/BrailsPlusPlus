@@ -127,10 +127,11 @@ def run(
     records: AssetInventory,
     seed: int = SEED,
     cap_m: float = 15.0,
+    local_occupancy: dict[Any, Any] | None = None,
 ) -> nfj.NSIJoinResult:
     """Run the join in the test CRS."""
     return NSIFootprintJoin(cap_m=cap_m, seed=seed, projected_crs=METRIC_CRS).join(
-        shapes, records
+        shapes, records, local_occupancy=local_occupancy
     )
 
 
@@ -845,6 +846,276 @@ class TestPerFootprint:
             assert keys == sorted(keys)
         assert set(result.derived.inventory) <= set(result.observed.inventory)
         assert set(result.observed.inventory) == set(result.links['asset_id'])
+
+
+class TestLocalOccupancy:
+    """Admission by tier, the mask and the values written beside a local value."""
+
+    def test_an_empty_mapping_changes_nothing(self, mixed: tuple) -> None:
+        """An empty mapping gives the result of a join without one."""
+        shapes, records = mixed
+        result = run(shapes, records, local_occupancy={})
+        assert canonical(result) == canonical(run(shapes, records))
+        assert list(result.masked.columns) == list(nfj.MASKED_COLUMNS)
+        assert result.masked.empty
+
+    def test_an_unnamed_footprint_is_governed_by_tier(self) -> None:
+        """Footprints the mapping does not name keep the governing key's order."""
+        shapes = footprints(
+            {
+                'A': (0, 0, 10),
+                'B': (40, 0, 10),
+                'C': (80, 0, 10),
+                'D': (200, 0, 10),
+            }
+        )
+        records = points(
+            nsi(1, 3, 3, 'COM1', sqft=20000.0),
+            nsi(2, 6, 6, 'RES4', sqft=5000.0),
+            nsi(3, 43, 3, 'COM1', sqft=20000.0),
+            nsi(4, 46, 6, 'RES4', sqft=5000.0),
+            nsi(5, 45, 4, 'RES1', 1, sqft=900.0),
+            nsi(6, 83, 3, 'RES4', sqft=4000.0),
+            nsi(7, 86, 6, 'RES4', sqft=6000.0),
+        )
+        result = run(shapes, records, local_occupancy={'D': 'COM1'})
+        observed = features_of(result.observed)
+        assert observed['A']['NSIGoverningRecord'] == 2
+        assert observed['B']['NSIGoverningRecord'] == 5
+        assert observed['C']['NSIGoverningRecord'] == 7
+        assert result.masked.empty
+
+    def test_a_nonresidential_point_in_a_local_res1_footprint_is_masked(
+        self,
+    ) -> None:
+        """A COM1 point inside a local RES1 footprint gives it NSI's labels only."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(
+                1,
+                5,
+                5,
+                'COM1',
+                sqft=4000.0,
+                fullrep=5.0e5,
+                num_story=3,
+                med_yr_blt=1950,
+                bldgtype='S',
+            )
+        )
+        result = run(shapes, records, local_occupancy={'A': 'RES1'})
+        assert features_of(result.observed)['A'] == {
+            'NSIOccupancyClass': 'COM1',
+            'NumberOfUnitsStatus': 'none',
+            'NSIGoverningRecord': 1,
+            'NSIRecords': '1',
+            'NSIReach': 'inside',
+        }
+        assert 'A' not in result.derived.inventory
+        assert link_of(result) == {1: 'A'}
+        assert table(result.masked) == {
+            'fd_id': [1],
+            'asset_id': ['A'],
+            'local_occupancy': ['RES1'],
+        }
+
+    def test_a_local_nonresidential_footprint_masks_homes_and_lodging(self) -> None:
+        """Inside a NONRES footprint, RES1 and RES4 are masked and COM1 governs."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES1', 1, sqft=3000.0),
+            nsi(2, 5, 5, 'RES4', sqft=8000.0),
+            nsi(3, 7, 7, 'COM1', sqft=500.0),
+        )
+        result = run(shapes, records, local_occupancy={'A': 'NONRES'})
+        observed = features_of(result.observed)['A']
+        assert observed['NSIGoverningRecord'] == 3
+        assert observed['OccupancyClass'] == 'COM1'
+        assert observed['GrossArea'] == 500.0
+        assert observed['NumberOfUnitsStatus'] == 'none'
+        assert observed['NSIRecords'] == '1;2;3'
+        assert 'A' not in result.derived.inventory
+        assert result.masked['fd_id'].tolist() == [1, 2]
+
+    def test_a_local_lodging_footprint_admits_group_quarters(self) -> None:
+        """Inside a local RES4, RES6 is admitted and COM1 and RES3A are masked."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES6', sqft=1000.0),
+            nsi(2, 5, 5, 'COM1', sqft=9000.0),
+            nsi(3, 7, 7, 'RES3A', 2, sqft=9000.0),
+        )
+        result = run(shapes, records, local_occupancy={'A': 'RES4'})
+        observed = features_of(result.observed)['A']
+        assert observed['NSIGoverningRecord'] == 1
+        assert observed['NSIOccupancyClass'] == 'RES6'
+        assert 'OccupancyClass' not in observed
+        assert 'NumberOfUnits' not in observed
+        assert 'A' not in result.derived.inventory
+        assert result.masked['fd_id'].tolist() == [2, 3]
+
+    @pytest.mark.parametrize(
+        ('local', 'units', 'status'),
+        [('RES3A', 2, 'counted'), ('RES1', None, 'outside_local_class')],
+    )
+    def test_two_single_family_points_join_a_local_housing_footprint(
+        self, local: str, units: int | None, status: str
+    ) -> None:
+        """Two one-unit RES1 points give 2 units where the local range holds 2."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(nsi(1, 3, 3, 'RES1', 1), nsi(2, 6, 6, 'RES1', 1))
+        result = run(shapes, records, local_occupancy={'A': local})
+        observed = features_of(result.observed)['A']
+        assert observed.get('NumberOfUnits') == units
+        assert observed['NumberOfUnitsStatus'] == status
+        assert 'A' not in result.derived.inventory
+        assert result.masked.empty
+
+    def test_a_walking_point_passes_a_footprint_of_another_tier(self) -> None:
+        """A walking RES1 point passes a NONRES footprint for the next one."""
+        records = points(nsi(1, 12, 5, 'RES1', 1))
+        local = {'A': 'NONRES'}
+        two = footprints({'A': (0, 0, 10), 'B': (24, 0, 10)})
+        result = run(two, records, local_occupancy=local)
+        assert link_of(result) == {1: 'B'}
+        assert branch_of(result) == {1: 'walk_to_empty'}
+        one = footprints({'A': (0, 0, 10)})
+        assert reason_of(run(one, records, local_occupancy=local)) == {1: 'refused'}
+
+    def test_a_footprint_of_masked_points_accepts_as_an_empty_one(self) -> None:
+        """A footprint whose points are all masked accepts a single-family walker."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(nsi(1, 5, 5, 'COM1'), nsi(2, 15, 5, 'RES1', 1))
+        assert reason_of(run(shapes, records)) == {2: 'refused'}
+        result = run(shapes, records, local_occupancy={'A': 'RES1'})
+        assert link_of(result) == {1: 'A', 2: 'A'}
+        assert branch_of(result)[2] == 'walk_to_shared'
+        observed = features_of(result.observed)['A']
+        assert observed['NSIGoverningRecord'] == 2
+        assert observed['NumberOfUnits'] == 1
+        assert observed['NSIReach'] == 'walk'
+        assert observed['NSIRecords'] == '1;2'
+
+    def test_a_masked_point_leaves_the_acceptance_to_the_admitted_ones(self) -> None:
+        """A NONRES footprint whose RES1 point is masked accepts a COM4 walker."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES1', 1, sqft=5000.0),
+            nsi(2, 6, 6, 'COM1', sqft=500.0),
+            nsi(3, 15, 5, 'COM4'),
+        )
+        assert reason_of(run(shapes, records)) == {3: 'refused'}
+        result = run(shapes, records, local_occupancy={'A': 'NONRES'})
+        assert branch_of(result)[3] == 'walk_to_shared'
+        assert features_of(result.observed)['A']['NSIGoverningRecord'] == 2
+
+    def test_the_family_res_takes_the_join_class_but_no_midpoint_count(self) -> None:
+        """A local RES takes the count band class, and no midpoint unit count."""
+        shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10)})
+        records = points(nsi(1, 3, 3, 'RES3B', 0), nsi(2, 43, 3, 'RES3B', 4))
+        local = {'A': 'RES', 'B': 'RES'}
+        result = run(shapes, records, local_occupancy=local)
+        observed = features_of(result.observed)
+        derived = features_of(result.derived)
+        assert observed['A']['NumberOfUnitsStatus'] == 'outside_local_class'
+        assert 'NumberOfUnits' not in observed['A']
+        assert 'NumberOfUnits' not in derived['A']
+        assert observed['B']['NumberOfUnits'] == 4
+        assert derived['B']['OccupancyClass'] == 'RES3B'
+
+    def test_the_local_class_decides_the_walk(self) -> None:
+        """A local RES3 takes walkers; a local RES1, RES2 or RES refuses them."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 5, 5, 'RES1', 1),
+            nsi(2, 15, 5, 'RES1', 1),
+            nsi(3, -5, 5, 'RES1', 1),
+        )
+        assert reason_of(run(shapes, records)) == {2: 'refused', 3: 'refused'}
+        result = run(shapes, records, local_occupancy={'A': 'RES3'})
+        assert link_of(result) == {1: 'A', 2: 'A', 3: 'A'}
+        assert features_of(result.observed)['A']['NumberOfUnits'] == 3
+        assert 'OccupancyClass' not in features_of(result.observed)['A']
+        assert 'OccupancyClass' not in features_of(result.derived).get('A', {})
+        single = run(shapes, records, local_occupancy={'A': 'RES1'})
+        assert reason_of(single) == {2: 'refused', 3: 'refused'}
+        family = run(shapes, records, local_occupancy={'A': 'RES'})
+        assert reason_of(family) == {2: 'refused', 3: 'refused'}
+        multi = points(nsi(1, 5, 5, 'RES3C', 6), nsi(2, 15, 5, 'RES3B', 4))
+        assert link_of(run(shapes, multi)) == {1: 'A', 2: 'A'}
+        refused = run(shapes, multi, local_occupancy={'A': 'RES2'})
+        assert reason_of(refused) == {2: 'refused'}
+
+    def test_a_local_class_takes_no_class_from_the_join(self) -> None:
+        """A footprint of a local class gets no OccupancyClass and keeps NSI's."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(nsi(1, 3, 3, 'RES3A', 2), nsi(2, 6, 6, 'RES3A', 3))
+        result = run(shapes, records, local_occupancy={'A': 'RES3C'})
+        observed = features_of(result.observed)['A']
+        assert observed['NSIOccupancyClass'] == 'RES3A'
+        assert 'OccupancyClass' not in observed
+        assert observed['NumberOfUnits'] == 5
+        assert 'A' not in result.derived.inventory
+
+    @pytest.mark.parametrize(
+        ('local', 'resunits', 'written'),
+        [
+            ('RES3C', (1, 2), None),
+            ('RES3C', (2, 4), 6),
+            ('RES3', (1,), None),
+            ('RES3', (5, 7), 12),
+            ('RES', (1,), 1),
+        ],
+    )
+    def test_the_join_count_lies_in_the_local_range(
+        self, local: str, resunits: tuple[int, ...], written: int | None
+    ) -> None:
+        """A local housing class or RES takes NSI's count only inside its range."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            *(
+                nsi(index + 1, 2 + 2 * index, 5, 'RES3A', units)
+                for index, units in enumerate(resunits)
+            )
+        )
+        result = run(shapes, records, local_occupancy={'A': local})
+        observed = features_of(result.observed)['A']
+        assert observed.get('NumberOfUnits') == written
+        assert observed['NumberOfUnitsStatus'] == (
+            'outside_local_class' if written is None else 'counted'
+        )
+        assert 'NumberOfUnits' not in features_of(result.derived).get('A', {})
+
+    def test_a_midpoint_total_is_not_written_on_a_local_class(self) -> None:
+        """A unit count a class midpoint filled is not written on a local class."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(nsi(1, 3, 3, 'RES3B', 0), nsi(2, 6, 6, 'RES3A', 2))
+        result = run(shapes, records, local_occupancy={'A': 'RES3C'})
+        observed = features_of(result.observed)['A']
+        assert observed['NumberOfUnitsStatus'] == 'outside_local_class'
+        assert 'NumberOfUnits' not in observed
+        assert 'A' not in result.derived.inventory
+
+    @pytest.mark.parametrize(
+        ('local', 'error', 'message'),
+        [
+            ({'A': None}, ValueError, 'not an occupancy class or family: A'),
+            ({'A': ' '}, ValueError, 'not an occupancy class or family: A'),
+            ({'A': 3}, ValueError, 'not an occupancy class or family: A'),
+            ({'Z': 'RES1'}, ValueError, 'no footprint has: Z'),
+            (['A'], TypeError, 'must be a mapping'),
+        ],
+    )
+    def test_refuses_a_bad_mapping(
+        self, local: Any, error: type[Exception], message: str
+    ) -> None:
+        """A blank or non-string value, an unknown id and a list are refused."""
+        with pytest.raises(error, match=message):
+            run(
+                footprints({'A': (0, 0, 10)}),
+                points(nsi(1, 5, 5, 'RES1')),
+                local_occupancy=local,
+            )
 
 
 class TestBranchCounts:
