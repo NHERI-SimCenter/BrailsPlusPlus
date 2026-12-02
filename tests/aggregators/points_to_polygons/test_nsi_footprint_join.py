@@ -668,6 +668,49 @@ class TestPerFootprint:
         assert observed['NSIGoverningRecord'] == 2
         assert observed['NSIOccupancyClass'] == 'RES3B'
 
+    def test_lodging_governs_before_a_larger_nonresidential_record(self) -> None:
+        """Lodging governs a larger nonresidential record, and housing both."""
+        shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10), 'C': (80, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'COM1', sqft=20000.0),
+            nsi(2, 6, 6, 'RES4', sqft=5000.0),
+            nsi(3, 43, 3, 'COM1', sqft=20000.0),
+            nsi(4, 46, 6, 'RES4', sqft=5000.0),
+            nsi(5, 45, 4, 'RES1', 1, sqft=900.0),
+            nsi(6, 83, 3, 'RES4', sqft=4000.0),
+            nsi(7, 86, 6, 'RES4', sqft=6000.0),
+        )
+        observed = features_of(run(shapes, records).observed)
+        assert observed['A']['NSIGoverningRecord'] == 2
+        assert observed['A']['NSIOccupancyClass'] == 'RES4'
+        assert observed['B']['NSIGoverningRecord'] == 5
+        assert observed['C']['NSIGoverningRecord'] == 7
+
+    def test_the_mixed_fixture_takes_lodging_over_industry(
+        self, mixed: tuple
+    ) -> None:
+        """In the mixed fixture, fp00's RES4 point governs its IND2 point."""
+        shapes, records = mixed
+        observed = features_of(run(shapes, records).observed)['fp00']
+        assert observed['NSIRecords'] == '1009;1052'
+        assert observed['NSIGoverningRecord'] == 1052
+
+    def test_the_occupancy_family_res_ranks_with_housing(self) -> None:
+        """The occupancy family RES ranks with the housing occupancy classes."""
+        shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES1-1SNB', 1, sqft=900.0),
+            nsi(2, 6, 6, 'RES', sqft=2000.0),
+            nsi(3, 43, 3, 'COM1', sqft=9000.0),
+            nsi(4, 46, 6, 'RES-X', sqft=500.0),
+        )
+        result = run(shapes, records)
+        observed = features_of(result.observed)
+        assert observed['A']['NSIGoverningRecord'] == 2
+        assert observed['A']['NSIOccupancyClass'] == 'RES'
+        assert 'OccupancyClass' not in features_of(result.derived).get('A', {})
+        assert observed['B']['NSIGoverningRecord'] == 4
+
     def test_largest_gross_area_then_lowest_fd_id(self) -> None:
         """Among housing records, the largest sqft governs, then the lowest id."""
         shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10)})

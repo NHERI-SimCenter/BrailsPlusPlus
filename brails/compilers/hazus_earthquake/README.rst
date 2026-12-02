@@ -284,8 +284,11 @@ The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the
 one part of the source labeled ``nsi``. These values include the occupancy
 class, story count and building type of the footprint's governing record, the
-one record whose values the footprint takes: a housing record first, then the
-record that states the largest ``sqft``, then the lowest ``fd_id``. They also
+one record whose values the footprint takes: a record of a housing occupancy class
+(``RES1``, ``RES2``, ``RES3`` and ``RES3A`` to ``RES3F``) or of the occupancy family
+``RES`` first, then a record of lodging or group quarters (``RES4`` to ``RES6``),
+then any other record, and among the records of each of the three, the one that
+states the largest ``sqft`` first, then the one with the lowest ``fd_id``. They also
 include, where one record states them, the ``sqft`` as ``GrossArea`` and the
 replacement cost. The other inventory holds the values the join computes, such
 as the sum of the replacement costs of several records or an occupancy class

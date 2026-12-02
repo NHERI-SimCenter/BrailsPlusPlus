@@ -98,7 +98,10 @@ compiler runs. The README beside each module describes that module in full.
   use it with `'id_scheme': 'geohash'`, but the default stays `'index'`. The geohash
   scheme also drops footprints under `min_area`, 450 sq ft by default.
   `StackedFootprintMerge` merges the stacked Overture footprints of one building.
-  `NSIFootprintJoin` joins NSI points to footprints, and it drops none.
+  `NSIFootprintJoin` joins NSI points to footprints, and it drops none. A footprint
+  that holds several points takes its occupancy class, story count and building type
+  from a point of a housing occupancy class or the occupancy family `RES` first, then
+  of lodging or group quarters, then of any other use.
 - **`AssetInventory`.** `merge` takes each feature from the first source, in an order
   of precedence, that holds a value. It records the source of each feature in
   `SourceString`, which `read_source_string` and `SOURCE_LABELS` read. The inventory

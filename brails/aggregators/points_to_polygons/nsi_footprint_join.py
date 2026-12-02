@@ -64,8 +64,8 @@ from brails.utils.metric_crs import meter_crs
 from brails.utils.unit_count_rules import (
     COUNTED_FAMILIES,
     RES3_CLASSES,
-    UNIT_COUNT_CLASSES,
     count_band,
+    occupancy_tier,
     point_class,
     stated_number,
     unit_contribution,
@@ -316,11 +316,14 @@ class NSIFootprintJoin:
 
     Per footprint, the units are the sum of the housing records' contributions (see
     :func:`~brails.utils.unit_count_rules.unit_contribution`). The governing record
-    is chosen among every record the footprint receives, inside or by the walk: a
-    housing class (:data:`~brails.utils.unit_count_rules.UNIT_COUNT_CLASSES`) first,
-    then the largest stated ``sqft``, a record stating none ranking last, then the
-    lowest ``fd_id``. The footprint's class is the count band of the units where the
-    governing record's family is in
+    is chosen among every record the footprint receives, inside or by the walk, by
+    the tier of the record's occupancy class (see
+    :func:`~brails.utils.unit_count_rules.occupancy_tier`): a housing occupancy class
+    of :data:`~brails.utils.unit_count_rules.HOUSING_CLASSES` or the occupancy family
+    ``RES`` first, then a class of lodging or group quarters, then any other class.
+    Within a tier the largest stated ``sqft`` comes first, a record stating none
+    ranking last, then the lowest ``fd_id``. The footprint's class is the count band
+    of the units where the governing record's family is in
     :data:`~brails.utils.unit_count_rules.COUNTED_FAMILIES`, and otherwise the
     governing record's class.
 
@@ -831,7 +834,7 @@ def _governing(arrivals: list[tuple[int, str]], records: list[_Point]) -> int:
     )
 
 
-def _governing_key(record: _Point) -> tuple[bool, bool, float, tuple]:
+def _governing_key(record: _Point) -> tuple[int, bool, float, tuple]:
     """
     Build the key that ranks a footprint's records for governance.
 
@@ -841,13 +844,12 @@ def _governing_key(record: _Point) -> tuple[bool, bool, float, tuple]:
 
     Returns:
         tuple:
-            A key that sorts a housing class first, then the largest stated ``sqft``
-            (a record stating none after every record that states one), then the
-            lowest ``fd_id``.
+            The key of :func:`_governing`'s order, as the class docstring of
+            :class:`NSIFootprintJoin` states it.
     """
     area = stated_number(record.features.get(AREA_FIELD))
     return (
-        record.nsi_class not in UNIT_COUNT_CLASSES,
+        occupancy_tier(record.nsi_class),
         area is None,
         0.0 if area is None else -float(area),
         _ordering_key(record.fd_id),
