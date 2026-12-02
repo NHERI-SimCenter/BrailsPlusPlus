@@ -203,6 +203,10 @@ compiler runs. The README beside each module describes that module in full.
 - The NSI basement flag decode was inverted.
 - The Hazus state region mapping lacked Washington and the Northern Mariana Islands.
   Its key `Virgin Islands` is now `U.S. Virgin Islands`, as in the weight tables.
+- **The compiler judges a story count that no Hazus story band covers in the band
+  below, or as one story below one,** when it checks an imputed pair of occupancy
+  class and story count. It judges 3.5 stories as low-rise and 0.5 as one story. The
+  check previously raised an error and stopped the compilation.
 
 ---
 

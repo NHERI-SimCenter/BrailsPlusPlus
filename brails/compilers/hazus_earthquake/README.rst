@@ -375,12 +375,16 @@ the other targets, the imputer's own status round decides it, in each world: a
 first draw from the donors within the cap that gives the target a residential
 status. The imputer checks each copy for an implausible pair of occupancy class
 and story count (see "Pair re-draw" below), and it gives a target whose copy
-fails this check one more draw, from another donor. A target that fails again
-keeps its first values, and its pair stays implausible, since ``s07`` only logs
-a pair with an imputed member. A target with an observed occupancy class that
-is not a residential occupancy class keeps no imputed unit count. The values
-are frozen as ``s05_imputation``, a part of the ``imputed`` source, and the
-imputer's draws are the log ``imputer``. The step excludes no building.
+fails this check one more draw, from another donor. Unlike the re-draw, this
+check also judges a story count that is not a whole number. It takes the story
+band of the story count rounded down, or of one story for a story count below
+one, so 3.5 stories are judged as low-rise and 4.5 as mid-rise. A story count
+that is not a number is not judged. A target that fails again keeps its first
+values, and its pair stays implausible, since ``s07`` only logs a pair with an
+imputed member. A target with an observed occupancy class that is not a
+residential occupancy class keeps no imputed unit count. The values are frozen
+as ``s05_imputation``, a part of the ``imputed`` source, and the imputer's draws
+are the log ``imputer``. The step excludes no building.
 
 The run then freezes the view ``s05_view``. From the imputer's log it freezes
 the computed stage ``s05_donors``: the donor whose values each target kept in
