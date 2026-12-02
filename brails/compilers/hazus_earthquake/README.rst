@@ -771,8 +771,13 @@ Some local values act on more than their own feature:
 - A local ``ReplacementCost`` is kept, and it gives the other buildings a rate
   only where the building's NSI records state a ``sqft``
   (``s13_replacement_cost``).
-- A local ``BuildingType`` restricts the structure type draw to its letter and
-  is written as it is, and a local structure type is never re-drawn.
+- A local ``BuildingType``, the general building type (``W``, ``S``, ``C``, ``M`` or
+  ``MH``), restricts the structure type draw to the structure types of that building
+  type, and it is written as it is. A local structure type is never re-drawn. Where
+  the tables give that building type no weight for the building's occupancy class
+  and story band, a ``RES1`` of building type ``S`` or ``C`` draws from
+  ``LETTER_FALLBACKS``, as the section "Building types without weight on RES1" of
+  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
 
 These limits hold:
 
@@ -781,6 +786,13 @@ These limits hold:
   whose structure type would be drawn is then excluded as ``missing_input``
   under ``s08_structure_type`` or ``s10_structure_type``, in each world from
   which no earlier step excluded it.
+- A local ``BuildingType`` that the tables give no weight for the building's
+  occupancy class and story band, such as ``MH`` on a ``RES1`` or ``W`` on a
+  ``RES2``, leaves the draw no structure type where ``LETTER_FALLBACKS`` gives it
+  none, as the section "Building types without weight on RES1" of
+  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states. The building is
+  excluded as ``conflict`` under ``s08_structure_type`` or ``s10_structure_type``,
+  in each world from which no earlier step excluded it.
 - A local ``StructureType`` that is not a Hazus structure type, such as
   ``W1X``, is never drawn, so no draw refuses it. Where the building holds no
   height class, the height class operation of ``s08`` excludes it as

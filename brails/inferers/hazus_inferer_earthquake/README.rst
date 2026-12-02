@@ -105,4 +105,6 @@ that does not admit ``S5`` (Pre-Code alone admits it on the West Coast, unless
 ``S3`` alone. The ``RES1`` type lists of the Mid-West and East Coast tables hold no
 steel structure type, so an asset of building type S there stays infeasible. An asset
 the caller does not name, and every other pair of occupancy class and building type
-that the cell gives no weight, stays infeasible.
+that the cell gives no weight, stays infeasible. ``HazusEQInventoryCompiler`` passes
+the ids of the buildings whose building type comes from the local inventory as
+``letter_fallback_assets``.

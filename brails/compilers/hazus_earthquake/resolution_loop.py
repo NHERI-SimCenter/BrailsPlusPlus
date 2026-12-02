@@ -343,6 +343,10 @@ class ComposedScreen:
         """
         Run the chain over one asset's features.
 
+        The features are checked under the id :data:`SCREEN_ASSET_ID`, which no
+        caller names in the structure type inferer's ``letter_fallback_assets``, so
+        the inferer's fallback for the named assets does not apply to them.
+
         Args:
             features (Mapping[str, object]):
                 One asset's features. Read and not written.
@@ -362,7 +366,9 @@ class ComposedScreen:
         Run the chain over every asset of an inventory.
 
         Each stage checks all the assets it receives in one call, and an asset gets
-        the verdict :meth:`screen` gives it alone. Where an asset carries a
+        the verdict :meth:`screen` gives it alone, except an asset named in the
+        structure type inferer's ``letter_fallback_assets``, which :meth:`screen`
+        checks as unnamed. Where an asset carries a
         construction year and no design level, the structure type stage reads the
         level the year implies.
 

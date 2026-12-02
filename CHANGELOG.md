@@ -61,7 +61,8 @@ compiler runs. The README beside each module describes that module in full.
   that draw from `LETTER_FALLBACKS`. Such a `RES1` asset draws there where the
   tables give its building type no weight. On the West Coast, a `RES1` of building
   type S draws `S3` or `S5` with equal weight at Pre-Code and `S3` at later design
-  levels, and one of building type C draws `C2`.
+  levels, and one of building type C draws `C2`. `HazusEQInventoryCompiler` passes
+  the ids of the buildings whose building type comes from the local inventory.
 - **Census and footprint inferers.** `ACSUnitBudget` places the ACS B25024 housing
   units of a block group on its footprints. `ACSYearBuiltSampler` and
   `YearBuiltSampler` draw construction years from ACS tables or around a tract

@@ -2083,6 +2083,190 @@ class TestYearsAndTypes:
         assert {BLOCK_GROUP_KEY, 'world'} <= set(fit.columns)
 
 
+# Local building types the tables give no weight, and two they do, by footprint.
+# Each footprint but c05 holds an NSI RES1 house of one unit, and c05 is the
+# nonresidential building s09 gives a year. s08 also names h04, whose local building
+# type W is part of the base fixture.
+LETTER_LOCAL = {
+    'r01': {
+        OCCUPANCY_KEY: 'RES1',
+        UNITS_KEY: 1,
+        BUILDING_TYPE_KEY: 'S',
+        YEAR_BUILT_KEY: 1930,
+    },
+    'r02': {
+        OCCUPANCY_KEY: 'RES1',
+        UNITS_KEY: 1,
+        BUILDING_TYPE_KEY: 'S',
+        YEAR_BUILT_KEY: 1990,
+    },
+    'r03': {
+        OCCUPANCY_KEY: 'RES1',
+        UNITS_KEY: 1,
+        BUILDING_TYPE_KEY: 'C',
+        STORIES_KEY: 5,
+        YEAR_BUILT_KEY: 1990,
+    },
+    'r04': {
+        OCCUPANCY_KEY: 'RES2',
+        UNITS_KEY: 1,
+        STORIES_KEY: 2,
+        YEAR_BUILT_KEY: 1990,
+    },
+    'h07': {
+        OCCUPANCY_KEY: 'RES1',
+        UNITS_KEY: 1,
+        BUILDING_TYPE_KEY: 'MH',
+        YEAR_BUILT_KEY: 1990,
+    },
+    'h08': {BUILDING_TYPE_KEY: 'S', YEAR_BUILT_KEY: 1930},
+    'c05': {BUILDING_TYPE_KEY: 'C'},
+}
+STRUCTURE_CODE = HAZUS_EQ_SOURCE_FEATURES.index(STRUCTURE_TYPE_KEY)
+HEIGHT_CLASS_CODE = HAZUS_EQ_SOURCE_FEATURES.index(HEIGHT_CLASS_KEY)
+
+
+@pytest.fixture(scope='module')
+def lettered() -> tuple[CompilationResult, list]:
+    """
+    Compile the study area with the local values of ``LETTER_LOCAL``.
+
+    NSI's house on h01 is given the building type S, which its RES1 cell gives no
+    weight.
+
+    Returns:
+        tuple[CompilationResult, list]:
+            The result, and the keyword arguments of every structure type inferer
+            the compiler built.
+    """
+    inputs = build_inputs()
+    for asset_id, features in LETTER_LOCAL.items():
+        x, y, side = FOOTPRINTS[asset_id][:3]
+        inputs.local.add_asset(
+            asset_id, Asset(asset_id, square(x, y, side), dict(features))
+        )
+    inputs.nsi_points.inventory[1].features['bldgtype'] = 'S'
+    spy = mock.Mock(wraps=hc.HazusEQStructureTypeInferer)
+    with mock.patch.object(hc, 'HazusEQStructureTypeInferer', spy):
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
+        ).compile(inputs)
+    return result, [c.kwargs for c in spy.call_args_list]
+
+
+class TestLetterFallback:
+    """A local building type without weight draws from LETTER_FALLBACKS."""
+
+    def test_a_local_steel_res1_draws_s3_or_s5(self, lettered: tuple) -> None:
+        """A local RES1 of building type S draws S3 or S5 at Pre-Code, S3 later."""
+        result, _ = lettered
+        for world in range(3):
+            features = features_in(result.inventory, world)
+            for asset_id, allowed in (('r01', {'S3', 'S5'}), ('r02', {'S3'})):
+                values = features[asset_id]
+                assert values[EXCLUDED_KEY] is False
+                assert values[STRUCTURE_TYPE_KEY] in allowed
+                assert values[BUILDING_TYPE_KEY] == 'S'
+                assert values[SOURCE_STRING_KEY][STRUCTURE_CODE] == 'D'
+        exclusions = result.report.exclusions
+        assert not (set(LETTER_LOCAL) - {'h07'}) & set(exclusions['asset_id'])
+
+    def test_a_tall_local_concrete_res1_draws_c2(self, lettered: tuple) -> None:
+        """A local RES1 of building type C at five stories draws C2, Mid-Rise."""
+        result, _ = lettered
+        for world in range(3):
+            values = features_in(result.inventory, world)['r03']
+            assert values[STRUCTURE_TYPE_KEY] == 'C2'
+            assert values[HEIGHT_CLASS_KEY] == 'Mid-Rise'
+            assert values[SOURCE_STRING_KEY][HEIGHT_CLASS_CODE] == 'R'
+
+    def test_an_nsi_building_type_is_still_withheld(self, lettered: tuple) -> None:
+        """NSI's building type S on a RES1 is withheld, and W1 or RM1 is drawn."""
+        result, _ = lettered
+        records = result.report.records
+        rows = records[records['asset_id'] == 'h01']
+        assert (
+            list(zip(rows['stage'], rows['action']))
+            == [('s08_resolution', 'withheld')] * 3
+        )
+        for world in range(3):
+            values = features_in(result.inventory, world)['h01']
+            assert values[STRUCTURE_TYPE_KEY] in {'W1', 'RM1'}
+
+    def test_a_local_res2_without_a_building_type_draws_mh(
+        self, lettered: tuple
+    ) -> None:
+        """A local RES2 at two stories draws MH, written as its building type."""
+        result, _ = lettered
+        for world in range(3):
+            values = features_in(result.inventory, world)['r04']
+            assert values[STRUCTURE_TYPE_KEY] == 'MH'
+            assert values[BUILDING_TYPE_KEY] == 'MH'
+
+    def test_a_local_building_type_on_an_nsi_class_draws(
+        self, lettered: tuple
+    ) -> None:
+        """A local building type S on an NSI RES1 draws S3 or S5."""
+        result, _ = lettered
+        for world in range(3):
+            values = features_in(result.inventory, world)['h08']
+            assert values[SOURCE_STRING_KEY][OCCUPANCY_CODE] != 'L'
+            assert values[OCCUPANCY_KEY] == 'RES1'
+            assert values[STRUCTURE_TYPE_KEY] in {'S3', 'S5'}
+
+    def test_both_steps_name_the_local_building_types(self, lettered: tuple) -> None:
+        """s08 and s10 each name their assets with a local building type."""
+        result, built = lettered
+        named = [sorted(kwargs['letter_fallback_assets']) for kwargs in built[1:]]
+        assert 'letter_fallback_assets' not in built[0]
+        assert (
+            named == [['h04', 'h07', 'h08', 'r01', 'r02', 'r03']] * 3 + [['c05']] * 3
+        )
+        for world in range(3):
+            values = features_in(result.inventory, world)['c05']
+            assert values[STRUCTURE_TYPE_KEY] in {'C1', 'C2', 'C3', 'PC1', 'PC2'}
+
+    def test_a_building_type_without_an_entry_is_a_conflict(
+        self, lettered: tuple
+    ) -> None:
+        """A local MH on a local RES1 is excluded as a conflict in each world."""
+        result, _ = lettered
+        exclusions = result.report.exclusions
+        rows = exclusions[exclusions['asset_id'] == 'h07']
+        assert list(zip(rows['world'], rows['stage'], rows['category'])) == [
+            (world, 's08_structure_type', 'conflict') for world in range(3)
+        ]
+
+    def test_no_local_inventory_draws_as_without_the_fallback(
+        self, study_area: CompilerInputs, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With no local inventory the keyword changes no structure type."""
+        inputs = study_area._replace(local=None)
+        compiler = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
+        )
+        drawn = compiler.compile(inputs).inventory
+        real = hc.HazusEQStructureTypeInferer
+        monkeypatch.setattr(
+            hc,
+            'HazusEQStructureTypeInferer',
+            lambda *args, **kwargs: real(
+                *args,
+                **{k: v for k, v in kwargs.items() if k != 'letter_fallback_assets'},
+            ),
+        )
+        before = compiler.compile(inputs).inventory
+        for world in range(3):
+            types = {
+                a: values.get(STRUCTURE_TYPE_KEY)
+                for a, values in features_in(drawn, world).items()
+            }
+            assert types == {
+                a: values.get(STRUCTURE_TYPE_KEY)
+                for a, values in features_in(before, world).items()
+            }
+
+
 class TestYearAndValueOfTheRest:
     """Steps s09 and s13: the year of a non-residential building, and every replacement cost."""
 
