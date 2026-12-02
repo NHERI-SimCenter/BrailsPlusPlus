@@ -32,7 +32,7 @@
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
 """
-Unit counts of housing records and the occupancy classes they give.
+Housing unit counts, occupancy classes and occupancy families.
 
 .. autosummary::
 
@@ -40,6 +40,7 @@ Unit counts of housing records and the occupancy classes they give.
       unit_contribution
       point_class
       stated_number
+      unit_range
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ import math
 
 import numpy as np
 
-# The housing classes, the classes whose records carry a unit count: the
+# UNIT_COUNT_CLASSES holds the classes that name a unit band: the
 # single-family, mobile home and multi-family classes of the Hazus Inventory
 # Technical Manual, Hazus 7.0 (FEMA, June 2025), Table 4-1, p. 4-2, which Hazus 6.1
 # prints alike in its own Table 4-1. The table's other residential classes, RES4 to
@@ -57,6 +58,13 @@ import numpy as np
 # their residential classes.
 RES3_CLASSES = ('RES3A', 'RES3B', 'RES3C', 'RES3D', 'RES3E', 'RES3F')
 UNIT_COUNT_CLASSES = ('RES1', 'RES2', *RES3_CLASSES)
+
+# The bare multi-family class, which names no count band.
+MULTI_FAMILY_CLASS = 'RES3'
+
+# The housing occupancy classes: UNIT_COUNT_CLASSES and the bare multi-family class.
+# A unit count on one of them lies in the range that unit_range gives.
+HOUSING_CLASSES = (*UNIT_COUNT_CLASSES, MULTI_FAMILY_CLASS)
 
 # Lower bound of each count band, the unit ranges of the occupancy classes in the
 # Hazus Inventory Technical Manual, Hazus 7.0 (FEMA, June 2025), Table 4-1, p. 4-2. A
@@ -74,6 +82,18 @@ COUNT_BANDS = (
 # Families whose class is the count band of the unit count. A RES2 record keeps RES2
 # whatever its unit count.
 COUNTED_FAMILIES = ('RES1', 'RES3')
+
+# The classes of lodging (RES4) and group quarters (RES5, RES6), whose records count
+# rooms or beds rather than housing units.
+LODGING_CLASSES = ('RES4', 'RES5', 'RES6')
+
+# The occupancy families a local record states where its occupancy class is unknown:
+# a housing use (RES) or the classes RES1 to RES3; lodging or group quarters, each
+# family naming its class; and any nonresidential use.
+RESIDENTIAL_FAMILY = 'RES'
+RESIDENTIAL_FAMILIES = (RESIDENTIAL_FAMILY, 'RES1', 'RES2', 'RES3')
+LODGING_FAMILIES = LODGING_CLASSES
+NONRESIDENTIAL_FAMILIES = ('NONRES',)
 
 # Units a housing record contributes when its resunits is zero, negative or missing:
 # the midpoint of its class's unit band, one dwelling for RES1 and RES2, and a fixed
@@ -125,6 +145,50 @@ def count_band(units: float) -> str:
         if units >= lower_bound:
             return name
     return 'RES1'
+
+
+def unit_range(occupancy: str) -> tuple[int, int | None]:
+    """
+    Return the least and greatest unit count of a housing occupancy class or of RES.
+
+    Args:
+        occupancy (str):
+            A housing occupancy class of :data:`HOUSING_CLASSES`, or the occupancy
+            family :data:`RESIDENTIAL_FAMILY`.
+
+    Returns:
+        tuple[int, int | None]:
+            The least unit count and the greatest, ``None`` where the range has no
+            top: one unit for ``RES1`` and ``RES2``, the count band of
+            :data:`COUNT_BANDS` for ``RES3A`` to ``RES3F``, from the least unit
+            count of ``RES3A``, with no top, for the bare class, and at least one
+            unit for the family.
+
+    Raises:
+        ValueError:
+            If the occupancy is none of these.
+    """
+    lower_bounds = {band: lower for lower, band in COUNT_BANDS}
+    if occupancy in RES3_CLASSES:
+        above = [
+            lower
+            for lower in lower_bounds.values()
+            if lower > lower_bounds[occupancy]
+        ]
+        return lower_bounds[occupancy], (min(above) - 1 if above else None)
+    ranges = {
+        'RES1': (1, 1),
+        'RES2': (1, 1),
+        MULTI_FAMILY_CLASS: (lower_bounds['RES3A'], None),
+        RESIDENTIAL_FAMILY: (1, None),
+    }
+    if occupancy not in ranges:
+        msg = (
+            f'{occupancy!r} has no range of unit counts: give an occupancy class of '
+            'HOUSING_CLASSES or the occupancy family RES.'
+        )
+        raise ValueError(msg)
+    return ranges[occupancy]
 
 
 def unit_contribution(

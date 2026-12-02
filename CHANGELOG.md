@@ -27,6 +27,11 @@ compiler runs. The README beside each module describes that module in full.
   "Scope" of its README states. Unless the compiler or the inputs name the state, the
   compiler takes it from the block groups. In that case, it refuses inputs whose
   block groups lie in two states.
+- **Checks of a local inventory.** `compile` checks a local inventory before any
+  step runs. It refuses an occupancy family as an occupancy class, an unknown
+  occupancy family, and a unit count outside the range of its occupancy class. It
+  also refuses a local inventory that holds accessory buildings, RES2 records with
+  more than one unit or unit counts below 1 on a housing occupancy class.
 - **A compilation from a place name** (`CompilerInputs.from_place`,
   `HazusEQInventoryCompiler.compile_place`). The place can be a census place or
   county named with its state, an OpenStreetMap name, a region or a polygon. It gives

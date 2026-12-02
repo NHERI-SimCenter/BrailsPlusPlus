@@ -42,9 +42,14 @@ import numpy as np
 import pytest
 
 from brails.utils.unit_count_rules import (
+    LODGING_CLASSES,
+    LODGING_FAMILIES,
+    NONRESIDENTIAL_FAMILIES,
+    RESIDENTIAL_FAMILIES,
     count_band,
     stated_number,
     unit_contribution,
+    unit_range,
 )
 
 
@@ -113,3 +118,46 @@ def test_count_band(units: float, expected: str) -> None:
 def test_unit_contribution(occupancy: str, resunits: Any, expected: tuple) -> None:
     """A housing record counts its units or its class midpoint."""
     assert unit_contribution(occupancy, resunits) == expected
+
+
+@pytest.mark.parametrize(
+    ('occupancy', 'expected'),
+    [
+        ('RES1', (1, 1)),
+        ('RES2', (1, 1)),
+        ('RES3A', (2, 2)),
+        ('RES3B', (3, 4)),
+        ('RES3C', (5, 9)),
+        ('RES3D', (10, 19)),
+        ('RES3E', (20, 49)),
+        ('RES3F', (50, None)),
+        ('RES3', (2, None)),
+        ('RES', (1, None)),
+    ],
+)
+def test_unit_range(occupancy: str, expected: tuple) -> None:
+    """A housing occupancy class or the family RES gives its range of unit counts."""
+    assert unit_range(occupancy) == expected
+
+
+@pytest.mark.parametrize('occupancy', ['RES4', 'COM1', 'NONRES', 'res1'])
+def test_unit_range_refused(occupancy: str) -> None:
+    """An occupancy without a range of unit counts is refused."""
+    with pytest.raises(ValueError, match='no range of unit counts'):
+        unit_range(occupancy)
+
+
+def test_families() -> None:
+    """The occupancy families are eight, and lodging families name their class."""
+    families = (*RESIDENTIAL_FAMILIES, *LODGING_FAMILIES, *NONRESIDENTIAL_FAMILIES)
+    assert families == (
+        'RES',
+        'RES1',
+        'RES2',
+        'RES3',
+        'RES4',
+        'RES5',
+        'RES6',
+        'NONRES',
+    )
+    assert LODGING_FAMILIES == LODGING_CLASSES

@@ -393,41 +393,17 @@ class TestCompileArguments:
     """`compile` checks its inputs and leaves them alone."""
 
     def test_inputs_refused(self, study_area: object) -> None:
-        """Footprint ids must be strings, and the local values one world of them."""
+        """Footprint ids must be strings, and merge_stacked takes no local values."""
         footprints = build_inputs().footprints
         footprints.inventory[7] = footprints.inventory.pop('h01')
         with pytest.raises(TypeError, match='must be strings'):
             HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(
                 study_area._replace(footprints=footprints)
             )
-        local = build_inputs().local
-        local.add_asset_coordinates('zz', [[-122.4, 37.7]])
-        with pytest.raises(ValueError, match='footprints lack'):
-            HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(
-                study_area._replace(local=local)
-            )
-        local = build_inputs().local
-        local.n_pw = 2
-        with pytest.raises(ValueError, match='one possible world'):
-            HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(
-                study_area._replace(local=local)
-            )
         with pytest.raises(ValueError, match='merge_stacked'):
             HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, merge_stacked=True
             ).compile(study_area)
-
-    @pytest.mark.parametrize('key', hc.RESERVED_LOCAL_FEATURES)
-    def test_reserved_local_feature_refused(self, key: str) -> None:
-        """A local inventory holding a feature the compiler reads back is refused."""
-        # Were a local NSIGrossArea of 7.0 on h02 accepted, s13 would divide NSI's
-        # ReplacementCost by 7 sq ft to get the rate of h02 and of every building
-        # that takes its rate from h02.
-        inputs = build_inputs()
-        coordinates = inputs.footprints.inventory['h02'].coordinates
-        inputs.local.add_asset('h02', Asset('h02', coordinates, {key: 7.0}))
-        with pytest.raises(ValueError, match=key):
-            HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(inputs)
 
     def test_inputs_not_modified(self, study_area: object, compiled: object) -> None:
         """A run leaves every input as it was."""

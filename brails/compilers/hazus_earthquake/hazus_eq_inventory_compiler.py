@@ -97,6 +97,7 @@ from brails.compilers.source_composition import (
     compose_source_parts,
 )
 from brails.constants import (
+    ACCESSORY_BUILDING_KEY,
     BLOCK_GROUP_KEY,
     BUILDING_TYPE_KEY,
     DEFAULT_TIGER_VINTAGE,
@@ -111,8 +112,13 @@ from brails.constants import (
     GEOID_LENGTH,
     GROSS_AREA_KEY,
     HEIGHT_CLASS_KEY,
+    LOCAL_ASSET_ID_KEY,
     LOCAL_GROSS_AREA_KEY,
+    LOCAL_HEIGHT_KEY,
+    LOCAL_HEIGHT_SOURCE_KEY,
+    LOCAL_STORIES_KEY,
     NSI_GROSS_AREA_KEY,
+    OCCUPANCY_FAMILY_KEY,
     OCCUPANCY_KEY,
     PLAN_AREA_KEY,
     REPLACEMENT_COST_KEY,
@@ -121,6 +127,7 @@ from brails.constants import (
     STORIES_KEY,
     STRUCTURE_TYPE_KEY,
     TRACT_GEOID_LENGTH,
+    UNITS_IS_MINIMUM_KEY,
     UNITS_KEY,
     YEAR_BUILT_KEY,
 )
@@ -230,7 +237,16 @@ from brails.utils.region_filter import (
 )
 from brails.utils.stage_freeze import StageFreeze
 from brails.utils.unit_converter import UNIT_TO_METER
-from brails.utils.unit_count_rules import UNIT_COUNT_CLASSES
+from brails.utils.unit_count_rules import (
+    HOUSING_CLASSES,
+    LODGING_FAMILIES,
+    NONRESIDENTIAL_FAMILIES,
+    RESIDENTIAL_FAMILIES,
+    RESIDENTIAL_FAMILY,
+    UNIT_COUNT_CLASSES,
+    stated_number,
+    unit_range,
+)
 from brails.validators.schema_validator import SchemaValidator
 
 if TYPE_CHECKING:
@@ -251,9 +267,17 @@ PRECEDENCE = ('local', 'footprint', 'nsi', 'derived', 'imputed', 'drawn')
 # footprints' assets and geometries.
 SPINE_LABEL = 'footprint'
 
-# The features the compiler writes for itself and reads back, which a local inventory
+# The features the compiler reserves for values of its own, which a local inventory
 # may not hold: its precedence would put them in place of the compiler's.
-RESERVED_LOCAL_FEATURES = (BLOCK_GROUP_KEY, NSI_GROSS_AREA_KEY)
+RESERVED_LOCAL_FEATURES = (
+    BLOCK_GROUP_KEY,
+    NSI_GROSS_AREA_KEY,
+    SOURCE_STRING_KEY,
+    LOCAL_ASSET_ID_KEY,
+    LOCAL_HEIGHT_KEY,
+    LOCAL_HEIGHT_SOURCE_KEY,
+    LOCAL_STORIES_KEY,
+)
 
 # The properties a written building holds besides its id and its geometry, unless
 # write is asked for more. Their choice is described in README.rst.
@@ -543,8 +567,10 @@ class CompilerInputs(NamedTuple):
             Values known locally, keyed by asset ids of ``footprints``, with one
             possible world. They take precedence over every other source and are
             never changed. They may hold no feature of
-            :data:`RESERVED_LOCAL_FEATURES`. Not accepted when the compiler merges
-            stacked footprints.
+            :data:`RESERVED_LOCAL_FEATURES`, and the occupancy classes, occupancy
+            families and unit counts they hold must pass the checks that the
+            README's section "Local inputs" lists. Not accepted when the compiler
+            merges stacked footprints.
         study_area (str):
             A label of the study area for the report, such as a FIPS code.
         height_unit (str):
@@ -1821,27 +1847,27 @@ class HazusEQInventoryCompiler:
         Raises:
             TypeError:
                 If a footprint's asset id is not a string, the boundary is not a
-                Shapely Polygon or MultiPolygon, or the notices are not a tuple of
-                strings.
+                Shapely Polygon or MultiPolygon, the notices are not a tuple of
+                strings, or the local inventory fails a check that the README's
+                section "Local inputs" lists.
             ValueError:
-                If the local inventory holds an asset that the footprints lack, a
-                feature of :data:`RESERVED_LOCAL_FEATURES` or more than one possible
-                world, or is given with ``merge_stacked``; if no footprint lies
-                inside the boundary, found right after ``s01_footprints`` and before
-                the census tables are read; if the inputs name a state other than by
-                its full name, or name none and their block groups lie in two states
-                or more, none of them the compiler's, or name a state in which none
-                lies, or if the state of the study area is other than the compiler's
-                or one the inferers refuse with the compiler's seismic zone, checked
-                before anything is read or, for block groups given as ``None``, right
-                after they are read; or as the components raise, among them a
-                footprint outside every block group and, with ``merge_stacked``, a
-                footprint that is not Overture's; or, for a census table given as
-                ``None``, if a store holds a value that cannot be a Census API key or
-                a table the year sampler reads holds an estimate the Census Bureau
-                does not publish where the run reads it; or, where both the census
-                tables and the block groups are read, if ``acs_vintage`` and
-                ``block_group_vintage`` are of different decades.
+                If the local inventory fails a check that the README's section
+                "Local inputs" lists; if no footprint lies inside the boundary, found
+                right after ``s01_footprints`` and before the census tables are read;
+                if the inputs name a state other than by its full name, or name none
+                and their block groups lie in two states or more, none of them the
+                compiler's, or name a state in which none lies, or if the state of
+                the study area is other than the compiler's or one the inferers
+                refuse with the compiler's seismic zone, checked before anything is
+                read or, for block groups given as ``None``, right after they are
+                read; or as the components raise, among them a footprint outside
+                every block group and, with ``merge_stacked``, a footprint that is
+                not Overture's; or, for a census table given as ``None``, if a store
+                holds a value that cannot be a Census API key or a table the year
+                sampler reads holds an estimate the Census Bureau does not publish
+                where the run reads it; or, where both the census tables and the
+                block groups are read, if ``acs_vintage`` and ``block_group_vintage``
+                are of different decades.
             LookupError:
                 If a census table is given as ``None`` and no Census API key is
                 found.
@@ -2126,13 +2152,11 @@ class HazusEQInventoryCompiler:
         Raises:
             TypeError:
                 If a footprint's asset id is not a string, the boundary is not a
-                Shapely Polygon or MultiPolygon, or the notices are not a tuple of
-                strings.
+                Shapely Polygon or MultiPolygon, the notices are not a tuple of
+                strings, or as :meth:`_check_local` raises.
             ValueError:
-                If the local inventory holds an asset that the footprints lack, a
-                feature of :data:`RESERVED_LOCAL_FEATURES` or more than one possible
-                world, or is given with ``merge_stacked``; as
-                :func:`_study_area_state` raises; or as :meth:`check_state` raises.
+                As :meth:`_check_local` raises, as :func:`_study_area_state` raises,
+                or as :meth:`check_state` raises.
         """
         not_strings = [
             a for a in inputs.footprints.inventory if not isinstance(a, str)
@@ -2168,7 +2192,9 @@ class HazusEQInventoryCompiler:
         return state, seismic_zone, merge_stacked, list(inputs.notices)
 
     @staticmethod
-    def _check_local(inputs: CompilerInputs, *, merge_stacked: bool) -> None:
+    def _check_local(  # noqa: C901
+        inputs: CompilerInputs, *, merge_stacked: bool
+    ) -> None:
         """
         Refuse a local inventory the compiler cannot take.
 
@@ -2179,46 +2205,160 @@ class HazusEQInventoryCompiler:
                 Whether the compilation merges stacked footprints.
 
         Raises:
+            TypeError:
+                If the local inventory is not an ``AssetInventory`` or holds an
+                asset id that is not a string.
             ValueError:
-                If the local inventory holds an asset that the footprints lack, a
-                feature of :data:`RESERVED_LOCAL_FEATURES` or more than one possible
-                world, or is given with ``merge_stacked``.
+                If the local inventory is given with ``merge_stacked``, or if it
+                holds more than one possible world, a feature of
+                :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` of ``RES`` or
+                ``NONRES``, an ``OccupancyFamily`` outside
+                :data:`RESIDENTIAL_FAMILIES`, :data:`LODGING_FAMILIES` and
+                :data:`NONRESIDENTIAL_FAMILIES`, a record with ``AccessoryBuilding``
+                true, a ``RES2`` record with more than one unit, a unit count below 1
+                on a housing occupancy class, a unit count outside the range of its
+                housing occupancy class, or a record whose id no footprint holds.
         """
+        local = inputs.local
+        if not isinstance(local, AssetInventory):
+            msg = (
+                'CompilerInputs.local must be an AssetInventory, not '
+                f'{type(local).__name__}.'
+            )
+            raise TypeError(msg)
         if merge_stacked:
             msg = (
                 'A local inventory cannot be given with merge_stacked: its '
                 'ids are those of the footprints, which the merge re-keys.'
             )
             raise ValueError(msg)
-        stray = sorted(
-            set(inputs.local.inventory) - set(inputs.footprints.inventory),
-            key=str,
-        )
-        if stray:
+        not_strings = [a for a in local.inventory if not isinstance(a, str)]
+        if not_strings:
+            msg = f'Local asset ids must be strings, not {not_strings[:10]!r}.'
+            raise TypeError(msg)
+        if local.n_pw != 1:
             msg = (
-                f'The local inventory holds {len(stray)} asset(s) the '
-                f'footprints lack: {stray[:10]!r}.'
+                f'The local inventory holds {local.n_pw} possible worlds, but a '
+                'local value is the same in every world. Give the local inventory '
+                'one possible world.'
             )
             raise ValueError(msg)
-        if inputs.local.n_pw != 1:
-            msg = (
-                'The local inventory must hold one possible world, not '
-                f'{inputs.local.n_pw}.'
-            )
-            raise ValueError(msg)
+        records = sorted(local.inventory.items())
         reserved = sorted(
-            {
-                key
-                for asset in inputs.local.inventory.values()
-                for key in asset.features
-            }
+            {key for _, asset in records for key in asset.features}
             & set(RESERVED_LOCAL_FEATURES)
         )
         if reserved:
             msg = (
-                f'The local inventory holds {reserved}, of '
-                f'RESERVED_LOCAL_FEATURES {list(RESERVED_LOCAL_FEATURES)}, '
-                'which the compiler writes for itself and reads back.'
+                f'The local inventory holds {reserved}, which the compiler reserves '
+                'for values of its own (RESERVED_LOCAL_FEATURES '
+                f'{list(RESERVED_LOCAL_FEATURES)}). Remove these features from the '
+                'local records.'
+            )
+            raise ValueError(msg)
+
+        families_as_classes = [
+            asset_id
+            for asset_id, asset in records
+            if asset.features.get(OCCUPANCY_KEY)
+            in (RESIDENTIAL_FAMILY, *NONRESIDENTIAL_FAMILIES)
+        ]
+        if families_as_classes:
+            msg = (
+                f'{len(families_as_classes)} local record(s) hold OccupancyClass '
+                f'RES or NONRES: {families_as_classes[:10]!r}. OccupancyClass '
+                'holds an occupancy class of the Hazus tables. Move RES or NONRES '
+                'to OccupancyFamily, which states the use of a building whose '
+                'occupancy class is unknown, and leave OccupancyClass empty.'
+            )
+            raise ValueError(msg)
+        families = (
+            *RESIDENTIAL_FAMILIES,
+            *LODGING_FAMILIES,
+            *NONRESIDENTIAL_FAMILIES,
+        )
+        unknown = [
+            asset.features[OCCUPANCY_FAMILY_KEY]
+            for _, asset in records
+            if not is_missing_value(asset.features.get(OCCUPANCY_FAMILY_KEY))
+            and asset.features[OCCUPANCY_FAMILY_KEY] not in families
+        ]
+        if unknown:
+            msg = (
+                f'{len(unknown)} local record(s) hold an OccupancyFamily outside '
+                f'{", ".join(families[:-1])} and {families[-1]}: '
+                f'{", ".join(sorted({repr(family) for family in unknown})[:10])}.'
+            )
+            raise ValueError(msg)
+
+        # Records whose unit count lies outside the range of their housing
+        # occupancy class.
+        accessory, multi_unit_res2, below_one, out_of_range = [], [], [], []
+        for asset_id, asset in records:
+            features = asset.features
+            occupancy = features.get(OCCUPANCY_KEY)
+            units = stated_number(features.get(UNITS_KEY))
+            is_accessory = features.get(ACCESSORY_BUILDING_KEY)
+            if isinstance(is_accessory, (bool, np.bool_)) and is_accessory:
+                accessory.append(asset_id)
+            if occupancy not in HOUSING_CLASSES or units is None:
+                continue
+            if units < 1:
+                below_one.append(asset_id)
+            elif occupancy == 'RES2':
+                if units > 1:
+                    multi_unit_res2.append(asset_id)
+            else:
+                least, greatest = unit_range(occupancy)
+                flag = features.get(UNITS_IS_MINIMUM_KEY)
+                flagged = isinstance(flag, (bool, np.bool_)) and flag
+                if (greatest is not None and units > greatest) or (
+                    units < least and not flagged
+                ):
+                    out_of_range.append(f'{asset_id} ({occupancy}, {units:.15g})')
+        counts = (
+            (len(accessory), 'record(s) with AccessoryBuilding true'),
+            (len(multi_unit_res2), 'RES2 record(s) with more than one unit'),
+            (
+                len(below_one),
+                'record(s) of a housing occupancy class with a unit count below 1',
+            ),
+        )
+        clauses = [f'{n} {text}' for n, text in counts if n]
+        if clauses:
+            examples = sorted({*accessory, *multi_unit_res2, *below_one})[:10]
+            kinds = (
+                f'{", ".join(clauses[:-1])} and {clauses[-1]}'
+                if len(clauses) > 1
+                else clauses[0]
+            )
+            msg = (
+                'The local inventory holds records this version of BRAILS++ does '
+                f'not read: {kinds}, such as {examples!r}. Leave accessory '
+                'footprints out, give each RES2 footprint one unit, and give no '
+                'housing occupancy class a unit count below 1.'
+            )
+            raise ValueError(msg)
+        if out_of_range:
+            msg = (
+                f'{len(out_of_range)} local record(s) hold a unit count outside the '
+                'range of their occupancy class: '
+                f'{", ".join(out_of_range[:10])}. A unit count on RES1 is 1, a unit '
+                'count on RES3A to RES3F lies in the band of its occupancy class, '
+                'a unit count on a bare RES3 is at least 2, and a unit count '
+                'flagged by NumberOfUnitsIsMinimum is not above the top of the '
+                'band of its occupancy class. Give each record the occupancy class '
+                'whose band holds the unit count, or leave the unit count out '
+                'where the occupancy class is the better value.'
+            )
+            raise ValueError(msg)
+
+        stray = sorted(set(local.inventory) - set(inputs.footprints.inventory))
+        if stray:
+            msg = (
+                f'The local inventory holds {len(stray)} record(s) whose ids no '
+                f'footprint holds: {stray[:10]!r}. Its records are read as values '
+                'of the footprints with those ids.'
             )
             raise ValueError(msg)
 

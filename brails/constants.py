@@ -132,6 +132,20 @@ EXCLUDED_KEY = 'Excluded'
 NSI_GROSS_AREA_KEY = 'NSIGrossArea'
 LOCAL_GROSS_AREA_KEY = 'LocalGrossArea'
 
+# Features of a local inventory that HazusEQInventoryCompiler reads: the occupancy
+# family a record states where its occupancy class is unknown, whether its unit count
+# is a lower bound, and whether it is an accessory building.
+OCCUPANCY_FAMILY_KEY = 'OccupancyFamily'
+UNITS_IS_MINIMUM_KEY = 'NumberOfUnitsIsMinimum'
+ACCESSORY_BUILDING_KEY = 'AccessoryBuilding'
+
+# Features of a building that hold its local record's id, that record's height and
+# the source of the height, and a local story count that is not a whole number.
+LOCAL_ASSET_ID_KEY = 'LocalAssetId'
+LOCAL_HEIGHT_KEY = 'LocalHeight'
+LOCAL_HEIGHT_SOURCE_KEY = 'LocalHeightSource'
+LOCAL_STORIES_KEY = 'LocalNumberOfStories'
+
 # Feature of HazusEQInventoryCompiler's record of the footprints its unit budget
 # dropped.
 DROPPED_KEY = 'Dropped'
