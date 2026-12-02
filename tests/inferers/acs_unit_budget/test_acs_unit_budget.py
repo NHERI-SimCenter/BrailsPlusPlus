@@ -53,18 +53,22 @@ from brails.constants import (
     STORIES_KEY,
     UNITS_KEY,
 )
-from brails.inferers import ACSUnitBudget
+from brails.inferers import ACSUnitBudget, UnitClaim
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
     B25024_BINS,
     BIN_CLASSES,
+    BIN_OF_CLASS,
+    DIAGNOSTIC_COLUMNS,
     GAP_BIN_WITHOUT_STRUCTURE,
     GAP_CANDIDATE_SHORTFALL,
     GAP_MOBILE_HOME_SHORTFALL,
     GAP_NO_ACS,
     GAP_STRUCTURES_WITHOUT_UNITS,
+    GAP_UNITS_BEYOND_CENSUS,
     GAP_UNITS_CLIPPED,
     GAP_UNITS_OVER_CAPACITY,
     MOBILE_HOME_LABEL,
+    OUTCOME_CLAIM,
     OUTCOME_DROPPED,
     OUTCOME_DWELLING,
     OUTCOME_NO_ACS,
@@ -76,7 +80,7 @@ from brails.scrapers.footprint_scraper import DEFAULT_MIN_AREA_SQFT
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.utils import Importer
 from brails.utils.source_updates import WITHHELD_COLUMNS, apply_to_sources
-from brails.utils.unit_count_rules import UNIT_MIDPOINTS, count_band
+from brails.utils.unit_count_rules import RES3_CLASSES, UNIT_MIDPOINTS, count_band
 from tests.imputers.donor_fixtures import (
     BG_A,
     BG_B,
@@ -101,11 +105,14 @@ WORLDS = 3
 # The reached footprint of the main fixture the mobile-home rule may reclassify, with
 # the label of its source.
 RELABEL = {'rp': 'nsi'}
-# The fixtures' block groups often hold more structures than candidates, and the
-# tests of the warning catch it themselves.
-pytestmark = pytest.mark.filterwarnings(
-    r'ignore:In \d+ of the block groups:UserWarning'
-)
+# The fixtures' block groups often hold more structures than candidates, or claims
+# beyond the census, and the tests of the warning catch it themselves.
+pytestmark = [
+    pytest.mark.filterwarnings(r'ignore:In \d+ of the block groups:UserWarning'),
+    pytest.mark.filterwarnings(
+        r'ignore:In \d+ block groups?, \d+ claimed:UserWarning'
+    ),
+]
 
 
 def table(rows: dict[str, dict[str, tuple[float, float]]]) -> pd.DataFrame:
@@ -333,12 +340,11 @@ def units_by_bin(result: UnitBudgetResult, world: int) -> dict[str, int]:
         dict[str, int]:
             Units per bin label.
     """
-    bin_of = {c: b for b, c in BIN_CLASSES.items()}
     totals = dict.fromkeys(B25024_BINS, 0)
     for features in features_of(result.imputed).values():
         occupancy = world_value(features[OCC], world)
-        if occupancy in bin_of and UNITS in features:
-            totals[bin_of[occupancy]] += world_value(features[UNITS], world)
+        if occupancy in BIN_OF_CLASS and UNITS in features:
+            totals[BIN_OF_CLASS[occupancy]] += world_value(features[UNITS], world)
     return totals
 
 
@@ -401,11 +407,10 @@ class TestBudget:
         result = budget(rows, mh_parks, seed=seed, per_bin=per_bin).allocate(
             targets, reached, n_worlds=WORLDS
         )
-        bin_of = {c: b for b, c in BIN_CLASSES.items()}
         reached_units = dict.fromkeys(B25024_BINS, 0.0)
         for x in reached.inventory.values():
-            if x.features[OCC] in bin_of:
-                reached_units[bin_of[x.features[OCC]]] += x.features[UNITS]
+            if x.features[OCC] in BIN_OF_CLASS:
+                reached_units[BIN_OF_CLASS[x.features[OCC]]] += x.features[UNITS]
         estimates = {
             label: sum(rows.iloc[0][f'B25024_{line}E'] for line in lines)
             for label, lines in B25024_BINS.items()
@@ -1249,6 +1254,504 @@ class TestCapacityOrder:
         assert gap_kinds(result)[
             (BG_A, MOBILE_HOME_LABEL, GAP_MOBILE_HOME_SHORTFALL)
         ] == (1, 1)
+
+
+def build_footprint(
+    east: float, north: float, gross_sqft: float, **features: Any
+) -> tuple:
+    """
+    Return a reached footprint whose capacity a gross area sets.
+
+    Args:
+        east (float):
+            Meters east.
+        north (float):
+            Meters north.
+        gross_sqft (float):
+            The gross area in square feet, which sets the capacity.
+        **features (Any):
+            Other features, such as the occupancy class the footprint holds.
+
+    Returns:
+        tuple:
+            Coordinates and features.
+    """
+    return asset(east, north, **in_bg(**{GROSS_AREA_KEY: gross_sqft, **features}))
+
+
+class TestClaims:
+    """A claim takes its units from its bin's residual, or beyond the census."""
+
+    def test_census_serves_both(self) -> None:
+        """Two RES3C claims in a residual of 14 take 7 units each from the census."""
+        rows = table({BG_A: {'006': (14, 2)}})
+        reached = inventory(
+            {
+                a: build_footprint(100 * i, 0, 3000.0, **{OCC: 'RES3C'})
+                for i, a in enumerate('ab')
+            }
+        )
+        claims = {a: UnitClaim(('RES3C',)) for a in 'ab'}
+        result = budget(rows, []).allocate(
+            inventory({}), reached, n_worlds=WORLDS, claims=claims
+        )
+        assert features_of(result.imputed) == {'a': {UNITS: 7}, 'b': {UNITS: 7}}
+        assert GAP_UNITS_BEYOND_CENSUS not in set(result.gaps['kind'])
+
+    def test_one_beyond_the_census(self) -> None:
+        """In a residual of 9 one claim takes 9 and the other 7 beyond the census."""
+        rows = table({BG_A: {'006': (9, 2)}})
+        reached = inventory(
+            {a: build_footprint(100 * i, 0, 3000.0) for i, a in enumerate('ab')}
+        )
+        claims = {a: UnitClaim(('RES3C',)) for a in 'ab'}
+        match = (
+            'In 1 block group, 1 claimed footprint holds 7 units beyond the census'
+        )
+        with pytest.warns(UserWarning, match=match):
+            result = budget(rows, []).allocate(
+                inventory({}), reached, n_worlds=12, claims=claims
+            )
+        features = features_of(result.imputed)
+        assert features['a'][OCC] == 'RES3C'
+        units = [
+            [world_value(features[a][UNITS], w) for a in 'ab'] for w in range(12)
+        ]
+        assert all(sorted(pair) == [7, 9] for pair in units)
+        assert {pair.index(9) for pair in units} == {0, 1}
+        assert set(outcomes(result).values()) == {OUTCOME_CLAIM}
+        assert result.residential == {'a': True, 'b': True}
+        diagnostic = result.diagnostic.set_index(['bin', 'world'])
+        assert set(diagnostic.loc['5-9', 'reserved_units']) == {9.0}
+        assert set(diagnostic.loc['5-9', 'beyond_units']) == {7.0}
+        assert gap_kinds(result)[(BG_A, '5-9', GAP_UNITS_BEYOND_CENSUS)] == (1, 7)
+
+    def test_total_sums_the_unit_columns(self) -> None:
+        """total_units is the sum of the four unit columns in every row."""
+        rows = table({BG_A: {'002': (3, 1), '006': (9, 2), '010': (1, 1)}})
+        reached = inventory(
+            {
+                **{
+                    a: build_footprint(100 * i, 0, 3000.0)
+                    for i, a in enumerate('ab')
+                },
+                'h': house(0, 100),
+            }
+        )
+        targets = inventory({f't{i}': empty(60, 40 * i) for i in range(3)})
+        claims = {a: UnitClaim(('RES3C',)) for a in 'ab'}
+        result = budget(rows, []).allocate(
+            targets, reached, n_worlds=WORLDS, claims=claims
+        )
+        units = [
+            'reached_units',
+            'generated_units',
+            'reserved_units',
+            'beyond_units',
+        ]
+        diagnostic = result.diagnostic
+        assert list(diagnostic.columns) == list(DIAGNOSTIC_COLUMNS)
+        assert (diagnostic[units].sum(axis=1) == diagnostic['total_units']).all()
+        assert diagnostic['beyond_units'].sum() > 0
+
+    @pytest.mark.parametrize(
+        ('gross_sqft', 'expected'), [(18000.0, 60), (36000.0, 100)]
+    )
+    def test_beyond_value(self, gross_sqft: float, expected: int) -> None:
+        """A RES3F claim beyond the census takes 100 units, cut to its capacity."""
+        reached = inventory({'f': build_footprint(0, 0, gross_sqft)})
+        result = budget(table({}), []).allocate(
+            inventory({}), reached, claims={'f': UnitClaim(('RES3F',))}
+        )
+        assert features_of(result.imputed) == {'f': {OCC: 'RES3F', UNITS: expected}}
+
+    def test_res1_claim_takes_one_unit(self) -> None:
+        """A RES1 claim takes one unit, from the census or beyond it."""
+        rows = table({BG_A: {'002': (1, 1)}})
+        reached = inventory({'a': house(0, 0), 'b': house(0, 40)})
+        claims = {a: UnitClaim(('RES1',)) for a in 'ab'}
+        result = budget(rows, []).allocate(inventory({}), reached, claims=claims)
+        assert features_of(result.imputed) == {'a': {UNITS: 1}, 'b': {UNITS: 1}}
+        diagnostic = result.diagnostic.set_index('bin')
+        assert diagnostic.loc['1', 'reserved_units'] == 1.0
+        assert diagnostic.loc['1', 'beyond_units'] == 1.0
+
+    def test_bare_res3_held_by_the_largest_bin(self) -> None:
+        """Bare RES3 claims keep the largest bin serving them as units vary."""
+        rows = table({BG_A: {'002': (1, 1), '008': (45, 5)}})
+        # 9,000 sq ft hold 30 units: too few for 50 or more.
+        reached = inventory(
+            {
+                a: build_footprint(100 * i, 0, 9000.0, **{OCC: 'RES3'})
+                for i, a in enumerate('ab')
+            }
+        )
+        claims = {a: UnitClaim(RES3_CLASSES) for a in 'ab'}
+        result = budget(rows, []).allocate(
+            inventory({}), reached, n_worlds=12, claims=claims
+        )
+        features = features_of(result.imputed)
+        assert {features[a][OCC] for a in 'ab'} == {'RES3E'}
+        units = [
+            [world_value(features[a][UNITS], w) for a in 'ab'] for w in range(12)
+        ]
+        assert all(sorted(pair) == [22, 23] for pair in units)
+        assert {pair.index(23) for pair in units} == {0, 1}
+
+    def test_larger_claim_takes_the_larger_bin(self) -> None:
+        """Of two bare RES3 claims one bin can hold, the larger capacity takes it."""
+        rows = table({BG_A: {'007': (10, 1), '008': (30, 2)}})
+        # Room for 40 and for 25 units.
+        reached = inventory(
+            {
+                'a': build_footprint(0, 0, 12000.0),
+                'b': build_footprint(100, 0, 7500.0),
+            }
+        )
+        claims = {a: UnitClaim(RES3_CLASSES) for a in 'ab'}
+        result = budget(rows, []).allocate(inventory({}), reached, claims=claims)
+        features = features_of(result.imputed)
+        assert (features['a'][OCC], features['b'][OCC]) == ('RES3E', 'RES3D')
+
+    def test_fallback_class_of_fewer_units(self) -> None:
+        """Bins of equal structure counts give the fallback class of fewer units."""
+        rows = table({BG_A: {'004': (2, 1), '006': (7, 1)}})
+        reached = inventory(
+            {
+                'b': build_footprint(0, 0, 9000.0),
+                'r2': house(500, 0, **{OCC: 'RES3A', UNITS: 2}),
+                'r7': house(600, 0, **{OCC: 'RES3C', UNITS: 7}),
+            }
+        )
+        claims = {'b': UnitClaim(('RES3A', 'RES3C'))}
+        result = budget(rows, []).allocate(inventory({}), reached, claims=claims)
+        assert features_of(result.imputed) == {'b': {OCC: 'RES3A', UNITS: 2}}
+
+    def test_fallback_class(self) -> None:
+        """A bare RES3 claim no bin serves takes the class with most structures."""
+        rows = table({BG_A: {'006': (7, 1), '008': (25, 2)}})
+        reached = inventory(
+            {
+                'b': build_footprint(0, 0, 9000.0, **{OCC: 'RES3'}),
+                'r7': house(500, 0, **{OCC: 'RES3C', UNITS: 7}),
+                'r25': house(600, 0, **{OCC: 'RES3E', UNITS: 25}),
+            }
+        )
+        claims = {'b': UnitClaim(RES3_CLASSES)}
+        result = budget(rows, []).allocate(
+            inventory({}), reached, n_worlds=WORLDS, claims=claims
+        )
+        # 7 / 7 structures of RES3C against 25 / 34.5 of RES3E.
+        assert features_of(result.imputed) == {'b': {OCC: 'RES3C', UNITS: 7}}
+        assert gap_kinds(result)[(BG_A, '5-9', GAP_UNITS_BEYOND_CENSUS)] == (1, 7)
+        alone = budget(table({}), []).allocate(inventory({}), reached, claims=claims)
+        assert features_of(alone.imputed) == {'b': {OCC: 'RES3A', UNITS: 2}}
+        assert gap_kinds(alone) == {(BG_A, '2', GAP_UNITS_BEYOND_CENSUS): (1, 2)}
+        # Two claims of one bin in a block group without a budget share one row.
+        pair = inventory(
+            {
+                a: build_footprint(100 * i, 0, 9000.0, **{OCC: 'RES3'})
+                for i, a in enumerate(('b', 'b2'))
+            }
+        )
+        both = budget(table({}), []).allocate(
+            inventory({}),
+            pair,
+            claims={a: UnitClaim(RES3_CLASSES) for a in ('b', 'b2')},
+        )
+        assert gap_kinds(both) == {(BG_A, '2', GAP_UNITS_BEYOND_CENSUS): (2, 4)}
+
+    @pytest.mark.parametrize(('least', 'expected'), [(1, 7), (8, 8)])
+    def test_least_unit_count(self, least: int, expected: int) -> None:
+        """A claim takes its least unit count, beyond the census where need be."""
+        rows = table({BG_A: {'006': (7, 1)}})
+        reached = inventory({'c': build_footprint(0, 0, 3000.0)})
+        claims = {'c': UnitClaim(('RES3C',), least)}
+        result = budget(rows, []).allocate(inventory({}), reached, claims=claims)
+        assert features_of(result.imputed)['c'][UNITS] == expected
+
+    def test_mobile_home_claim(self) -> None:
+        """A RES2 claim counts, and is written, as one unit of the mobile homes."""
+        rows = table({BG_A: {'010': (2, 1)}})
+        targets = inventory({'a': empty(-480, 0), 'b': empty(-470, 0)})
+        reached = inventory({'p': asset(-490, 30, **in_bg())})
+        result = budget(rows, [lonlat(*MH_PARK)]).allocate(
+            targets, reached, claims={'p': UnitClaim(('RES2',))}
+        )
+        features = features_of(result.imputed)
+        assert features['p'] == {OCC: 'RES2', UNITS: 1}
+        assert {a for a in 'ab' if features.get(a, {}).get(OCC) == 'RES2'} == {'a'}
+        diagnostic = result.diagnostic.set_index('bin')
+        assert diagnostic.loc[MOBILE_HOME_LABEL, 'reached_units'] == 1.0
+
+    def test_bare_res3_claim_is_no_donor(self) -> None:
+        """A bare RES3 footprint is a donor unless it is a claim."""
+        rows = table({BG_A: {'002': (1, 1), '004': (2, 1)}})
+        reached = inventory(
+            {
+                'b': build_footprint(0, 0, 3000.0, **{OCC: 'RES3', STORIES: 1}),
+                'h': house(0, 200),
+            }
+        )
+        targets = inventory({'t': empty(30, 0)})
+        allocate = budget(rows, []).allocate
+        donor = allocate(targets, reached).log.set_index('asset_id')
+        claims = {'b': UnitClaim(RES3_CLASSES)}
+        claim = allocate(targets, reached, claims=claims).log.set_index('asset_id')
+        assert donor.loc['t', 'probability'] < 1.0
+        assert claim.loc['t', 'probability'] == 1.0
+
+    def test_never_dropped_or_relabeled(self) -> None:
+        """A claim is not dropped or relabeled, and it is residential."""
+        rows = table({BG_A: {'010': (1, 1)}})
+        # A 6.3 m side gives 427 sq ft.
+        reached = inventory({'rp': house(-450, 0), 'tiny': house(-450, 40, 6.3)})
+        claims = {a: UnitClaim(('RES1',)) for a in ('rp', 'tiny')}
+        result = budget(rows, [lonlat(*MH_PARK)]).allocate(
+            inventory({}), reached, relabel_sources=RELABEL, claims=claims
+        )
+        assert result.withheld.empty
+        assert result.dropped == ()
+        assert result.residential == {'rp': True, 'tiny': True}
+        log = result.log.set_index('asset_id')
+        assert set(log['outcome']) == {OUTCOME_CLAIM}
+        assert log['reached'].all()
+
+
+class TestClaimGaps:
+    """Every census unit of a bin is placed or recorded, with claims or without."""
+
+    @pytest.mark.parametrize('n_worlds', [1, 3])
+    @pytest.mark.parametrize('with_target', [False, True])
+    def test_claims_all_beyond_the_census(
+        self, *, with_target: bool, n_worlds: int
+    ) -> None:
+        """Census units no claim or target takes are a bin without structure."""
+        rows = table({BG_A: {'006': (4, 1)}})
+        reached = inventory({'c': build_footprint(0, 0, 3000.0)})
+        targets = inventory(
+            {'big': asset(500, 0, 30.0, **in_bg())} if with_target else {}
+        )
+        result = budget(rows, []).allocate(
+            targets, reached, n_worlds=n_worlds, claims={'c': UnitClaim(('RES3C',))}
+        )
+        # The gap holds the most units left in a world, not their sum over worlds.
+        gaps = gap_kinds(result)
+        assert gaps[(BG_A, '5-9', GAP_UNITS_BEYOND_CENSUS)] == (1, 7)
+        assert gaps[(BG_A, '5-9', GAP_BIN_WITHOUT_STRUCTURE)] == (0, 4)
+
+    @pytest.mark.parametrize('seed', range(30))
+    def test_every_census_unit_placed_or_recorded(self, seed: int) -> None:
+        """A bin's whole residual is its placed units and its unplaced gap units."""
+        rng = random.Random(seed)
+        rows, mh_parks, targets, reached = random_scene(rng)
+        options = [
+            ('RES1',),
+            ('RES3C',),
+            ('RES3E',),
+            RES3_CLASSES,
+            ('RES1', 'RES3A'),
+        ]
+        claims = {}
+        for i in range(rng.randint(0, 6)):
+            area = rng.choice([600.0, 3000.0, 9000.0, 30000.0])
+            east, north = rng.uniform(0, 900), rng.uniform(0, 900)
+            reached.add_asset(
+                f'k{i}', Asset(f'k{i}', *build_footprint(east, north, area))
+            )
+            claims[f'k{i}'] = UnitClaim(rng.choice(options), rng.choice([1, 1, 4]))
+        unplaced = (
+            GAP_BIN_WITHOUT_STRUCTURE,
+            GAP_UNITS_CLIPPED,
+            GAP_UNITS_OVER_CAPACITY,
+        )
+        for n_worlds in (1, 3):
+            result = budget(rows, mh_parks, seed=seed, per_bin=True).allocate(
+                targets, reached, n_worlds=n_worlds, claims=claims
+            )
+            gaps = result.gaps[result.gaps['kind'].isin(unplaced)]
+            recorded = gaps.groupby('bin')['units'].sum()
+            rows_of_bins = result.diagnostic[
+                result.diagnostic['bin'].isin(B25024_BINS)
+            ]
+            for row in rows_of_bins.itertuples(index=False):
+                whole = math.floor(max(0.0, row.estimate - row.reached_units))
+                placed = row.generated_units + row.reserved_units
+                # The gaps hold the largest over the worlds.
+                total = placed + recorded.get(row.bin, 0.0)
+                assert total == whole if n_worlds == 1 else total >= whole
+
+    def test_split_without_claims_is_even(self) -> None:
+        """Without claims a bin's residual splits evenly over its dwellings."""
+        rows = table({BG_A: {'006': (23, 2)}})
+        targets = inventory(
+            {f't{i}': build_footprint(60 * i, 0, 3000.0) for i in range(3)}
+        )
+        result = budget(rows, []).allocate(targets, inventory({}), n_worlds=WORLDS)
+        features = features_of(result.imputed)
+        for world in range(WORLDS):
+            units = sorted(world_value(features[a][UNITS], world) for a in features)
+            assert units == [7, 8, 8]
+
+    def test_claims_take_the_extra_units_first(self) -> None:
+        """A census-served claim takes an extra unit before a target does."""
+        rows = table({BG_A: {'006': (12, 2)}})
+        reached = inventory({'c': build_footprint(0, 0, 3000.0)})
+        targets = inventory({'t': build_footprint(100, 0, 3000.0)})
+        result = budget(rows, []).allocate(
+            targets, reached, n_worlds=WORLDS, claims={'c': UnitClaim(('RES3C',), 6)}
+        )
+        features = features_of(result.imputed)
+        assert (features['c'][UNITS], features['t'][UNITS]) == (7, 5)
+
+    def test_least_above_the_top_of_the_class(self) -> None:
+        """A claim keeps a least unit count above its class's top."""
+        rows = table({BG_A: {'006': (14, 2)}})
+        reached = inventory({'c': build_footprint(0, 0, 6000.0)})
+        result = budget(rows, []).allocate(
+            inventory({}), reached, claims={'c': UnitClaim(('RES3C',), 12)}
+        )
+        assert features_of(result.imputed)['c'][UNITS] == 12
+        assert gap_kinds(result)[(BG_A, '5-9', GAP_UNITS_CLIPPED)] == (0, 2)
+
+    def test_share_after_the_claims(self) -> None:
+        """The even share of the targets is what the claims leave of the residual."""
+        rows = table({BG_A: {'009': (160, 10)}})
+        # Capacities of 100, 120 and 300 units; the even share left is 110.
+        reached = inventory({'k': build_footprint(0, 0, 30000.0)})
+        targets = inventory(
+            {
+                'a': build_footprint(100, 0, 36000.0),
+                'b': build_footprint(200, 0, 90000.0),
+            }
+        )
+        result = budget(rows, []).allocate(
+            targets, reached, claims={'k': UnitClaim(('RES3F',))}, priority={'a'}
+        )
+        assert set(features_of(result.imputed)) == {'k', 'a'}
+
+    def test_warn_gaps_silences_the_claims_sentence(self) -> None:
+        """Under warn_gaps=False units beyond the census raise no warning either."""
+        rows = table({BG_A: {'006': (4, 1)}})
+        reached = inventory({'c': build_footprint(0, 0, 3000.0)})
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            result = budget(rows, [], warn_gaps=False).allocate(
+                inventory({}), reached, claims={'c': UnitClaim(('RES3C',))}
+            )
+        assert gap_kinds(result)[(BG_A, '5-9', GAP_UNITS_BEYOND_CENSUS)] == (1, 7)
+
+
+class TestTargetsNamed:
+    """Nonresidential targets are never dwellings, and priority ones rank first."""
+
+    def test_nonresidential(self) -> None:
+        """A nonresidential target is passed on, even near a park or when small."""
+        rows, mh_parks, targets, reached = scene()
+        named = {'m1', 's1', 't7'}
+        result = budget(rows, mh_parks).allocate(
+            targets, reached, n_worlds=WORLDS, nonresidential=named
+        )
+        assert named <= set(result.nonresidential)
+        assert not named & set(features_of(result.imputed))
+        assert {result.residential[a] for a in named} == {False}
+        assert math.isnan(result.log.set_index('asset_id').loc['t7', 'probability'])
+
+    def test_nonresidential_never_a_dwelling(self) -> None:
+        """A nonresidential target is no candidate, even as the only target."""
+        rows = table({BG_A: {'002': (1, 1)}})
+        targets = inventory({'t': empty(0, 0)})
+        result = budget(rows, []).allocate(
+            targets, inventory({}), nonresidential={'t'}
+        )
+        assert features_of(result.imputed) == {}
+        assert gap_kinds(result)[(BG_A, None, GAP_CANDIDATE_SHORTFALL)][0] == 1
+
+    def test_nonresidential_without_a_budget(self) -> None:
+        """Without a budget, a small nonresidential target is passed on."""
+        rows = table({})
+        reached = inventory(
+            {
+                f'c{i}': asset(0, 40 * i, 20.0, **in_bg(**{OCC: 'COM1'}))
+                for i in range(5)
+            }
+        )
+        targets = inventory({'s': empty(30, 0, 8)})
+        result = budget(rows, [], drop_without_acs=True).allocate(
+            targets, reached, nonresidential={'s'}
+        )
+        assert result.dropped == ()
+        assert result.nonresidential == ('s',)
+
+    def test_priority_in_the_fit(self) -> None:
+        """A priority target becomes the dwelling ahead of a likelier one."""
+        reached = scene()[3]
+        rows = table({BG_A: {'002': (6, 1)}})
+        targets = inventory({'t0': empty(60, 0), 'b1': empty(1550, 100, 30)})
+        default = budget(rows, []).allocate(targets, reached)
+        assert set(features_of(default.imputed)) == {'t0'}
+        first = budget(rows, []).allocate(targets, reached, priority={'b1'})
+        assert set(features_of(first.imputed)) == {'b1'}
+        log = first.log.set_index('asset_id')
+        assert log.loc['b1', 'rank'] == 1
+        assert log['priority'].to_dict() == {'t0': False, 'b1': True}
+
+    def test_priority_in_the_capacity_fallback(self) -> None:
+        """In the capacity fallback a priority target goes before a larger one."""
+        rows = table({BG_A: {'006': (9, 2)}})
+        targets = inventory(
+            {'wide': empty(0, 0, 13), 'tall': asset(100, 0, **in_bg(**{STORIES: 2}))}
+        )
+        result = budget(rows, []).allocate(
+            targets, inventory({}), n_worlds=WORLDS, priority={'wide'}
+        )
+        assert features_of(result.imputed) == {'wide': {OCC: 'RES3C', UNITS: 6}}
+
+    def test_priority_leaves_mobile_homes_nearest_first(self) -> None:
+        """The mobile-home step takes the nearest footprint whatever the priority."""
+        rows, mh_parks, targets, reached = scene()
+        result = budget(rows, mh_parks).allocate(
+            targets, reached, relabel_sources=RELABEL, priority={'m2'}
+        )
+        features = features_of(result.imputed)
+        assert features['m1'] == {OCC: 'RES2', UNITS: 1}
+        assert features.get('m2', {}).get(OCC) != 'RES2'
+
+
+class TestClaimArguments:
+    """Claims and named targets the budget cannot read raise."""
+
+    @pytest.mark.parametrize(
+        ('claims', 'priority', 'nonresidential', 'match'),
+        [
+            ({'t0': UnitClaim(('RES1',))}, (), (), 'not reached'),
+            ({'r0': UnitClaim(('RES4',))}, (), (), 'BIN_CLASSES'),
+            ({'r0': UnitClaim(('RES2', 'RES1'))}, (), (), 'BIN_CLASSES'),
+            ({'r0': UnitClaim(())}, (), (), 'BIN_CLASSES'),
+            ({'r0': UnitClaim(('RES1',), 0)}, (), (), 'at least 1'),
+            ({'r0': UnitClaim(('RES1',), 2.5)}, (), (), 'whole number'),
+            ({}, ('r0',), (), 'priority names'),
+            ({}, (), ('nowhere',), 'nonresidential names'),
+            ({}, ('t0',), ('t0',), 'share'),
+        ],
+    )
+    def test_refused(
+        self,
+        claims: dict,
+        priority: tuple,
+        nonresidential: tuple,
+        match: str,
+    ) -> None:
+        """Each unreadable claim or named target raises ValueError."""
+        rows, mh_parks, targets, reached = scene()
+        with pytest.raises(ValueError, match=match):
+            budget(rows, mh_parks).allocate(
+                targets,
+                reached,
+                claims=claims,
+                priority=priority,
+                nonresidential=nonresidential,
+            )
 
 
 class TestArguments:

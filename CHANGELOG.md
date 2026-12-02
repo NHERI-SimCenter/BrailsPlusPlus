@@ -135,6 +135,14 @@ compiler runs. The README beside each module describes that module in full.
   and gives no story count for a height that reads as three or more.
 - **`ACSUnitBudget` takes `warn_gaps`.** With `warn_gaps=False`, `allocate` records
   its gaps without a warning, so that the caller can report them.
+- **`ACSUnitBudget.allocate` takes `claims`, `priority` and `nonresidential`.** A
+  claim (`UnitClaim`, also in `brails.inferers`) names a reached footprint whose unit
+  count the budget sets, and whose occupancy class it chooses where the claim allows
+  several. The claim takes its units from the census count of its size bin, or beyond
+  that count where too few units are left. The targets in `nonresidential` never
+  become dwellings or mobile homes, and those in `priority` rank first. The result's
+  log gains the column `priority`, its diagnostic the columns `reserved_units` and
+  `beyond_units`, and its gaps the kind `units_beyond_census`.
 
 ### Changed
 - **Python 3.9 is no longer supported.** BRAILS++ requires Python 3.10, 3.11 or 3.12.
