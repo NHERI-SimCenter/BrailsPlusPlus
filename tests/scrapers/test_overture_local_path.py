@@ -37,9 +37,11 @@ from __future__ import annotations
 
 import json
 import urllib.request
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import geopandas as gpd
+import pandas as pd
 import pyarrow as pa
 import pyarrow.fs as pafs
 import pyarrow.parquet as pq
@@ -278,6 +280,20 @@ def test_local_read_needs_no_network(
     assert overture_ids(scraper.get_footprints(Region(TRIANGLE))) == INSIDE
     assert scraper.overture_release == RELEASE
     assert calls == []
+
+
+@pytest.mark.skipif(
+    tuple(int(part) for part in pd.__version__.split('.')[:2]) < (3, 1),
+    reason='pandas before 3.1 does not deprecate inplace, so the test cannot fail',
+)
+def test_footprints_raise_no_pandas_deprecation_warning(local_file: str) -> None:
+    """Reading footprints raises no ``Pandas4Warning``."""
+    scraper = OvertureMapsFootprintScraper(
+        {'local_path': local_file, 'overtureRelease': RELEASE}
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', pd.errors.Pandas4Warning)
+        assert overture_ids(scraper.get_footprints(Region(TRIANGLE))) == INSIDE
 
 
 def test_release_comes_from_the_input_or_the_file(

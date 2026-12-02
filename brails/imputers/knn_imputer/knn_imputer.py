@@ -471,7 +471,7 @@ class KnnImputer(Imputation):
         nbldg = len(bldg_properties)
 
         bldg_properties_df = pd.DataFrame(bldg_properties)
-        bldg_properties_df.drop(columns=['type'], inplace=True)
+        bldg_properties_df = bldg_properties_df.drop(columns=['type'])
 
         # to be used for spatial interpolation
         lat_values = [

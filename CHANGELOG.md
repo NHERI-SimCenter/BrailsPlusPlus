@@ -207,6 +207,9 @@ compiler runs. The README beside each module describes that module in full.
   below, or as one story below one,** when it checks an imputed pair of occupancy
   class and story count. It judges 3.5 stories as low-rise and 0.5 as one story. The
   check previously raised an error and stopped the compilation.
+- **`OvertureMapsFootprintScraper.get_footprints` and `KnnImputer` no longer print a
+  `Pandas4Warning` under pandas 3.1 or later.** They no longer pass `inplace=True` to
+  pandas, which pandas 3.1 deprecates.
 
 ---
 

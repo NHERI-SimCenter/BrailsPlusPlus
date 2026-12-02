@@ -292,7 +292,7 @@ class OvertureMapsFootprintScraper(OvertureMapsScraper, FootprintScraper):
             self._format_sources)
 
         # Drop problematic columns for GeoJSON export:
-        intersecting_rows.drop(columns=["names"], inplace=True)
+        intersecting_rows = intersecting_rows.drop(columns=["names"])
 
         # Convert geometry to list of coordinates:
         intersecting_rows["geometry_coords"] = \
@@ -300,7 +300,7 @@ class OvertureMapsFootprintScraper(OvertureMapsScraper, FootprintScraper):
                 GeoTools.geometry_to_list_of_lists
         )
         intersecting_rows[OVERTURE_ID_KEY] = intersecting_rows["id"]
-        intersecting_rows.reset_index(drop=True, inplace=True)
+        intersecting_rows = intersecting_rows.reset_index(drop=True)
 
         # Assemble the features of each footprint:
         features = []
