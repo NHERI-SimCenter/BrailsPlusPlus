@@ -396,10 +396,10 @@ class ACSUnitBudget:
 
     What the budget cannot place is recorded in the result's ``gaps``, and
     ``allocate`` warns where structures found no footprint able to hold them or units
-    exceeded their dwellings' capacity. A block group without a B25024 row has no
-    budget: its targets are left to the imputer's residential round, and with
-    :attr:`drop_without_acs` the small ones whose residential probability is below
-    :data:`DROP_PROBABILITY` are dropped.
+    exceeded their dwellings' capacity, unless built with ``warn_gaps=False``. A
+    block group without a B25024 row has no budget: its targets are left to the
+    imputer's residential round, and with :attr:`drop_without_acs` the small ones
+    whose residential probability is below :data:`DROP_PROBABILITY` are dropped.
 
     The counts are those of the whole block group, while the budget sees only the
     footprints passed to it, so the footprints of a block group must be passed whole.
@@ -426,6 +426,7 @@ class ACSUnitBudget:
         per_bin: bool = False,
         mh_min_area_sqft: float = DEFAULT_MIN_AREA_SQFT,
         mh_max_area_sqft: float | None = 4000.0,
+        warn_gaps: bool = True,
     ) -> None:
         """
         Configure the budget.
@@ -471,6 +472,10 @@ class ACSUnitBudget:
             mh_max_area_sqft (float | None, optional):
                 The greatest plan area in square feet of a footprint that may become
                 a mobile home. ``None`` sets no greatest area.
+            warn_gaps (bool, optional):
+                Whether :meth:`allocate` warns where structures found no footprint
+                able to hold them or units found no dwelling with room. The gaps are
+                recorded either way.
 
         Raises:
             ValueError:
@@ -520,6 +525,7 @@ class ACSUnitBudget:
         self.mh_max_area_sqft = (
             None if mh_max_area_sqft is None else float(mh_max_area_sqft)
         )
+        self.warn_gaps = bool(warn_gaps)
         self._rows = _read_b25024(b25024)
         mh_parks = _mh_park_lonlat(mh_park_points)
         self._mh_park_tree = (
@@ -573,7 +579,8 @@ class ACSUnitBudget:
             UserWarning:
                 Once, if a bin's structures found no candidate able to hold them or
                 its units exceeded its dwellings' capacity, naming the block groups
-                and units concerned.
+                and units concerned, unless the budget was built with
+                ``warn_gaps=False``.
         """
         if n_worlds < 1:
             msg = 'n_worlds must be at least 1.'
@@ -612,7 +619,7 @@ class ACSUnitBudget:
 
         over = [g for g in call.state.gaps if g['kind'] == GAP_UNITS_OVER_CAPACITY]
         short = [g for g in call.state.gaps if g['kind'] == GAP_CANDIDATE_SHORTFALL]
-        if over or short:
+        if self.warn_gaps and (over or short):
             structures = sum(g['count'] for g in short)
             units = sum(g['units'] for g in over)
             msg = (

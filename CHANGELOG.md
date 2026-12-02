@@ -133,6 +133,8 @@ compiler runs. The README beside each module describes that module in full.
   Statewide Building Footprints for Oregon** as the provider entry
   `sbfo_1.1_roof_mean`. It was fitted in Clatsop County, gives one or two stories,
   and gives no story count for a height that reads as three or more.
+- **`ACSUnitBudget` takes `warn_gaps`.** With `warn_gaps=False`, `allocate` records
+  its gaps without a warning, so that the caller can report them.
 
 ### Changed
 - **Python 3.9 is no longer supported.** BRAILS++ requires Python 3.10, 3.11 or 3.12.

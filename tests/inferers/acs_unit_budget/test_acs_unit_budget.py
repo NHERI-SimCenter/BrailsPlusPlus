@@ -38,6 +38,7 @@ from __future__ import annotations
 import inspect
 import math
 import random
+import warnings
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
@@ -620,6 +621,19 @@ class TestGaps:
         assert gaps[(BG_A, None, GAP_CANDIDATE_SHORTFALL)][0] == 9
         assert gaps[(BG_A, '1', GAP_UNITS_CLIPPED)][1] == 9
         assert features_of(result.imputed)['t0'] == {OCC: 'RES1', UNITS: 1}
+
+    def test_warning_left_to_the_caller(self) -> None:
+        """Under warn_gaps=False the gaps are the same and no warning is raised."""
+        rows = table({BG_A: {'002': (10, 1)}})
+        targets = inventory({'t0': empty(0, 0)})
+        with pytest.warns(UserWarning, match='9 structures found no footprint'):
+            warned = budget(rows, []).allocate(targets, inventory({}))
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            quiet = budget(rows, [], warn_gaps=False).allocate(
+                targets, inventory({})
+            )
+        pd.testing.assert_frame_equal(quiet.gaps, warned.gaps)
 
     def test_bin_without_structure(self) -> None:
         """A residual too small for a structure is reported."""
