@@ -892,11 +892,14 @@ Some local values act on more than their own feature:
   (``s13_replacement_cost``).
 - A local ``BuildingType``, the general building type (``W``, ``S``, ``C``, ``M`` or
   ``MH``), restricts the structure type draw to the structure types of that building
-  type, and it is written as it is. A local structure type is never re-drawn. Where
-  the tables give that building type no weight for the building's occupancy class
-  and story band, a ``RES1`` of building type ``S`` or ``C`` draws from
-  ``LETTER_FALLBACKS``, as the section "Building types without weight on RES1" of
-  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
+  type, and it is written as it is. A local structure type is never re-drawn. The
+  compiler names the buildings whose building type comes from the local inventory
+  in the structure type inferer's ``trusted_building_type_assets``; the buildings
+  whose building type comes from NSI or from a caller's footprints are not named.
+  Where the tables give the building type no weight for the building's occupancy
+  class and story band, such a ``RES1`` of building type ``S`` or ``C`` draws from
+  ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building types without weight on
+  RES1" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
 
 These limits hold:
 
@@ -907,8 +910,8 @@ These limits hold:
   which no earlier step excluded it.
 - A local ``BuildingType`` that the tables give no weight for the building's
   occupancy class and story band, such as ``MH`` on a ``RES1`` or ``W`` on a
-  ``RES2``, leaves the draw no structure type where ``LETTER_FALLBACKS`` gives it
-  none, as the section "Building types without weight on RES1" of
+  ``RES2``, leaves the draw no structure type where ``STRUCTURE_TYPE_FALLBACKS``
+  gives it none, as the section "Building types without weight on RES1" of
   ``brails/inferers/hazus_inferer_earthquake/README.rst`` states. The building is
   excluded as ``conflict`` under ``s08_structure_type`` or ``s10_structure_type``,
   in each world from which no earlier step excluded it.

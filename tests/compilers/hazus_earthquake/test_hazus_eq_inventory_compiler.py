@@ -2281,7 +2281,7 @@ class TestYearsAndTypes:
 # Each footprint but c05 holds an NSI RES1 house of one unit, and c05 is the
 # nonresidential building s09 gives a year. s08 also names h04, whose local building
 # type W is part of the base fixture.
-LETTER_LOCAL = {
+BUILDING_TYPE_LOCAL = {
     'r01': {
         OCCUPANCY_KEY: 'RES1',
         UNITS_KEY: 1,
@@ -2321,9 +2321,9 @@ HEIGHT_CLASS_CODE = HAZUS_EQ_SOURCE_FEATURES.index(HEIGHT_CLASS_KEY)
 
 
 @pytest.fixture(scope='module')
-def lettered() -> tuple[CompilationResult, list]:
+def trusted_compile() -> tuple[CompilationResult, list]:
     """
-    Compile the study area with the local values of ``LETTER_LOCAL``.
+    Compile the study area with the local values of ``BUILDING_TYPE_LOCAL``.
 
     NSI's house on h01 is given the building type S, which its RES1 cell gives no
     weight.
@@ -2334,7 +2334,7 @@ def lettered() -> tuple[CompilationResult, list]:
             the compiler built.
     """
     inputs = build_inputs()
-    for asset_id, features in LETTER_LOCAL.items():
+    for asset_id, features in BUILDING_TYPE_LOCAL.items():
         x, y, side = FOOTPRINTS[asset_id][:3]
         inputs.local.add_asset(
             asset_id, Asset(asset_id, square(x, y, side), dict(features))
@@ -2348,12 +2348,12 @@ def lettered() -> tuple[CompilationResult, list]:
     return result, [c.kwargs for c in spy.call_args_list]
 
 
-class TestLetterFallback:
-    """A local building type without weight draws from LETTER_FALLBACKS."""
+class TestTrustedBuildingTypeFallback:
+    """A local building type without weight draws from STRUCTURE_TYPE_FALLBACKS."""
 
-    def test_a_local_steel_res1_draws_s3_or_s5(self, lettered: tuple) -> None:
+    def test_a_local_steel_res1_draws_s3_or_s5(self, trusted_compile: tuple) -> None:
         """A local RES1 of building type S draws S3 or S5 at Pre-Code, S3 later."""
-        result, _ = lettered
+        result, _ = trusted_compile
         for world in range(3):
             features = features_in(result.inventory, world)
             for asset_id, allowed in (('r01', {'S3', 'S5'}), ('r02', {'S3'})):
@@ -2363,20 +2363,24 @@ class TestLetterFallback:
                 assert values[BUILDING_TYPE_KEY] == 'S'
                 assert values[SOURCE_STRING_KEY][STRUCTURE_CODE] == 'D'
         exclusions = result.report.exclusions
-        assert not (set(LETTER_LOCAL) - {'h07'}) & set(exclusions['asset_id'])
+        assert not (set(BUILDING_TYPE_LOCAL) - {'h07'}) & set(exclusions['asset_id'])
 
-    def test_a_tall_local_concrete_res1_draws_c2(self, lettered: tuple) -> None:
+    def test_a_tall_local_concrete_res1_draws_c2(
+        self, trusted_compile: tuple
+    ) -> None:
         """A local RES1 of building type C at five stories draws C2, Mid-Rise."""
-        result, _ = lettered
+        result, _ = trusted_compile
         for world in range(3):
             values = features_in(result.inventory, world)['r03']
             assert values[STRUCTURE_TYPE_KEY] == 'C2'
             assert values[HEIGHT_CLASS_KEY] == 'Mid-Rise'
             assert values[SOURCE_STRING_KEY][HEIGHT_CLASS_CODE] == 'R'
 
-    def test_an_nsi_building_type_is_still_withheld(self, lettered: tuple) -> None:
+    def test_an_nsi_building_type_is_still_withheld(
+        self, trusted_compile: tuple
+    ) -> None:
         """NSI's building type S on a RES1 is withheld, and W1 or RM1 is drawn."""
-        result, _ = lettered
+        result, _ = trusted_compile
         records = result.report.records
         rows = records[records['asset_id'] == 'h01']
         assert (
@@ -2388,31 +2392,35 @@ class TestLetterFallback:
             assert values[STRUCTURE_TYPE_KEY] in {'W1', 'RM1'}
 
     def test_a_local_res2_without_a_building_type_draws_mh(
-        self, lettered: tuple
+        self, trusted_compile: tuple
     ) -> None:
         """A local RES2 at two stories draws MH, written as its building type."""
-        result, _ = lettered
+        result, _ = trusted_compile
         for world in range(3):
             values = features_in(result.inventory, world)['r04']
             assert values[STRUCTURE_TYPE_KEY] == 'MH'
             assert values[BUILDING_TYPE_KEY] == 'MH'
 
     def test_a_local_building_type_on_an_nsi_class_draws(
-        self, lettered: tuple
+        self, trusted_compile: tuple
     ) -> None:
         """A local building type S on an NSI RES1 draws S3 or S5."""
-        result, _ = lettered
+        result, _ = trusted_compile
         for world in range(3):
             values = features_in(result.inventory, world)['h08']
             assert values[SOURCE_STRING_KEY][OCCUPANCY_CODE] != 'L'
             assert values[OCCUPANCY_KEY] == 'RES1'
             assert values[STRUCTURE_TYPE_KEY] in {'S3', 'S5'}
 
-    def test_both_steps_name_the_local_building_types(self, lettered: tuple) -> None:
+    def test_both_steps_name_the_local_building_types(
+        self, trusted_compile: tuple
+    ) -> None:
         """s08 and s10 each name their assets with a local building type."""
-        result, built = lettered
-        named = [sorted(kwargs['letter_fallback_assets']) for kwargs in built[1:]]
-        assert 'letter_fallback_assets' not in built[0]
+        result, built = trusted_compile
+        named = [
+            sorted(kwargs['trusted_building_type_assets']) for kwargs in built[1:]
+        ]
+        assert 'trusted_building_type_assets' not in built[0]
         assert (
             named == [['h04', 'h07', 'h08', 'r01', 'r02', 'r03']] * 3 + [['c05']] * 3
         )
@@ -2421,10 +2429,10 @@ class TestLetterFallback:
             assert values[STRUCTURE_TYPE_KEY] in {'C1', 'C2', 'C3', 'PC1', 'PC2'}
 
     def test_a_building_type_without_an_entry_is_a_conflict(
-        self, lettered: tuple
+        self, trusted_compile: tuple
     ) -> None:
         """A local MH on a local RES1 is excluded as a conflict in each world."""
-        result, _ = lettered
+        result, _ = trusted_compile
         exclusions = result.report.exclusions
         rows = exclusions[exclusions['asset_id'] == 'h07']
         assert list(zip(rows['world'], rows['stage'], rows['category'])) == [
@@ -2446,7 +2454,11 @@ class TestLetterFallback:
             'HazusEQStructureTypeInferer',
             lambda *args, **kwargs: real(
                 *args,
-                **{k: v for k, v in kwargs.items() if k != 'letter_fallback_assets'},
+                **{
+                    k: v
+                    for k, v in kwargs.items()
+                    if k != 'trusted_building_type_assets'
+                },
             ),
         )
         before = compiler.compile(inputs).inventory

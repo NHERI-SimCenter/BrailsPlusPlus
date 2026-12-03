@@ -3951,7 +3951,7 @@ class HazusEQInventoryCompiler:
         Design levels and structure types go to the assets with a construction year,
         and height classes to every asset with a structure type and no height class.
         The structure type inferer receives the assets whose building type comes from
-        the local inventory as ``letter_fallback_assets``.
+        the local inventory as ``trusted_building_type_assets``.
 
         The section "The run" of the README beside this module states the procedure.
 
@@ -4086,7 +4086,7 @@ class HazusEQInventoryCompiler:
             seed=self.seed,
             world=world,
             complete_tables=True,
-            letter_fallback_assets={
+            trusted_building_type_assets={
                 a for a, label in type_sources.items() if label == 'local'
             },
         )

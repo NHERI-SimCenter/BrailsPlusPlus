@@ -92,12 +92,16 @@ The West Coast ``RES1`` rows give the steel structure types on the ``RES1`` type
 list, ``S3`` and ``S5``, no weight, and the rows of California and of most other
 states of the region give the concrete one, ``C2``, none either. An asset of the
 occupancy class ``RES1`` whose observed general building type is S (steel) or C
-(concrete) then has no structure type to draw. For the assets a caller names in
-``letter_fallback_assets``, ``LETTER_FALLBACKS`` gives such an asset ``S3`` and
-``S5`` for the building type S and ``C2`` for the building type C. These changes are
-specific to BRAILS, and no edition of the manual prints them. Each holds the structure
-types of its building type that the West Coast ``RES1`` type list carries, with equal
-weight where there are two, since the manual gives no weight to choose between them.
+(concrete) then has no structure type to draw. A caller names in
+``trusted_building_type_assets`` the assets whose building type it trusts, and for
+them ``STRUCTURE_TYPE_FALLBACKS`` gives ``S3`` and ``S5`` for the building type S
+and ``C2`` for the building type C. These changes are specific to BRAILS, and no
+edition of the manual prints them. Each holds the structure types of its building
+type that the West Coast ``RES1`` type list carries, with equal weight where there
+are two, since the manual gives no weight to choose between them. An asset whose
+building type the caller does not trust, such as one imputed or read from a source
+it has not checked, is left out of ``trusted_building_type_assets``, so that it does
+not draw a steel or concrete ``RES1`` where the tables give none.
 
 The rule on unreinforced types applies as it does to a printed row: at a design level
 that does not admit ``S5`` (Pre-Code alone admits it on the West Coast, unless
@@ -105,6 +109,4 @@ that does not admit ``S5`` (Pre-Code alone admits it on the West Coast, unless
 ``S3`` alone. The ``RES1`` type lists of the Mid-West and East Coast tables hold no
 steel structure type, so an asset of building type S there stays infeasible. An asset
 the caller does not name, and every other pair of occupancy class and building type
-that the cell gives no weight, stays infeasible. ``HazusEQInventoryCompiler`` passes
-the ids of the buildings whose building type comes from the local inventory as
-``letter_fallback_assets``.
+that the cell gives no weight, stays infeasible.

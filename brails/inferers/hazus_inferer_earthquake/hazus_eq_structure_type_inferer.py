@@ -119,15 +119,16 @@ MULTIFAMILY_OCCUPANCIES = (
     'RES3F',
 )
 
-# The structure types an asset named in letter_fallback_assets draws from, each with
-# weight 1, where the cell gives its observed general building type no weight. Keyed
-# by the occupancy class as the tables key it and the general building type. The
-# README beside this module states what the entries rest on and where they apply.
-LETTER_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType(
-    {
-        ('RES1', 'S'): ('S3', 'S5'),
-        ('RES1', 'C'): ('C2',),
-    }
+# Structure types, each with weight 1, for an asset named in
+# trusted_building_type_assets whose building type the cell gives no weight. Keyed
+# by the occupancy class and the general building type.
+STRUCTURE_TYPE_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = (
+    MappingProxyType(
+        {
+            ('RES1', 'S'): ('S3', 'S5'),
+            ('RES1', 'C'): ('C2',),
+        }
+    )
 )
 
 _SEED_BITS = 64
@@ -173,7 +174,7 @@ class _Frame(NamedTuple):
         design_level (str):
             The asset's design level.
         fallback (bool):
-            Whether the asset is named in ``letter_fallback_assets``.
+            Whether the asset is named in ``trusted_building_type_assets``.
     """
 
     occupancy: str
@@ -197,8 +198,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
     type keeps only the Hazus types belonging to it, and a design level outside the
     region's legality set removes S5, C3 and URM. What remains is renormalized, so a
     cell reduced to one type draws that type with certainty. An asset named in
-    ``letter_fallback_assets`` can draw from ``LETTER_FALLBACKS`` where the cell
-    gives its observed general building type no weight.
+    ``trusted_building_type_assets`` can draw from ``STRUCTURE_TYPE_FALLBACKS`` where
+    the cell gives its observed general building type no weight.
 
     Where the cell comes out empty, ``check`` reports which features would each, on
     their own, give the asset something to draw. It does not rank them: which of them
@@ -229,7 +230,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         structure_type_key: str = 'StructureType',
         world: int = DEFAULT_WORLD,
         complete_tables: bool = False,
-        letter_fallback_assets: Collection[Hashable] = (),
+        trusted_building_type_assets: Collection[Hashable] = (),
     ) -> None:
         """
         Set up the inferer and resolve its region tables.
@@ -276,10 +277,11 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 the default, an asset in such a cell is infeasible. Printed cells
                 draw as printed either way. Whether an inventory should draw from the
                 completion is the caller's decision.
-            letter_fallback_assets (Collection[Hashable]):
-                Ids of the assets that draw from ``LETTER_FALLBACKS`` where the cell
-                gives their observed general building type no weight, each structure
-                type of the entry with weight 1. The default names none.
+            trusted_building_type_assets (Collection[Hashable]):
+                Ids of the assets whose observed general building type the caller
+                trusts. Where the cell gives that building type no weight, such an
+                asset draws from ``STRUCTURE_TYPE_FALLBACKS``, each structure type of
+                the entry with weight 1. The default names none.
 
         Raises:
             ValueError:
@@ -338,7 +340,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 )
             self._completed_weights = get_completed_west_coast_weights()
             self._fill_routes = get_west_coast_fill_routes()
-        self.letter_fallback_assets = frozenset(letter_fallback_assets)
+        self.trusted_building_type_assets = frozenset(trusted_building_type_assets)
 
     def _legality_set(self, override: tuple[str, ...] | None) -> tuple:
         """
@@ -422,7 +424,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             verdict = self._resolve(
                 features,
                 input_inventory.vector_features,
-                fallback=asset_id in self.letter_fallback_assets,
+                fallback=asset_id in self.trusted_building_type_assets,
             )
             rows[asset_id] = (
                 verdict.diagnosis,
@@ -472,7 +474,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             verdict = self._resolve(
                 features,
                 vector_features,
-                fallback=asset_id in self.letter_fallback_assets,
+                fallback=asset_id in self.trusted_building_type_assets,
             )
             if verdict.diagnosis != DIAGNOSIS_OK:
                 raise ValueError(
@@ -560,7 +562,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 Names of the features whose values are vectors, where a list is one
                 value and not one value per world.
             fallback (bool):
-                Whether the asset is named in ``letter_fallback_assets``.
+                Whether the asset is named in ``trusted_building_type_assets``.
 
         Returns:
             _Verdict:
@@ -592,8 +594,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             vector_features (set):
                 Names of the features whose values are vectors.
             fallback (bool):
-                Whether the asset is named in ``letter_fallback_assets``, which the
-                frame records.
+                Whether the asset is named in ``trusted_building_type_assets``.
 
         Returns:
             tuple[_Frame | None, _Verdict | None]:
@@ -816,7 +817,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             tuple[tuple, tuple]:
                 Structure types and their weights, both empty where the frame selects
                 no row at all. A frame with ``fallback`` set can take them from
-                ``LETTER_FALLBACKS``.
+                ``STRUCTURE_TYPE_FALLBACKS``.
         """
         # completed weights replace the printed row except for RES1
         if self._completed_weights is None or frame.occupancy == 'RES1':
@@ -840,7 +841,9 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             and (members is None or structure_type in members)
         ]
         if frame.fallback and sum(weight for _, weight in kept) <= 0:
-            entry = LETTER_FALLBACKS.get((frame.occupancy, frame.general_type))
+            entry = STRUCTURE_TYPE_FALLBACKS.get(
+                (frame.occupancy, frame.general_type)
+            )
             if entry:
                 kept = [
                     (structure_type, 1.0)
