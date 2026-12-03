@@ -44,9 +44,7 @@ import pytest
 from brails.utils.unit_count_rules import (
     HOUSING_CLASSES,
     LODGING_CLASSES,
-    LODGING_FAMILIES,
-    NONRESIDENTIAL_FAMILIES,
-    RESIDENTIAL_FAMILIES,
+    OCCUPANCY_GROUPS,
     TIER_HOMES,
     TIER_LODGING,
     TIER_NONRESIDENTIAL,
@@ -139,43 +137,36 @@ def test_unit_contribution(occupancy: str, resunits: Any, expected: tuple) -> No
         ('RES3E', (20, 49)),
         ('RES3F', (50, None)),
         ('RES3', (2, None)),
-        ('RES', (1, None)),
+        ('HOUSING', (1, None)),
     ],
 )
 def test_unit_range(occupancy: str, expected: tuple) -> None:
-    """A housing occupancy class or the family RES gives its range of unit counts."""
+    """A housing occupancy class or HOUSING gives its range of unit counts."""
     assert unit_range(occupancy) == expected
 
 
-@pytest.mark.parametrize('occupancy', ['RES4', 'COM1', 'NONRES', 'res1'])
+@pytest.mark.parametrize(
+    'occupancy', ['RES', 'NONRES', 'NONRESIDENTIAL', 'RES4', 'COM1', 'res1']
+)
 def test_unit_range_refused(occupancy: str) -> None:
     """An occupancy without a range of unit counts is refused."""
     with pytest.raises(ValueError, match='no range of unit counts'):
         unit_range(occupancy)
 
 
-def test_families() -> None:
-    """The occupancy families are eight, and lodging families name their class."""
-    families = (*RESIDENTIAL_FAMILIES, *LODGING_FAMILIES, *NONRESIDENTIAL_FAMILIES)
-    assert families == (
-        'RES',
-        'RES1',
-        'RES2',
-        'RES3',
-        'RES4',
-        'RES5',
-        'RES6',
-        'NONRES',
-    )
-    assert LODGING_FAMILIES == LODGING_CLASSES
+def test_groups() -> None:
+    """The occupancy groups are five, in this order."""
+    assert OCCUPANCY_GROUPS == ('HOUSING', 'RES4', 'RES5', 'RES6', 'NONRESIDENTIAL')
 
 
 @pytest.mark.parametrize(
     ('occupancy', 'expected'),
     [
         *((occupancy, TIER_HOMES) for occupancy in HOUSING_CLASSES),
-        *((family, TIER_HOMES) for family in RESIDENTIAL_FAMILIES),
+        ('HOUSING', TIER_HOMES),
         *((occupancy, TIER_LODGING) for occupancy in LODGING_CLASSES),
+        ('NONRESIDENTIAL', TIER_NONRESIDENTIAL),
+        ('RES', TIER_NONRESIDENTIAL),
         ('NONRES', TIER_NONRESIDENTIAL),
         ('COM1', TIER_NONRESIDENTIAL),
         ('IND2', TIER_NONRESIDENTIAL),
@@ -184,7 +175,7 @@ def test_families() -> None:
     ],
 )
 def test_occupancy_tier(occupancy: str, expected: int) -> None:
-    """Each class or family has its tier, and any other string is nonresidential."""
+    """Each class or group has its tier, and any other string is nonresidential."""
     assert occupancy_tier(occupancy) == expected
 
 

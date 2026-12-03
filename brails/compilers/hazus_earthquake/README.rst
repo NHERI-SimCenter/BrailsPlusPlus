@@ -299,8 +299,8 @@ A point's occupancy class is its parsed ``occtype`` after the count rule of
 Of the records a footprint receives, inside it or by the walk, one governs, and the
 footprint takes its values. The governing record is the one of the first tier of
 ``occupancy_tier`` in ``brails/utils/unit_count_rules.py``: a housing occupancy
-class (``RES1``, ``RES2``, ``RES3`` and ``RES3A`` to ``RES3F``) or the occupancy
-family ``RES`` first, then lodging or group quarters (``RES4`` to ``RES6``), then any
+class (``RES1``, ``RES2``, ``RES3`` and ``RES3A`` to ``RES3F``) first, then lodging
+or group quarters (``RES4`` to ``RES6``), then any
 other use. Within a tier it is the record that states the largest ``sqft``, a record
 stating none ranking last, then the one with the lowest ``fd_id``. The footprint's
 units are the sum of its housing records' contributions, as ``unit_contribution``
@@ -312,12 +312,12 @@ walking point. A footprint holding points refuses a point of the single walk gro
 occupancy class it takes from the points it holds is outside ``SINGLE_CLASSES``.
 
 ``NSIFootprintJoin.join`` also takes ``local_occupancy``, by footprint id the
-occupancy class of the footprint's local record, or its occupancy family ``RES`` or
-``NONRES`` where the occupancy class is unknown. The step passes none, so every
-footprint admits every point. A footprint the mapping names admits a point whose
-occupancy class has the tier of its value, and a value outside the Hazus occupancy
-classes and the occupancy families reads as nonresidential. A point inside it of
-another tier is masked whole: it stays linked to the footprint, is listed in the
+occupancy class of the footprint's local record, or its occupancy group ``HOUSING``
+or ``NONRESIDENTIAL`` where the occupancy class is unknown. The step passes none, so
+every footprint admits every point. A footprint the mapping names admits a point
+whose occupancy class has the tier of its value, and a value outside the Hazus
+occupancy classes and the occupancy groups reads as nonresidential. A point inside it
+of another tier is masked whole: it stays linked to the footprint, is listed in the
 footprint's ``NSIRecords`` and in the result's ``masked``, and is never moved to
 another footprint, so its housing units and its replacement cost go to no footprint.
 A walking point of another tier is refused by the footprint and walks on to the next
@@ -328,7 +328,7 @@ occupancy class, that class decides in place of the class the points give: a
 footprint of a class in ``SINGLE_CLASSES`` that holds an admitted point refuses every
 walking point, and a footprint of another housing occupancy class accepts every
 walking point of its tier, a point of the single walk group included. The occupancy
-family ``RES`` keeps the rule of the points.
+group ``HOUSING`` keeps the rule of the points.
 
 On a footprint the mapping names, the governing record, the occupancy class, the
 unit count and the summed areas and replacement costs come from the admitted points.
@@ -336,7 +336,7 @@ Where every point of the footprint is masked, it holds only the ``NSIOccupancyCl
 and ``NSIGoverningRecord`` of the masked record that governs, and its
 ``NSIRecords``, ``NSIReach`` and ``NumberOfUnitsStatus``. Where the local value is
 an occupancy class, the join writes no ``OccupancyClass``. Where it is a housing
-occupancy class or the family ``RES``, the unit count ``NumberOfUnits`` is written
+occupancy class or the group ``HOUSING``, the unit count ``NumberOfUnits`` is written
 only where every unit of the admitted points was counted and the sum lies in the
 range ``unit_range`` gives the value. Where no admitted point is a housing record,
 ``NumberOfUnitsStatus`` is ``none``, and where the unit count is not written for
@@ -816,28 +816,35 @@ out, the output's ``GrossArea`` is the area of ``s12``, and the local one is kep
 world, over a local one.
 
 ``OccupancyClass`` holds an occupancy class of the Hazus tables, a bare ``RES3``
-included, and ``compile`` refuses a local ``RES`` or ``NONRES`` there. Where a
-building's occupancy class is unknown, ``OccupancyFamily`` can state its use:
-``RES``, ``RES1``, ``RES2``, ``RES3``, ``RES4``, ``RES5``, ``RES6`` or ``NONRES``.
-``compile`` refuses any other value and does not otherwise read the feature.
+included. The housing occupancy classes are ``RES1``, ``RES2``, ``RES3`` and
+``RES3A`` to ``RES3F``. Where a building's occupancy class is unknown,
+``OccupancyGroup`` can state its use: ``HOUSING`` for a building of dwelling units,
+a mobile home included; ``RES4``, ``RES5`` or ``RES6`` for lodging or group
+quarters; and ``NONRESIDENTIAL`` for any other use. Only the occupancy class
+``RES2`` states that a building is a mobile home. Where a record holds both, the
+occupancy class is read, and the occupancy group must agree with it: ``HOUSING``
+with a housing occupancy class, ``RES4`` to ``RES6`` with the same occupancy class,
+and ``NONRESIDENTIAL`` with any other occupancy class. ``compile`` checks the
+occupancy group and does not otherwise read it.
 
-A unit count on a housing occupancy class (``RES1``, ``RES2``, ``RES3`` and ``RES3A``
-to ``RES3F``) lies in the range of that occupancy class: one unit on ``RES1`` and
-``RES2``, the band of the occupancy class on ``RES3A`` to ``RES3F``, and at least two
-units on a bare ``RES3``. A unit count flagged by ``NumberOfUnitsIsMinimum`` is a
-lower bound, so it may lie below that range but not above it: at least three units
-agrees with ``RES3C``, whose band is 5 to 9 units, while at least two units
-contradicts ``RES1``. A unit count on ``RES4``, ``RES5`` or ``RES6`` is a count of
-rooms or beds and has no range, nor has a unit count on any other occupancy class or
-on a record without one.
+A unit count on a housing occupancy class lies in the range of that occupancy class:
+one unit on ``RES1`` and ``RES2``, the band of the occupancy class on ``RES3A`` to
+``RES3F``, and at least two units on a bare ``RES3``. A unit count flagged by
+``NumberOfUnitsIsMinimum`` is a lower bound, so it may lie below that range but not
+above it: at least three units agrees with ``RES3C``, whose band is 5 to 9 units,
+while at least two units contradicts ``RES1``. A unit count on ``RES4``, ``RES5`` or
+``RES6`` is a count of rooms or beds and has no range, nor has a unit count on any
+other occupancy class or on a record without one.
 
 ``compile`` checks a local inventory before any step runs. It refuses one that is
 not an ``AssetInventory``, holds more than one possible world, an asset id that is
 not a string, a record whose id no footprint holds, or a feature of
-``RESERVED_LOCAL_FEATURES``, which the compiler reserves for values of its own. On a
-record of a housing occupancy class, it also refuses a unit count below 1 or outside
-the range of that occupancy class. Each message says why the local inventory is
-refused.
+``RESERVED_LOCAL_FEATURES``, which the compiler reserves for values of its own. It
+also refuses one that holds an ``OccupancyClass`` of ``RES``, ``NONRES``, ``HOUSING``
+or ``NONRESIDENTIAL``, an ``OccupancyGroup`` outside its five values or one that
+contradicts the record's occupancy class, or, on a record of a housing occupancy
+class, a unit count below 1 or outside the range of that occupancy class. Each
+message says why the local inventory is refused.
 
 Some local values act on more than their own feature:
 

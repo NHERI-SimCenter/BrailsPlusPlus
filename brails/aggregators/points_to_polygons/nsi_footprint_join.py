@@ -65,9 +65,9 @@ from brails.utils.metric_crs import meter_crs
 from brails.utils.unit_count_rules import (
     COUNTED_FAMILIES,
     HOUSING_CLASSES,
-    NONRESIDENTIAL_FAMILIES,
+    HOUSING_GROUP,
+    NONRESIDENTIAL_GROUP,
     RES3_CLASSES,
-    RESIDENTIAL_FAMILY,
     count_band,
     occupancy_tier,
     point_class,
@@ -382,13 +382,14 @@ class NSIFootprintJoin:
     change it.
 
     ``local_occupancy`` can give a footprint the occupancy class of its local record,
-    or the occupancy family ``RES`` or ``NONRES`` where the occupancy class is
-    unknown. A footprint it names takes its values only from the points of the tier
-    of that value (see :func:`~brails.utils.unit_count_rules.occupancy_tier`). The
-    other points inside it stay linked to it and are listed in the result's
+    or the occupancy group ``HOUSING`` or ``NONRESIDENTIAL`` where the occupancy
+    class is unknown. A footprint it names takes its values only from the points of
+    the tier of that value (see
+    :func:`~brails.utils.unit_count_rules.occupancy_tier`). The other points inside
+    it stay linked to it and are listed in the result's
     ``masked``, and their housing units go to no footprint. The join refuses a value
     that is not a string or is blank, and reads any other string by its tier, so a
-    value outside the Hazus occupancy classes and the occupancy families reads as
+    value outside the Hazus occupancy classes and the occupancy groups reads as
     nonresidential. A footprint the mapping does not name admits every point.
 
     The section ``s02_nsi_join`` of ``brails/compilers/hazus_earthquake/README.rst``
@@ -485,8 +486,8 @@ class NSIFootprintJoin:
                 compatible with the records of the NSI 2026 Base only.
             local_occupancy (Mapping[Hashable, str], optional):
                 By footprint id, the occupancy class of the footprint's local
-                record, or its occupancy family ``RES`` or ``NONRES`` where the
-                occupancy class is unknown. The section ``s02_nsi_join`` of
+                record, or its occupancy group ``HOUSING`` or ``NONRESIDENTIAL``
+                where the occupancy class is unknown. The section ``s02_nsi_join`` of
                 ``brails/compilers/hazus_earthquake/README.rst`` states which
                 points a footprint it names admits. A footprint it does not name
                 admits every point.
@@ -934,7 +935,7 @@ class NSIFootprintJoin:
             records (list[_Point]):
                 The points.
             local (Mapping[Hashable, str]):
-                The local occupancy class or occupancy family by footprint id.
+                The local occupancy class or occupancy group by footprint id.
 
         Returns:
             tuple[AssetInventory, AssetInventory]:
@@ -1119,10 +1120,10 @@ def _footprint_values(  # noqa: C901
 
     units = _unit_total(members)
     filled = any(member.filled for member in members)
-    # the range of a local housing occupancy class or of the family RES
+    # the range of a local housing occupancy class or of the group HOUSING
     low, high = (
         unit_range(local_value)
-        if local_value in (*HOUSING_CLASSES, RESIDENTIAL_FAMILY)
+        if local_value in (*HOUSING_CLASSES, HOUSING_GROUP)
         else (None, None)
     )
     if units is None:
@@ -1140,11 +1141,7 @@ def _footprint_values(  # noqa: C901
 
     # The join writes no OccupancyClass where the local record states one or where
     # every point is masked.
-    if members and local_value in (
-        None,
-        RESIDENTIAL_FAMILY,
-        *NONRESIDENTIAL_FAMILIES,
-    ):
+    if members and local_value in (None, HOUSING_GROUP, NONRESIDENTIAL_GROUP):
         footprint_class, banded = _footprint_class(lead, units)
         if banded:
             derived['OccupancyClass'] = footprint_class

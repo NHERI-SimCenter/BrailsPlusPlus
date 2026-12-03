@@ -47,18 +47,13 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     HazusEQInventoryCompiler,
 )
 from brails.constants import (
-    OCCUPANCY_FAMILY_KEY,
+    OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
     STORIES_KEY,
     UNITS_IS_MINIMUM_KEY,
     UNITS_KEY,
 )
 from brails.types.asset_inventory import Asset, AssetInventory
-from brails.utils.unit_count_rules import (
-    LODGING_FAMILIES,
-    NONRESIDENTIAL_FAMILIES,
-    RESIDENTIAL_FAMILIES,
-)
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
     FOOTPRINTS,
     SEED,
@@ -142,48 +137,79 @@ def test_reserved_names() -> None:
     )
 
 
-@pytest.mark.parametrize('occupancy', ['RES', 'NONRES'])
-def test_family_as_class(occupancy: str) -> None:
-    """An occupancy family is refused as an occupancy class."""
-    inputs = with_local(
-        {
-            'h01': {OCCUPANCY_KEY: occupancy},
-            'h02': {},
-            'h03': {OCCUPANCY_KEY: occupancy},
-        }
-    )
+def test_group_as_class() -> None:
+    """An occupancy group, RES or NONRES is refused as an OccupancyClass."""
+    values = ['RES', 'NONRES', 'HOUSING', 'NONRESIDENTIAL']
+    records = {f'h0{n}': {OCCUPANCY_KEY: value} for n, value in enumerate(values, 1)}
+    records['h05'] = {OCCUPANCY_KEY: 'RES'}
     with pytest.raises(ValueError, match='not an occupancy class') as refusal:
-        COMPILER._check_inputs(inputs)
-    assert str(refusal.value).count(repr(occupancy)) == 1
+        COMPILER._check_inputs(with_local(records))
+    assert all(str(refusal.value).count(repr(value)) == 1 for value in values)
 
 
 @pytest.mark.parametrize(
-    'family', [*RESIDENTIAL_FAMILIES, *LODGING_FAMILIES, *NONRESIDENTIAL_FAMILIES]
+    'group', ['HOUSING', 'RES4', 'RES5', 'RES6', 'NONRESIDENTIAL']
 )
-def test_family_accepted(family: str) -> None:
-    """Each of the eight occupancy families passes."""
-    COMPILER._check_inputs(with_local({'h01': {OCCUPANCY_FAMILY_KEY: family}}))
+def test_group_accepted(group: str) -> None:
+    """Each of the five occupancy groups passes."""
+    COMPILER._check_inputs(with_local({'h01': {OCCUPANCY_GROUP_KEY: group}}))
 
 
-def test_family_refused() -> None:
-    """An unknown OccupancyFamily is refused, and each value is named once."""
+def test_group_refused() -> None:
+    """An unknown OccupancyGroup is refused, and each value is named once."""
+    values = ['RES', 'RES1', 'NONRES', 'LODGING', 'housing']
+    records = {
+        f'h0{n}': {OCCUPANCY_GROUP_KEY: value} for n, value in enumerate(values, 1)
+    }
+    records['h06'] = {OCCUPANCY_GROUP_KEY: 'RES'}
+    with pytest.raises(ValueError, match='OccupancyGroup other than') as refusal:
+        COMPILER._check_inputs(with_local(records))
+    assert all(str(refusal.value).count(repr(value)) == 1 for value in values)
+
+
+@pytest.mark.parametrize(
+    ('occupancy', 'group'),
+    [
+        ('RES1', 'NONRESIDENTIAL'),
+        ('COM1', 'HOUSING'),
+        ('RES5', 'RES4'),
+        ('RES3', 'RES4'),
+        ('RES4', 'HOUSING'),
+        ('RES6', 'NONRESIDENTIAL'),
+        ('COM1', 'RES5'),
+    ],
+)
+def test_group_contradicts_class(occupancy: str, group: str) -> None:
+    """An OccupancyGroup that contradicts the OccupancyClass is refused and named."""
     inputs = with_local(
-        {
-            'h01': {OCCUPANCY_FAMILY_KEY: 'RES7'},
-            'h02': {OCCUPANCY_FAMILY_KEY: 'res4'},
-            'h03': {OCCUPANCY_FAMILY_KEY: 'RES7'},
-        }
+        {'h01': {OCCUPANCY_KEY: occupancy, OCCUPANCY_GROUP_KEY: group}, 'h02': {}}
     )
-    with pytest.raises(ValueError, match='OccupancyFamily outside') as refusal:
+    with pytest.raises(ValueError, match='contradicts their OccupancyClass: h01'):
         COMPILER._check_inputs(inputs)
-    assert str(refusal.value).count("'RES7'") == 1
-    assert "'res4'" in str(refusal.value)
+
+
+@pytest.mark.parametrize(
+    'features',
+    [
+        {OCCUPANCY_KEY: 'RES3B', OCCUPANCY_GROUP_KEY: 'HOUSING'},
+        {OCCUPANCY_KEY: 'RES2', OCCUPANCY_GROUP_KEY: 'HOUSING'},
+        {OCCUPANCY_KEY: 'RES5', OCCUPANCY_GROUP_KEY: 'RES5'},
+        {OCCUPANCY_KEY: 'COM1', OCCUPANCY_GROUP_KEY: 'NONRESIDENTIAL'},
+        {OCCUPANCY_GROUP_KEY: 'HOUSING'},
+    ],
+)
+def test_group_agrees_with_class(features: dict[str, Any]) -> None:
+    """An OccupancyGroup that agrees with the OccupancyClass, or has none, passes."""
+    COMPILER._check_inputs(with_local({'h01': features}))
 
 
 def test_zero_units_without_class() -> None:
     """A zero unit count on a record without an occupancy class passes."""
     inputs = with_local(
-        {'h01': {UNITS_KEY: 0}, 'h02': {UNITS_KEY: 0, OCCUPANCY_FAMILY_KEY: 'RES'}}
+        {
+            'h01': {UNITS_KEY: 0},
+            'h02': {UNITS_KEY: 0, OCCUPANCY_GROUP_KEY: 'HOUSING'},
+        }
     )
     COMPILER._check_inputs(inputs)
 
@@ -200,6 +226,7 @@ def test_zero_units_without_class() -> None:
         {OCCUPANCY_KEY: 'RES4', UNITS_KEY: 120},
         {OCCUPANCY_KEY: 'COM1', UNITS_KEY: 12},
         {UNITS_KEY: 300},
+        {OCCUPANCY_GROUP_KEY: 'HOUSING', UNITS_KEY: 1},
     ],
 )
 def test_unit_count_in_range(features: dict[str, Any]) -> None:

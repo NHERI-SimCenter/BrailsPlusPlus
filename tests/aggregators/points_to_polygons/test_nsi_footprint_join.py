@@ -696,22 +696,6 @@ class TestPerFootprint:
         assert observed['NSIRecords'] == '1009;1052'
         assert observed['NSIGoverningRecord'] == 1052
 
-    def test_the_occupancy_family_res_ranks_with_housing(self) -> None:
-        """The occupancy family RES ranks with the housing occupancy classes."""
-        shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10)})
-        records = points(
-            nsi(1, 3, 3, 'RES1-1SNB', 1, sqft=900.0),
-            nsi(2, 6, 6, 'RES', sqft=2000.0),
-            nsi(3, 43, 3, 'COM1', sqft=9000.0),
-            nsi(4, 46, 6, 'RES-X', sqft=500.0),
-        )
-        result = run(shapes, records)
-        observed = features_of(result.observed)
-        assert observed['A']['NSIGoverningRecord'] == 2
-        assert observed['A']['NSIOccupancyClass'] == 'RES'
-        assert 'OccupancyClass' not in features_of(result.derived).get('A', {})
-        assert observed['B']['NSIGoverningRecord'] == 4
-
     def test_largest_gross_area_then_lowest_fd_id(self) -> None:
         """Among housing records, the largest sqft governs, then the lowest id."""
         shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10)})
@@ -919,15 +903,17 @@ class TestLocalOccupancy:
             'local_occupancy': ['RES1'],
         }
 
-    def test_a_local_nonresidential_footprint_masks_homes_and_lodging(self) -> None:
-        """Inside a NONRES footprint, RES1 and RES4 are masked and COM1 governs."""
+    def test_a_local_nonresidential_footprint_masks_housing_and_lodging(
+        self,
+    ) -> None:
+        """A local NONRESIDENTIAL masks RES1 and RES4, and COM1 governs."""
         shapes = footprints({'A': (0, 0, 10)})
         records = points(
             nsi(1, 3, 3, 'RES1', 1, sqft=3000.0),
             nsi(2, 5, 5, 'RES4', sqft=8000.0),
             nsi(3, 7, 7, 'COM1', sqft=500.0),
         )
-        result = run(shapes, records, local_occupancy={'A': 'NONRES'})
+        result = run(shapes, records, local_occupancy={'A': 'NONRESIDENTIAL'})
         observed = features_of(result.observed)['A']
         assert observed['NSIGoverningRecord'] == 3
         assert observed['OccupancyClass'] == 'COM1'
@@ -972,9 +958,9 @@ class TestLocalOccupancy:
         assert result.masked.empty
 
     def test_a_walking_point_passes_a_footprint_of_another_tier(self) -> None:
-        """A walking RES1 point passes a NONRES footprint for the next one."""
+        """A walking RES1 point passes a NONRESIDENTIAL footprint for the next."""
         records = points(nsi(1, 12, 5, 'RES1', 1))
-        local = {'A': 'NONRES'}
+        local = {'A': 'NONRESIDENTIAL'}
         two = footprints({'A': (0, 0, 10), 'B': (24, 0, 10)})
         result = run(two, records, local_occupancy=local)
         assert link_of(result) == {1: 'B'}
@@ -997,7 +983,7 @@ class TestLocalOccupancy:
         assert observed['NSIRecords'] == '1;2'
 
     def test_a_masked_point_leaves_the_acceptance_to_the_admitted_ones(self) -> None:
-        """A NONRES footprint whose RES1 point is masked accepts a COM4 walker."""
+        """A NONRESIDENTIAL footprint with a masked RES1 accepts a COM4 walker."""
         shapes = footprints({'A': (0, 0, 10)})
         records = points(
             nsi(1, 3, 3, 'RES1', 1, sqft=5000.0),
@@ -1005,15 +991,17 @@ class TestLocalOccupancy:
             nsi(3, 15, 5, 'COM4'),
         )
         assert reason_of(run(shapes, records)) == {3: 'refused'}
-        result = run(shapes, records, local_occupancy={'A': 'NONRES'})
+        result = run(shapes, records, local_occupancy={'A': 'NONRESIDENTIAL'})
         assert branch_of(result)[3] == 'walk_to_shared'
         assert features_of(result.observed)['A']['NSIGoverningRecord'] == 2
 
-    def test_the_family_res_takes_the_join_class_but_no_midpoint_count(self) -> None:
-        """A local RES takes the count band class, and no midpoint unit count."""
+    def test_the_group_housing_takes_the_join_class_but_no_midpoint_count(
+        self,
+    ) -> None:
+        """A local HOUSING takes the count band class, and no midpoint unit count."""
         shapes = footprints({'A': (0, 0, 10), 'B': (40, 0, 10)})
         records = points(nsi(1, 3, 3, 'RES3B', 0), nsi(2, 43, 3, 'RES3B', 4))
-        local = {'A': 'RES', 'B': 'RES'}
+        local = {'A': 'HOUSING', 'B': 'HOUSING'}
         result = run(shapes, records, local_occupancy=local)
         observed = features_of(result.observed)
         derived = features_of(result.derived)
@@ -1024,7 +1012,7 @@ class TestLocalOccupancy:
         assert derived['B']['OccupancyClass'] == 'RES3B'
 
     def test_the_local_class_decides_the_walk(self) -> None:
-        """A local RES3 takes walkers; a local RES1, RES2 or RES refuses them."""
+        """A local RES3 takes walkers; a local RES1, RES2 or HOUSING refuses them."""
         shapes = footprints({'A': (0, 0, 10)})
         records = points(
             nsi(1, 5, 5, 'RES1', 1),
@@ -1039,8 +1027,8 @@ class TestLocalOccupancy:
         assert 'OccupancyClass' not in features_of(result.derived).get('A', {})
         single = run(shapes, records, local_occupancy={'A': 'RES1'})
         assert reason_of(single) == {2: 'refused', 3: 'refused'}
-        family = run(shapes, records, local_occupancy={'A': 'RES'})
-        assert reason_of(family) == {2: 'refused', 3: 'refused'}
+        group = run(shapes, records, local_occupancy={'A': 'HOUSING'})
+        assert reason_of(group) == {2: 'refused', 3: 'refused'}
         multi = points(nsi(1, 5, 5, 'RES3C', 6), nsi(2, 15, 5, 'RES3B', 4))
         assert link_of(run(shapes, multi)) == {1: 'A', 2: 'A'}
         refused = run(shapes, multi, local_occupancy={'A': 'RES2'})
@@ -1064,13 +1052,13 @@ class TestLocalOccupancy:
             ('RES3C', (2, 4), 6),
             ('RES3', (1,), None),
             ('RES3', (5, 7), 12),
-            ('RES', (1,), 1),
+            ('HOUSING', (1,), 1),
         ],
     )
     def test_the_join_count_lies_in_the_local_range(
         self, local: str, resunits: tuple[int, ...], written: int | None
     ) -> None:
-        """A local housing class or RES takes NSI's count only inside its range."""
+        """A local housing class or HOUSING takes NSI's count only in its range."""
         shapes = footprints({'A': (0, 0, 10)})
         records = points(
             *(

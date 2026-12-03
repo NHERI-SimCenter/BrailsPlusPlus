@@ -32,7 +32,7 @@
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
 """
-Housing unit counts, occupancy classes, occupancy families and occupancy tiers.
+Housing unit counts, occupancy classes, occupancy groups and occupancy tiers.
 
 .. autosummary::
 
@@ -88,15 +88,14 @@ COUNTED_FAMILIES = ('RES1', 'RES3')
 # rooms or beds rather than housing units.
 LODGING_CLASSES = ('RES4', 'RES5', 'RES6')
 
-# The occupancy families a local record states where its occupancy class is unknown:
-# a housing use (RES) or the classes RES1 to RES3; lodging or group quarters, each
-# family naming its class; and any nonresidential use.
-RESIDENTIAL_FAMILY = 'RES'
-RESIDENTIAL_FAMILIES = (RESIDENTIAL_FAMILY, 'RES1', 'RES2', 'RES3')
-LODGING_FAMILIES = LODGING_CLASSES
-NONRESIDENTIAL_FAMILIES = ('NONRES',)
+# The occupancy groups a record states where its occupancy class is unknown: a
+# building of dwelling units, lodging or group quarters, each group naming its
+# occupancy class, and any other use.
+HOUSING_GROUP = 'HOUSING'
+NONRESIDENTIAL_GROUP = 'NONRESIDENTIAL'
+OCCUPANCY_GROUPS = (HOUSING_GROUP, *LODGING_CLASSES, NONRESIDENTIAL_GROUP)
 
-# The tiers of an occupancy class or occupancy family. Where records of different
+# The tiers of an occupancy class or occupancy group. Where records of different
 # tiers describe one building, the lower tier number takes precedence: homes, then
 # lodging and group quarters, then nonresidential uses.
 TIER_HOMES = 0
@@ -160,12 +159,12 @@ def count_band(units: float) -> str:
 
 def unit_range(occupancy: str) -> tuple[int, int | None]:
     """
-    Return the least and greatest unit count of a housing occupancy class or of RES.
+    Return the least and greatest unit count of a housing occupancy class or HOUSING.
 
     Args:
         occupancy (str):
             A housing occupancy class of :data:`HOUSING_CLASSES`, or the occupancy
-            family :data:`RESIDENTIAL_FAMILY`.
+            group :data:`HOUSING_GROUP`.
 
     Returns:
         tuple[int, int | None]:
@@ -173,7 +172,7 @@ def unit_range(occupancy: str) -> tuple[int, int | None]:
             top: one unit for ``RES1`` and ``RES2``, the count band of
             :data:`COUNT_BANDS` for ``RES3A`` to ``RES3F``, from the least unit
             count of ``RES3A``, with no top, for the bare class, and at least one
-            unit for the family.
+            unit for the occupancy group.
 
     Raises:
         ValueError:
@@ -191,12 +190,12 @@ def unit_range(occupancy: str) -> tuple[int, int | None]:
         'RES1': (1, 1),
         'RES2': (1, 1),
         MULTI_FAMILY_CLASS: (lower_bounds['RES3A'], None),
-        RESIDENTIAL_FAMILY: (1, None),
+        HOUSING_GROUP: (1, None),
     }
     if occupancy not in ranges:
         msg = (
-            f'{occupancy!r} has no range of unit counts: give an occupancy class of '
-            'HOUSING_CLASSES or the occupancy family RES.'
+            f'{occupancy!r} has no range of unit counts: it is neither a housing '
+            'occupancy class nor the occupancy group HOUSING.'
         )
         raise ValueError(msg)
     return ranges[occupancy]
@@ -204,19 +203,17 @@ def unit_range(occupancy: str) -> tuple[int, int | None]:
 
 def occupancy_tier(occupancy: str) -> int:
     """
-    Return the tier of an occupancy class or family.
-
-    A class and a family of the same name have the same tier.
+    Return the tier of an occupancy class or occupancy group.
 
     Args:
         occupancy (str):
             An occupancy class, such as an NSI point or a local record holds, or an
-            occupancy family.
+            occupancy group.
 
     Returns:
         int:
             :data:`TIER_HOMES` for a value of :data:`HOUSING_CLASSES` or
-            :data:`RESIDENTIAL_FAMILIES`, :data:`TIER_LODGING` for a value of
+            :data:`HOUSING_GROUP`, :data:`TIER_LODGING` for a value of
             :data:`LODGING_CLASSES`, and :data:`TIER_NONRESIDENTIAL` for any other
             string.
 
@@ -226,11 +223,11 @@ def occupancy_tier(occupancy: str) -> int:
     """
     if not isinstance(occupancy, str):
         msg = (
-            'An occupancy class or occupancy family must be a string, not '
+            'An occupancy class or occupancy group must be a string, not '
             f'{occupancy!r}.'
         )
         raise TypeError(msg)
-    if occupancy in HOUSING_CLASSES or occupancy in RESIDENTIAL_FAMILIES:
+    if occupancy in HOUSING_CLASSES or occupancy == HOUSING_GROUP:
         return TIER_HOMES
     if occupancy in LODGING_CLASSES:
         return TIER_LODGING

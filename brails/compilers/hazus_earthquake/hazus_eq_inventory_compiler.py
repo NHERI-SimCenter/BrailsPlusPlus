@@ -119,7 +119,7 @@ from brails.constants import (
     LOCAL_HEIGHT_SOURCE_KEY,
     LOCAL_STORIES_KEY,
     NSI_GROSS_AREA_KEY,
-    OCCUPANCY_FAMILY_KEY,
+    OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
     PLAN_AREA_KEY,
     REPLACEMENT_COST_KEY,
@@ -246,10 +246,10 @@ from brails.utils.stage_freeze import StageFreeze
 from brails.utils.unit_converter import UNIT_TO_METER
 from brails.utils.unit_count_rules import (
     HOUSING_CLASSES,
-    LODGING_FAMILIES,
-    NONRESIDENTIAL_FAMILIES,
-    RESIDENTIAL_FAMILIES,
-    RESIDENTIAL_FAMILY,
+    HOUSING_GROUP,
+    LODGING_CLASSES,
+    NONRESIDENTIAL_GROUP,
+    OCCUPANCY_GROUPS,
     UNIT_COUNT_CLASSES,
     stated_number,
     unit_range,
@@ -581,7 +581,7 @@ class CompilerInputs(NamedTuple):
             possible world. They take precedence over every other source and are
             never changed. They may hold no feature of
             :data:`RESERVED_LOCAL_FEATURES`, and the occupancy classes, occupancy
-            families and unit counts they hold must pass the checks that the
+            groups and unit counts they hold must pass the checks that the
             README's section "Local inputs" lists. Not accepted when the compiler
             merges stacked footprints.
         study_area (str):
@@ -2253,11 +2253,11 @@ class HazusEQInventoryCompiler:
             ValueError:
                 If the local inventory is given with ``merge_stacked``, or if it
                 holds more than one possible world, a feature of
-                :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` of ``RES`` or
-                ``NONRES``, an ``OccupancyFamily`` outside
-                :data:`RESIDENTIAL_FAMILIES`, :data:`LODGING_FAMILIES` and
-                :data:`NONRESIDENTIAL_FAMILIES`, a unit count outside the range of
-                its housing occupancy class, or a record whose id no footprint holds.
+                :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` of ``RES``,
+                ``NONRES``, ``HOUSING`` or ``NONRESIDENTIAL``, an ``OccupancyGroup``
+                outside :data:`OCCUPANCY_GROUPS` or one that contradicts the
+                record's ``OccupancyClass``, a unit count outside the range of its
+                housing occupancy class, or a record whose id no footprint holds.
         """
         local = inputs.local
         if not isinstance(local, AssetInventory):
@@ -2298,7 +2298,7 @@ class HazusEQInventoryCompiler:
             asset.features[OCCUPANCY_KEY]
             for _, asset in records
             if asset.features.get(OCCUPANCY_KEY)
-            in (RESIDENTIAL_FAMILY, *NONRESIDENTIAL_FAMILIES)
+            in ('RES', 'NONRES', HOUSING_GROUP, NONRESIDENTIAL_GROUP)
         ]
         if not_classes:
             msg = (
@@ -2307,22 +2307,39 @@ class HazusEQInventoryCompiler:
                 f'{", ".join(sorted({repr(value) for value in not_classes})[:10])}.'
             )
             raise ValueError(msg)
-        families = (
-            *RESIDENTIAL_FAMILIES,
-            *LODGING_FAMILIES,
-            *NONRESIDENTIAL_FAMILIES,
-        )
         unknown = [
-            asset.features[OCCUPANCY_FAMILY_KEY]
+            asset.features[OCCUPANCY_GROUP_KEY]
             for _, asset in records
-            if not is_missing_value(asset.features.get(OCCUPANCY_FAMILY_KEY))
-            and asset.features[OCCUPANCY_FAMILY_KEY] not in families
+            if not is_missing_value(asset.features.get(OCCUPANCY_GROUP_KEY))
+            and asset.features[OCCUPANCY_GROUP_KEY] not in OCCUPANCY_GROUPS
         ]
         if unknown:
             msg = (
-                f'{len(unknown)} local record(s) hold an OccupancyFamily outside '
-                f'{", ".join(families[:-1])} and {families[-1]}: '
-                f'{", ".join(sorted({repr(family) for family in unknown})[:10])}.'
+                f'{len(unknown)} local record(s) hold an OccupancyGroup other than '
+                f'{", ".join(OCCUPANCY_GROUPS[:-1])} and {OCCUPANCY_GROUPS[-1]}: '
+                f'{", ".join(sorted({repr(group) for group in unknown})[:10])}.'
+            )
+            raise ValueError(msg)
+        contradictions = []
+        for asset_id, asset in records:
+            occupancy = asset.features.get(OCCUPANCY_KEY)
+            group = asset.features.get(OCCUPANCY_GROUP_KEY)
+            if is_missing_value(occupancy) or is_missing_value(group):
+                continue
+            # the occupancy group of the record's occupancy class
+            if group != (
+                HOUSING_GROUP
+                if occupancy in HOUSING_CLASSES
+                else occupancy
+                if occupancy in LODGING_CLASSES
+                else NONRESIDENTIAL_GROUP
+            ):
+                contradictions.append(f'{asset_id} ({occupancy}, {group})')
+        if contradictions:
+            msg = (
+                f'{len(contradictions)} local record(s) hold an OccupancyGroup that '
+                'contradicts their OccupancyClass: '
+                f'{", ".join(contradictions[:10])}.'
             )
             raise ValueError(msg)
 
