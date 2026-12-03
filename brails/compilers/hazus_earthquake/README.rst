@@ -304,82 +304,36 @@ points given in ``CompilerInputs``.
 ``s02_nsi_join``
 ~~~~~~~~~~~~~~~~
 
-The step joins the NSI points to the footprints with ``NSIFootprintJoin``, within the
-compiler's ``join_cap_m``, measuring distances in its ``projected_crs``. Before the
-join, the step reads each NSI record's ``num_story`` as ``s01_footprints`` reads a
-story count of the footprints, so that every story count NSI gives the compilation
-is a whole number of one or more or missing. Each point
-goes to at most one footprint. A point that a footprint covers, its boundary
-included, belongs to it, and a point inside several footprints goes to the smallest,
-then to the one whose centroid is nearest, then to the lowest asset id. The other
-points walk: they are taken in the order of a keyed uniform of their ``fd_id``, ties
-by ``fd_id``, and each takes the nearest footprint within the cap that accepts it,
-ties by asset id. A point that no footprint within the cap accepts is left unlinked.
-A point's occupancy class is its parsed ``occtype`` after the count rule of
-``point_class`` in ``brails/utils/unit_count_rules.py``.
-
-Of the records a footprint receives, inside it or by the walk, one governs, and the
-footprint takes its values. The governing record is the one of the first tier of
-``occupancy_tier`` in ``brails/utils/unit_count_rules.py``: a housing occupancy class
-(``RES1``, ``RES2``, ``RES3`` and ``RES3A`` to ``RES3F``) first, then lodging or
-group quarters (``RES4`` to ``RES6``), then any other use, and among housing records
-a ``RES2`` record governs last. Within that order it is the record that states the
-largest ``sqft``, a record stating none ranking last, then the one with the lowest
-``fd_id``. The footprint's units are the sum of its housing records' contributions,
-as ``unit_contribution`` counts them, and its occupancy class is the count band of
-those units where the governing record is ``RES1`` or one of ``RES3A`` to ``RES3F``
-(``COUNTED_FAMILIES``) and where it is ``RES2`` and the units sum to more than one,
-and otherwise the governing record's occupancy class. A footprint holding no point
-accepts any walking point. A footprint holding points refuses a point of the single
-walk group (``walk_group`` of the join's module), and accepts any other point only
-while the occupancy class it takes from the points it holds is outside
-``SINGLE_CLASSES``.
-
-``NSIFootprintJoin.join`` also takes ``local_occupancy``, by footprint id the
-occupancy class of the footprint's local record, or its occupancy group ``HOUSING``
-or ``NONRESIDENTIAL`` where the occupancy class is unknown. The step passes none, so
-every footprint admits every point. A footprint the mapping names admits a point
-whose occupancy class has the tier of its value, and a value outside the Hazus
-occupancy classes and the occupancy groups reads as nonresidential. A point inside it
-of another tier is masked whole: it stays linked to the footprint, is listed in the
-footprint's ``NSIRecords`` and in the result's ``masked``, and is never moved to
-another footprint, so its housing units and its replacement cost go to no footprint.
-A walking point of another tier is refused by the footprint and walks on to the next
-one within the cap. Acceptance reads the admitted points alone, so a footprint whose
-points are all masked accepts a walking point as an empty one does, although the
-walking point's branch is ``walk_to_shared``. Where the local value is a housing
-occupancy class, that class decides in place of the class the points give: a
-footprint of a class in ``SINGLE_CLASSES`` that holds an admitted point refuses every
-walking point, and a footprint of another housing occupancy class accepts every
-walking point of its tier, a point of the single walk group included. The occupancy
-group ``HOUSING`` keeps the rule of the points.
-
-On a footprint the mapping names, the governing record, the occupancy class, the
-unit count and the summed areas and replacement costs come from the admitted points.
-Where every point of the footprint is masked, it holds only the ``NSIOccupancyClass``
-and ``NSIGoverningRecord`` of the masked record that governs, and its
-``NSIRecords``, ``NSIReach`` and ``NumberOfUnitsStatus``. Where the local value is
-an occupancy class, the join writes no ``OccupancyClass``. Where it is a housing
-occupancy class or the group ``HOUSING``, the unit count ``NumberOfUnits`` is written
-only where every unit of the admitted points was counted and the sum lies in the
-range ``unit_range`` gives the value. Where no admitted point is a housing record,
-``NumberOfUnitsStatus`` is ``none``, and where the unit count is not written for
-another reason, it is ``outside_local_class``.
+The step joins the NSI records to the footprints with ``NSIFootprintJoin``, which
+takes the compiler's ``join_cap_m`` as its cap and measures distances in its
+``projected_crs``. Before the join, the step reads each NSI record's ``num_story`` as
+``s01_footprints`` reads a story count of the footprints, so that every story count
+NSI gives the compilation is a whole number of one or more or missing. The method,
+which record goes to which footprint and which record governs, is stated in
+``brails/aggregators/points_to_polygons/README.rst``. The step passes no
+``local_occupancy``, so every footprint is joined by its NSI records alone.
 
 The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
-part of the source labeled ``nsi``. These values include the occupancy class, story
-count and building type of the footprint's governing record. They also include, where
-one record states them, the ``sqft`` as ``GrossArea`` and the replacement cost. The
-other inventory holds the values the join computes, such as the sum of the
-replacement costs of several records or an occupancy class set by the number of
-units. It is frozen as ``s02_derived``, a part of the source labeled ``derived``. A
-``GrossArea`` in either inventory is copied to ``NSIGrossArea``, which
-``s13_replacement_cost`` divides by. The join's links, its unlinked points and its
-counts of points by branch, that is by how a point reached its footprint (inside it,
-or by the walk to a footprint within the cap) or why it was left unlinked, are the
-logs ``join_links``, ``join_unlinked`` and ``join_branch_counts``. The step files no
-row in the report.
+part of the source labeled ``nsi``. These values include the story count and building
+type of the footprint's governing record, its occupancy class where the footprint
+takes that of the governing record, and, where one record states them, the ``sqft``
+as ``GrossArea`` and the replacement cost. The other inventory holds the values the
+join computes: the occupancy class of the band of a footprint's summed housing units,
+such as ``RES3C`` for three ``RES3A`` records of 2 units each, a unit count that
+counts a record without a positive ``resunits`` at the midpoint of its occupancy
+class, and the sums of the areas and replacement costs of several records. It is
+frozen as ``s02_derived``, a part of the source labeled ``derived``. A ``GrossArea``
+in either inventory is copied to ``NSIGrossArea``, which ``s13_replacement_cost``
+divides by. The join's links, unlinked records and counts of records by branch are
+the logs ``join_links``, ``join_unlinked`` and ``join_branch_counts``. The step files
+no row in the report.
+
+A footprint whose only housing record in NSI holds one unit takes the occupancy class
+``RES1`` of a single-family house, or ``RES2`` where that record is a mobile home,
+however large the footprint is and whatever other records it holds. A large
+footprint of this kind can be a mixed building whose housing units NSI records as
+one, or a building of another use.
 
 ``s03_story_counts``
 ~~~~~~~~~~~~~~~~~~~~

@@ -154,53 +154,28 @@ class NSIJoinResult(NamedTuple):
 
     Attributes:
         observed (AssetInventory):
-            One asset per footprint that received a point, keyed by its asset id in
-            ascending order, with the footprint's geometry and the values NSI states.
-            These are the governing record's fields through ``to_simcenter``, without
-            ``Longitude``, ``Latitude``, ``GrossArea``, ``ReplacementCost``,
-            ``resunits`` and ``fd_id``, with its class renamed ``NSIOccupancyClass``.
-            Every other field the governing record carries is that one record's value
-            and not a sum over the footprint's records. Beside them are
-            ``OccupancyClass`` where the governing record's class is taken as it is;
-            ``NumberOfUnits`` where every unit was counted; ``GrossArea`` and
-            ``ReplacementCost`` where one record that is not masked states the
-            value; and ``NSIGoverningRecord``, ``NSIRecords``, ``NSIReach`` and
-            ``NumberOfUnitsStatus``. On a footprint that ``local_occupancy`` names,
-            the section ``s02_nsi_join`` of
-            ``brails/compilers/hazus_earthquake/README.rst`` states which of
-            these the join writes.
+            One asset per footprint that received a point, in ascending asset id,
+            with the footprint's geometry and the values its NSI records state.
         derived (AssetInventory):
-            One asset per footprint for which the join derived a value, keyed by its
-            asset id in ascending order, with the footprint's
-            geometry: ``OccupancyClass`` where the count band set it,
-            ``NumberOfUnits`` where any record's units were filled by a class
-            midpoint, and ``GrossArea`` and ``ReplacementCost`` where two or more
-            records that are not masked state a value, as their sums. On a footprint
-            that ``local_occupancy`` names, the section ``s02_nsi_join`` of
-            ``brails/compilers/hazus_earthquake/README.rst`` states which of
-            these the join writes.
+            One asset per footprint for which the join computed a value, in
+            ascending asset id, with the footprint's geometry.
         links (pandas.DataFrame):
             One row per linked point, in ascending ``fd_id``, with the columns in
-            :data:`LINK_COLUMNS`. ``walk_position`` is the point's place in the walk
-            order, from 0, and is missing for a point linked inside its footprint.
+            :data:`LINK_COLUMNS`. ``walk_position`` is missing for a point linked
+            inside its footprint.
         unlinked (pandas.DataFrame):
             One row per point no footprint took, in ascending ``fd_id``, with the
-            columns in :data:`UNLINKED_COLUMNS`. ``units`` is what the point would
-            contribute to a unit count, missing for a non-housing point. ``reason``
-            is ``'no_footprint_within_cap'`` or ``'refused'``.
+            columns in :data:`UNLINKED_COLUMNS`.
         branch_counts (pandas.DataFrame):
-            Points by branch (rows :data:`BRANCH_COUNT_ROWS`) and by walk group (the
-            columns :data:`GROUPS` and ``'all'``). The last row counts the records
-            outside every footprint that share their coordinate with another record.
+            Points by branch (rows :data:`BRANCH_COUNT_ROWS`) and by walk group
+            (columns :data:`GROUPS` and ``'all'``).
         seed (int):
             The seed of the walk order.
         crs (pyproj.CRS):
             The projected coordinate reference system of the distances.
         masked (pandas.DataFrame):
             One row per masked point, in ascending ``fd_id``, with the columns in
-            :data:`MASKED_COLUMNS`: the point, the footprint it is linked to and that
-            footprint's value of ``local_occupancy``. Empty without
-            ``local_occupancy``.
+            :data:`MASKED_COLUMNS`. Empty without ``local_occupancy``.
     """
 
     observed: AssetInventory
@@ -372,30 +347,13 @@ class NSIFootprintJoin:
     """
     Join NSI points to footprints, one footprint per point at most.
 
-    A point goes to the footprint that covers it, its boundary included, or else to
-    the nearest footprint within ``cap_m`` that accepts it, and a point that no
-    footprint within the cap accepts is returned as unlinked. Each footprint that
-    receives a point takes the values of one governing record and the units of its
-    housing records. The result is the same in every possible world: the walk takes
-    the points in the order of a keyed uniform of their ``fd_id`` (see
-    :meth:`walk_uniforms`), and the join reads footprint geometry and
-    ``local_occupancy`` only, so footprint features held per possible world do not
-    change it.
-
-    ``local_occupancy`` can give a footprint the occupancy class of its local record,
-    or the occupancy group ``HOUSING`` or ``NONRESIDENTIAL`` where the occupancy
-    class is unknown. A footprint it names takes its values only from the points of
-    the tier of that value (see
-    :func:`~brails.utils.unit_count_rules.occupancy_tier`). The other points inside
-    it stay linked to it and are listed in the result's
-    ``masked``, and their housing units go to no footprint. The join refuses a value
-    that is not a string or is blank, and reads any other string by its tier, so a
-    value outside the Hazus occupancy classes and the occupancy groups reads as
-    nonresidential. A footprint the mapping does not name admits every point.
-
-    The section ``s02_nsi_join`` of ``brails/compilers/hazus_earthquake/README.rst``
-    states the method: how a point reaches its footprint, the governing record, the
-    points a named footprint admits and masks, its walk, and the values written.
+    A point goes to the footprint that covers it, or else walks to the nearest
+    footprint within ``cap_m`` that accepts it, and a point that no footprint takes
+    is returned as unlinked. Each footprint that receives a point takes the values
+    of one governing record and the units of its housing records. A footprint that
+    ``local_occupancy`` names takes values only from the points of the tier of its
+    value. The result is the same in every possible world. ``README.rst`` beside
+    this module states the method.
 
     To import the :class:`NSIFootprintJoin` class, use:
 
@@ -486,12 +444,9 @@ class NSIFootprintJoin:
                 as :class:`~brails.scrapers.NSIFileReader` reads them. BRAILS is
                 compatible with the records of the NSI 2026 Base only.
             local_occupancy (Mapping[Hashable, str], optional):
-                By footprint id, the occupancy class of the footprint's local
-                record, or its occupancy group ``HOUSING`` or ``NONRESIDENTIAL``
-                where the occupancy class is unknown. The section ``s02_nsi_join`` of
-                ``brails/compilers/hazus_earthquake/README.rst`` states which
-                points a footprint it names admits. A footprint it does not name
-                admits every point.
+                By footprint id, a known occupancy class, or the occupancy group
+                ``HOUSING`` or ``NONRESIDENTIAL`` where the occupancy class is not
+                known. A footprint it does not name is joined by its points alone.
 
         Returns:
             NSIJoinResult:
@@ -998,9 +953,8 @@ def _governing_key(record: _Point) -> tuple[int, bool, bool, float, tuple]:
 
     Returns:
         tuple:
-            The key of :func:`_governing`'s order, as the section
-            ``s02_nsi_join`` of ``brails/compilers/hazus_earthquake/README.rst``
-            states it.
+            The record's tier, whether it is RES2, whether its sqft is missing, its
+            negated sqft and its fd_id; the lowest key governs.
     """
     area = stated_number(record.features.get(AREA_FIELD))
     return (
