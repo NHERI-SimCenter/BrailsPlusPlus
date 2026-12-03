@@ -506,7 +506,13 @@ where the loop acted and the building was refused again.
 The structure type. ``HazusEQStructureTypeInferer`` draws a structure type
 for each building the loop admits, from the completed West Coast tables of
 the Hazus manual. A general building type the building holds, such as NSI's
-building type ``W``, restricts the draw to its structure types.
+building type ``W``, restricts the draw to its structure types. A ``RES3``
+building whose housing records in NSI are all mobile homes keeps the building
+type of its governing record, ``MH`` where NSI gives the code ``H``, so it
+draws the structure type ``MH`` where the tables give ``MH`` weight on
+``RES3``, as the West Coast tables do at one to three stories. At four
+stories and above they give ``MH`` no weight, and the resolution loop
+withholds the building type.
 
 The height class. ``HazusEQHeightClassInferer`` gives a height class to each
 building that holds a structure type and no height class, whether this step

@@ -95,9 +95,10 @@ The footprint's unit count is the sum of its housing records' unit counts. Where
 governing record is a ``RES1`` record or a record of ``RES3A`` to ``RES3F``, the
 footprint's occupancy class is the count band of that sum. Where the governing record
 is a ``RES2`` record, the footprint takes the count band of the sum where its unit
-count is above one, and otherwise the occupancy class ``RES2``. A footprint without a
-housing record takes the occupancy class of its governing record. For example, within
-one footprint:
+count is above one, and otherwise the occupancy class ``RES2``. Either way, its
+building type is ``MH`` where NSI gives the governing record the code ``H`` of
+manufactured housing. A footprint without a housing record takes the occupancy class
+of its governing record. For example, within one footprint:
 
 - Three ``RES3A`` records of 2 units each give ``RES3C`` with 6 units.
 - A ``RES2`` record beside a ``RES1`` record gives ``RES3A`` with 2 units.
