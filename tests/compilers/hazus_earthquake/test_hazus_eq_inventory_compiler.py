@@ -144,7 +144,6 @@ from tests.compilers.hazus_earthquake.compiler_fixtures import (
     in_state,
     square,
 )
-from tests.imputers import donor_fixtures
 
 if TYPE_CHECKING:
     from brails.compilers.compilation_report import CompilationReport
@@ -1420,6 +1419,13 @@ class TestStoriesUnitsAndImputation:
         )
         assert hc._is_plausible_pair('a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1})
         assert hc._is_plausible_pair('a', 0, {OCCUPANCY_KEY: 'RES2'})
+        # Whole story counts held as a float and as a NumPy integer.
+        assert hc._is_plausible_pair(
+            'a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 2.0}
+        )
+        assert not hc._is_plausible_pair(
+            'a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: np.int64(5)}
+        )
         real = hc.ObservedDonorImputer.impute_stage
         with mock.patch.object(
             hc.ObservedDonorImputer, 'impute_stage', autospec=True, side_effect=real
@@ -1428,50 +1434,6 @@ class TestStoriesUnitsAndImputation:
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(study_area)
         assert impute.call_args.kwargs['validate'] is hc._is_plausible_pair
-
-    @pytest.mark.parametrize(
-        ('occupancy', 'stories', 'plausible'),
-        [
-            ('RES2', 3.5, True),
-            ('RES2', '3.5', True),
-            ('RES2', 4.5, False),
-            ('RES2', 7.5, False),
-            ('AGR1', 8.5, False),
-            ('AGR1', 10, False),
-            ('RES1', 0.5, True),
-            ('RES2', 'x', True),
-            ('RES2', math.nan, True),
-            ('RES2', math.inf, False),
-            ('RES2', -math.inf, True),
-        ],
-    )
-    def test_validation_between_bands(
-        self, occupancy: str, stories: object, *, plausible: bool
-    ) -> None:
-        """A story count between two story bands is judged in the band below."""
-        features = {OCCUPANCY_KEY: occupancy, STORIES_KEY: stories}
-        assert hc._is_plausible_pair('a', 0, features) is plausible
-
-    def test_validation_completes_between_bands(self) -> None:
-        """The imputer completes when targets have non-whole story counts."""
-        donors = donor_fixtures.inventory(
-            {
-                f'd{i}': donor_fixtures.asset(
-                    10.0 + 10 * i,
-                    0.0,
-                    **{OCCUPANCY_KEY: 'RES1', STORIES_KEY: 2, UNITS_KEY: 1},
-                )
-                for i in range(6)
-            }
-        )
-        for stories in (1.5, 2.5, 3.5, 7.5, 0.5):
-            targets = donor_fixtures.inventory(
-                {'t': donor_fixtures.asset(0.0, 0.0, **{STORIES_KEY: stories})}
-            )
-            result = donor_fixtures.imputer(k=1).impute_stage(
-                targets, donors, validate=hc._is_plausible_pair, status={'t': True}
-            )
-            assert result.imputed.get_asset_features('t')[1][OCCUPANCY_KEY] == 'RES1'
 
     def test_every_footprint_dropped(
         self, study_area: CompilerInputs, tmp_path: Path

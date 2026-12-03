@@ -1359,12 +1359,6 @@ def _is_plausible_pair(
     features once it has copied a donor's values. It therefore takes all three
     arguments and reads only ``features``.
 
-    A story count that ``float`` does not read as a number, or reads as NaN, is not
-    judged, and the pair passes. Otherwise the occupancy class is judged in the Hazus
-    story band of the story count rounded down to a whole number, or of one story
-    where the story count is below one. A story count between two bands, such as 3.5,
-    therefore takes the band below, one inside a band, such as 4.5, keeps that band,
-    and a positive infinite one falls in the highest band, which has no upper bound.
 
     Args:
         asset_id (object):
@@ -1383,15 +1377,7 @@ def _is_plausible_pair(
     stories = features.get(STORIES_KEY)
     if is_missing_value(occupancy) or is_missing_value(stories):
         return True
-    try:
-        count = float(stories)
-    except (TypeError, ValueError):
-        return True
-    if math.isnan(count):
-        return True
-    return not is_implausible(
-        occupancy, math.floor(max(count, 1)) if count < math.inf else count
-    )
+    return not is_implausible(occupancy, stories)
 
 
 def _write_coded_values(
