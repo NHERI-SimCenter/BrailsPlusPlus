@@ -389,13 +389,17 @@ unit the caller gives, and its verdicts are the log ``stories``. For each
 footprint it accepts, it converts the height to a story count, kept as
 ``StoriesFromHeight``. That count becomes the footprint's
 ``NumberOfStories`` where no source holds one. The count also replaces a
-story count from NSI, unless the footprint's occupancy class is
-``NSI_STORIES_CLASS``, the single-family house, whose NSI count is kept. A
-local story count is never replaced. The counts are frozen as
+story count from NSI, except on a footprint of the occupancy class
+``NSI_STORIES_CLASS``, the single-family house, whose NSI story count is kept up
+to ``NSI_STORIES_MAX``, four stories. On such a footprint NSI's story count above
+four is not used: the footprint takes the story count of its height where it has
+one, and otherwise it leaves this step without a story count and takes one as a
+building without a story count does, in ``s05_imputation``. A notice counts these
+footprints. A local story count is never replaced. The counts are frozen as
 ``s03_story_counts``, a part of the ``derived`` source, and the NSI counts
-they replace as the record ``s03_withheld``. The report holds a ``withheld``
-row under ``s03_story_counts`` for each replaced count, in every world. The
-step excludes no building.
+replaced or not used as the record ``s03_withheld``. The report holds a
+``withheld`` row under ``s03_story_counts`` for each of these NSI counts, in every
+world. The step excludes no building.
 
 ``s04_unit_budget``
 ~~~~~~~~~~~~~~~~~~~

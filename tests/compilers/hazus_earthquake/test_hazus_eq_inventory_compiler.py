@@ -1328,6 +1328,49 @@ class TestStoriesUnitsAndImputation:
         assert 'h02' not in withheld
         assert 'l02' not in withheld
 
+    def test_nsi_res1_story_count_above_the_maximum(self) -> None:
+        """NSI's story count of a RES1 above four stories is not used."""
+        inputs = build_inputs()
+        points = inputs.nsi_points
+        # RES1 points: h02's height gives 2 stories, h01's 1, and h04 has none. A
+        # second point on h05, which has no height, makes it a RES3A.
+        for fd_id, stories in ((2, 5), (1, 4), (4, 5), (5, 6)):
+            points.inventory[fd_id].features['num_story'] = stories
+        twin = points.inventory[5]
+        points.add_asset(
+            30, Asset(30, twin.coordinates, {**twin.features, 'fd_id': 30})
+        )
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=2, projected_crs=METRIC_CRS
+        ).compile(inputs._replace(local=None))
+        withheld = result.freeze.read('s03_withheld').inventory
+        assert {'h02', 'h04'} <= set(withheld)
+        assert not {'h01', 'h05'} & set(withheld)
+        records = result.report.records
+        rows = records[
+            (records['stage'] == 's03_story_counts')
+            & records['asset_id'].isin(['h02', 'h04'])
+        ]
+        assert len(rows) == 4
+        assert rows['reason'].str.contains('above').all()
+        assert set(zip(rows['asset_id'], rows['old'], rows['new'])) == {
+            ('h02', '5', '2'),
+            ('h04', '5', None),
+        }
+        for world in range(2):
+            features = features_in(result.inventory, world)
+            assert features['h02'][STORIES_KEY] == 2
+            assert features['h02'][SOURCE_STRING_KEY][STORIES_CODE] == 'R'
+            assert features['h04'][SOURCE_STRING_KEY][STORIES_CODE] == 'I'
+            assert features['h01'][STORIES_KEY] == 4
+            assert features['h05'][OCCUPANCY_KEY] == 'RES3A'
+            assert features['h05'][STORIES_KEY] == 6
+        (notice,) = [
+            n for n in result.report.summary()['notices'] if 'more than 4' in n
+        ]
+        for words in ('2 building(s)', 'RES1', 'footprint height', 'without one'):
+            assert words in notice
+
     def test_imputed_targets(self, compiled: object) -> None:
         """A house and a store without a story count each get an imputed count, and the store gets no units."""
         result = compiled(n_worlds=3)

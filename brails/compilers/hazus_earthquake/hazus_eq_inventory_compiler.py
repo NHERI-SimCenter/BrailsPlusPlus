@@ -452,8 +452,19 @@ _DIAGNOSIS_CATEGORY = {
 # The feature of the stage of s13's values holding the source label of each value.
 _VALUE_SOURCE_KEY = 'ReplacementCostSource'
 
-# The occupancy class whose NSI story count is kept over the height count.
+# The occupancy class whose NSI story count is kept over the height count, and the
+# largest NSI story count kept on it.
 NSI_STORIES_CLASS = 'RES1'
+NSI_STORIES_MAX = 4
+
+# The reasons of the report rows of an NSI story count above NSI_STORIES_MAX.
+_NSI_ABOVE_MAX_HEIGHT_REASON = (
+    f"NSI's story count of a {NSI_STORIES_CLASS} is above {NSI_STORIES_MAX}, and "
+    'the footprint height gives the story count'
+)
+_NSI_ABOVE_MAX_REASON = (
+    f"NSI's story count of a {NSI_STORIES_CLASS} is above {NSI_STORIES_MAX}"
+)
 
 # The field of an NSI record that states its story count.
 _NSI_STORIES_FIELD = 'num_story'
@@ -3118,7 +3129,7 @@ class HazusEQInventoryCompiler:
                 The study area's data, whose height unit the inferer reads.
             sources (_WorldSources):
                 The sources, to which the counts are added as the part
-                :data:`STAGE_S03_STORY_COUNTS` and the NSI counts they replace as the
+                :data:`STAGE_S03_STORY_COUNTS` and the NSI counts withheld as the
                 record :data:`STAGE_S03_WITHHELD`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``stories``.
@@ -3126,7 +3137,8 @@ class HazusEQInventoryCompiler:
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             report (CompilationReport):
-                The report, which receives the withheld NSI counts of every world.
+                The report, which receives the withheld NSI counts of every world and
+                a notice of those above :data:`NSI_STORIES_MAX`.
             n_computed (int):
                 The number of worlds computed.
 
@@ -3153,7 +3165,7 @@ class HazusEQInventoryCompiler:
 
         derived: dict[str, dict[str, Any]] = {}
         withheld: dict[str, dict[str, str]] = {}
-        # (asset id, old count) of each NSI count replaced.
+        # (asset id, old count, new count or None, reason) per NSI count withheld.
         replaced: list[tuple] = []
         for asset_id, count in counts.items():
             features = merged.inventory[asset_id].features
@@ -3163,14 +3175,35 @@ class HazusEQInventoryCompiler:
             ]
             if is_missing_value(features.get(STORIES_KEY)):
                 values[STORIES_KEY] = count
-            elif (
-                code == SOURCE_CODES['nsi']
-                and features.get(OCCUPANCY_KEY) != NSI_STORIES_CLASS
+            elif code == SOURCE_CODES['nsi'] and (
+                features.get(OCCUPANCY_KEY) != NSI_STORIES_CLASS
+                or features[STORIES_KEY] > NSI_STORIES_MAX
             ):
                 values[STORIES_KEY] = count
                 withheld[asset_id] = {STORIES_KEY: 'nsi'}
-                replaced.append((asset_id, features[STORIES_KEY]))
+                reason = (
+                    _NSI_ABOVE_MAX_HEIGHT_REASON
+                    if features.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS
+                    else 'the footprint height gives the story count of an '
+                    f'occupancy class other than {NSI_STORIES_CLASS}'
+                )
+                replaced.append((asset_id, features[STORIES_KEY], count, reason))
             derived[asset_id] = values
+        for asset_id, asset in merged.inventory.items():
+            features = asset.features
+            if (
+                asset_id not in derived
+                and features.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS
+                and read_source_string(asset_id, features)[
+                    _CODE_POSITION[STORIES_KEY]
+                ]
+                == SOURCE_CODES['nsi']
+                and features[STORIES_KEY] > NSI_STORIES_MAX
+            ):
+                withheld[asset_id] = {STORIES_KEY: 'nsi'}
+                replaced.append(
+                    (asset_id, features[STORIES_KEY], None, _NSI_ABOVE_MAX_REASON)
+                )
 
         sources.add_part(
             'derived',
@@ -3182,7 +3215,7 @@ class HazusEQInventoryCompiler:
             _build_inventory(sorted(withheld, key=str), centroids, withheld),
         )
         for world in range(n_computed):
-            for asset_id, old in replaced:
+            for asset_id, old, new, reason in replaced:
                 report.record_action(
                     asset_id,
                     STORIES_KEY,
@@ -3190,13 +3223,35 @@ class HazusEQInventoryCompiler:
                     action='withheld',
                     world=world,
                     old=old,
-                    new=derived[asset_id][STORIES_KEY],
+                    new=new,
                     source='nsi',
-                    reason=(
-                        'the footprint height gives the story count of an '
-                        f'occupancy class other than {NSI_STORIES_CLASS}'
+                    reason=reason,
+                )
+        above = [
+            new
+            for _, _, new, reason in replaced
+            if reason in (_NSI_ABOVE_MAX_HEIGHT_REASON, _NSI_ABOVE_MAX_REASON)
+        ]
+        if above:
+            from_height = sum(new is not None for new in above)
+            clauses = [
+                f'{number} {"takes" if number == 1 else "take"} {what}'
+                for number, what in (
+                    (from_height, 'the story count of the footprint height'),
+                    (
+                        len(above) - from_height,
+                        'a story count as a building without one does',
                     ),
                 )
+                if number
+            ]
+            report.note(
+                f'NSI states more than {NSI_STORIES_MAX} stories for {len(above)} '
+                f'building(s) of occupancy class {NSI_STORIES_CLASS}, a story count '
+                'that is not used for that occupancy class: '
+                + ', and '.join(clauses)
+                + '.'
+            )
         return inferer
 
     def _allocate_units(  # noqa: C901
