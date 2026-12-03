@@ -64,8 +64,7 @@ UNIT_COUNT_CLASSES = ('RES1', 'RES2', *RES3_CLASSES)
 # The bare multi-family class, which names no count band.
 MULTI_FAMILY_CLASS = 'RES3'
 
-# The housing occupancy classes: UNIT_COUNT_CLASSES and the bare multi-family class.
-# A unit count on one of them lies in the range that unit_range gives.
+# The housing occupancy classes, whose unit counts lie in the range unit_range gives.
 HOUSING_CLASSES = (*UNIT_COUNT_CLASSES, MULTI_FAMILY_CLASS)
 
 # Lower bound of each count band, the unit ranges of the occupancy classes in the
@@ -81,11 +80,9 @@ COUNT_BANDS = (
     (0, 'RES1'),
 )
 
-# Families whose occupancy class is the count band of the unit count.
 COUNTED_FAMILIES = ('RES1', 'RES3')
 
-# The classes of lodging (RES4) and group quarters (RES5, RES6), whose records count
-# rooms or beds rather than housing units.
+# Lodging (RES4) and group quarters (RES5, RES6) count rooms or beds, not units.
 LODGING_CLASSES = ('RES4', 'RES5', 'RES6')
 
 # The occupancy groups a record states where its occupancy class is unknown: a
@@ -116,7 +113,6 @@ UNIT_MIDPOINTS = {
     'RES3F': 100.0,
 }
 
-# The unit counts of UNIT_MIDPOINTS, rounded half up to whole units.
 WHOLE_UNIT_MIDPOINTS = {c: math.floor(m + 0.5) for c, m in UNIT_MIDPOINTS.items()}
 
 

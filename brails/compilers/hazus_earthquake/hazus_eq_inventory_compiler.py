@@ -3367,8 +3367,6 @@ class HazusEQInventoryCompiler:
         over = gaps[gaps['kind'] == GAP_UNITS_OVER_CAPACITY]
         if len(short) or len(over):
             groups = set(short['block_group']) | set(over['block_group'])
-            # The census housing units of these block groups that the budget left
-            # out, the mobile homes included.
             lost = gaps[
                 gaps['kind'].isin(
                     [

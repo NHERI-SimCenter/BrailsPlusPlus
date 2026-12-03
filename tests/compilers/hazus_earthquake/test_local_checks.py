@@ -116,9 +116,6 @@ def test_more_than_one_world() -> None:
 @pytest.mark.parametrize('key', hc.RESERVED_LOCAL_FEATURES)
 def test_reserved_feature(key: str) -> None:
     """A reserved feature is refused."""
-    # Were a local NSIGrossArea of 7.0 on h02 accepted, s13 would divide NSI's
-    # ReplacementCost by 7 sq ft to get the rate of h02 and of every building that
-    # takes its rate from h02.
     with pytest.raises(
         ValueError, match=re.escape(f"['{key}'], which the compiler writes")
     ):

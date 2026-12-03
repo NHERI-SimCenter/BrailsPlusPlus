@@ -474,7 +474,6 @@ class TestCensusTables:
         compiled: Callable[[int], CompilationResult],
     ) -> None:
         """Given NaN rows of a block group and tract without footprints are cut."""
-        # A block group and a tract of the county that hold no footprint.
         b25034_block_groups = pd.concat(
             [
                 study_area.b25034_block_groups,

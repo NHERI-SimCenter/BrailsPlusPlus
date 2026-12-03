@@ -3283,8 +3283,7 @@ class TestBudgetGapsNotice:
                 study_area._replace(footprints=footprints, local=None)
             )
         gaps = result.logs['budget_gaps']
-        # d01, whose capacity is below one unit, takes none of its block group's 24
-        # units.
+        # Below one unit of capacity, d01 takes none of its block group's 24 units.
         assert (
             gaps.loc[gaps['kind'] == GAP_BIN_WITHOUT_BUILDING, 'units'].sum() == 24
         )

@@ -466,19 +466,16 @@ class NSIFootprintJoin:
         footprint_ids, polygons = self._read_footprints(footprints)
         records = self._read_points(points)
         local = _check_local_occupancy(local_occupancy, footprint_ids)
-        # tier of each footprint that local_occupancy names, by footprint index
         tiers = {
             index: occupancy_tier(local[asset_id])
             for index, asset_id in enumerate(footprint_ids)
             if asset_id in local
         }
-        # By point tier, the footprints the mapping names with another tier.
         barred = {
             tier: {index for index, named in tiers.items() if named != tier}
             for tier in {record.tier for record in records}
         }
-        # By footprint index, whether a local housing occupancy class is single,
-        # which decides the footprint's acceptance in place of its points' class.
+        # A local housing occupancy class, not the points' class, decides acceptance.
         local_single = {
             index: local[asset_id] in SINGLE_CLASSES
             for index, asset_id in enumerate(footprint_ids)
@@ -517,7 +514,6 @@ class NSIFootprintJoin:
             for point_index, footprint_index in inside.items()
             if footprint_index in barred[records[point_index].tier]
         }
-        # By footprint index, every point it received and the points it admits.
         received: dict[int, list[tuple[int, str]]] = {}
         admitted: dict[int, list[tuple[int, str]]] = {}
         links: list[dict[str, Any]] = []
@@ -905,8 +901,6 @@ class NSIFootprintJoin:
             asset_id = footprint_ids[footprint_index]
             arrivals = received[footprint_index]
             kept = admitted.get(footprint_index, [])
-            # Where every point is masked, the governing record is chosen among the
-            # masked points.
             governing = _governing(kept or arrivals, records)
             features, extra = _footprint_values(
                 arrivals, kept, governing, records, local.get(asset_id)
@@ -1069,8 +1063,6 @@ def _footprint_values(  # noqa: C901
     ):
         observed.pop(name, None)
     nsi_label = observed.pop('OccupancyClass', None)
-    # Where every point is masked, only the governing record's NSIOccupancyClass is
-    # kept of its fields.
     if not members:
         observed = {}
     if nsi_label is not None:
@@ -1098,8 +1090,6 @@ def _footprint_values(  # noqa: C901
         observed['NumberOfUnitsStatus'] = STATUS_COUNTED
         observed['NumberOfUnits'] = units
 
-    # The join writes no OccupancyClass where the local record states one or where
-    # every point is masked.
     if members and local_value in (None, HOUSING_GROUP, NONRESIDENTIAL_GROUP):
         footprint_class, banded = _footprint_class(lead, units)
         if banded:

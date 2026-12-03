@@ -116,7 +116,6 @@ BIN_CLASSES = {
     '50+': 'RES3F',
 }
 
-# The bin of each occupancy class of BIN_CLASSES.
 BIN_OF_CLASS = {occupancy: label for label, occupancy in BIN_CLASSES.items()}
 
 # The B25024 line of mobile homes. Line 011, boat, RV, van, is not used.
@@ -127,7 +126,6 @@ MOBILE_HOME_BIN = '010'
 MOBILE_HOME_LABEL = 'mobile_home'
 TOTAL_LABEL = 'total'
 
-# The occupancy class and unit count a mobile home receives.
 MOBILE_HOME_CLASS = 'RES2'
 MOBILE_HOME_UNITS = 1
 
