@@ -327,7 +327,8 @@ def _check_local_occupancy(
     if not isinstance(local_occupancy, Mapping):
         msg = (
             'local_occupancy must be a mapping of footprint ids to occupancy '
-            f'classes or families, not {type(local_occupancy).__name__}.'
+            'classes or occupancy groups, not '
+            f'{type(local_occupancy).__name__}.'
         )
         raise TypeError(msg)
     known = set(footprint_ids)
@@ -345,8 +346,8 @@ def _check_local_occupancy(
     ]
     if bad:
         msg = (
-            f'local_occupancy gives {len(bad)} footprint(s) a value that is not '
-            f'an occupancy class or family: {_preview(bad)}.'
+            f'local_occupancy gives {len(bad)} footprint(s) a value that is not a '
+            f'string or is blank: {_preview(bad)}.'
         )
         raise ValueError(msg)
     return local_occupancy

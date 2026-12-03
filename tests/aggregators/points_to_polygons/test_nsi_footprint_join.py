@@ -1087,9 +1087,9 @@ class TestLocalOccupancy:
     @pytest.mark.parametrize(
         ('local', 'error', 'message'),
         [
-            ({'A': None}, ValueError, 'not an occupancy class or family: A'),
-            ({'A': ' '}, ValueError, 'not an occupancy class or family: A'),
-            ({'A': 3}, ValueError, 'not an occupancy class or family: A'),
+            ({'A': None}, ValueError, 'not a string or is blank: A'),
+            ({'A': ' '}, ValueError, 'not a string or is blank: A'),
+            ({'A': 3}, ValueError, 'not a string or is blank: A'),
             ({'Z': 'RES1'}, ValueError, 'no footprint has: Z'),
             (['A'], TypeError, 'must be a mapping'),
         ],

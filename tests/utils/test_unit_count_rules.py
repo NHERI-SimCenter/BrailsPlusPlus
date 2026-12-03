@@ -45,7 +45,7 @@ from brails.utils.unit_count_rules import (
     HOUSING_CLASSES,
     LODGING_CLASSES,
     OCCUPANCY_GROUPS,
-    TIER_HOMES,
+    TIER_HOUSING,
     TIER_LODGING,
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
@@ -162,8 +162,8 @@ def test_groups() -> None:
 @pytest.mark.parametrize(
     ('occupancy', 'expected'),
     [
-        *((occupancy, TIER_HOMES) for occupancy in HOUSING_CLASSES),
-        ('HOUSING', TIER_HOMES),
+        *((occupancy, TIER_HOUSING) for occupancy in HOUSING_CLASSES),
+        ('HOUSING', TIER_HOUSING),
         *((occupancy, TIER_LODGING) for occupancy in LODGING_CLASSES),
         ('NONRESIDENTIAL', TIER_NONRESIDENTIAL),
         ('RES', TIER_NONRESIDENTIAL),
@@ -180,8 +180,8 @@ def test_occupancy_tier(occupancy: str, expected: int) -> None:
 
 
 def test_occupancy_tier_order() -> None:
-    """Tiers rise from homes to lodging and group quarters to nonresidential uses."""
-    assert TIER_HOMES < TIER_LODGING < TIER_NONRESIDENTIAL
+    """Tiers rise from housing to lodging to nonresidential."""
+    assert TIER_HOUSING < TIER_LODGING < TIER_NONRESIDENTIAL
 
 
 def test_occupancy_tier_refused() -> None:

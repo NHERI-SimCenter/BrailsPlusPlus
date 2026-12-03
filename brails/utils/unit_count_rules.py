@@ -97,9 +97,9 @@ NONRESIDENTIAL_GROUP = 'NONRESIDENTIAL'
 OCCUPANCY_GROUPS = (HOUSING_GROUP, *LODGING_CLASSES, NONRESIDENTIAL_GROUP)
 
 # The tiers of an occupancy class or occupancy group. Where records of different
-# tiers describe one building, the lower tier number takes precedence: homes, then
-# lodging and group quarters, then nonresidential uses.
-TIER_HOMES = 0
+# tiers describe one building, the lower tier number takes precedence: housing, then
+# lodging, then nonresidential.
+TIER_HOUSING = 0
 TIER_LODGING = 1
 TIER_NONRESIDENTIAL = 2
 
@@ -213,7 +213,7 @@ def occupancy_tier(occupancy: str) -> int:
 
     Returns:
         int:
-            :data:`TIER_HOMES` for a value of :data:`HOUSING_CLASSES` or
+            :data:`TIER_HOUSING` for a value of :data:`HOUSING_CLASSES` or
             :data:`HOUSING_GROUP`, :data:`TIER_LODGING` for a value of
             :data:`LODGING_CLASSES`, and :data:`TIER_NONRESIDENTIAL` for any other
             string.
@@ -229,7 +229,7 @@ def occupancy_tier(occupancy: str) -> int:
         )
         raise TypeError(msg)
     if occupancy in HOUSING_CLASSES or occupancy == HOUSING_GROUP:
-        return TIER_HOMES
+        return TIER_HOUSING
     if occupancy in LODGING_CLASSES:
         return TIER_LODGING
     return TIER_NONRESIDENTIAL
