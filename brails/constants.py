@@ -155,15 +155,14 @@ IMPUTATION_DONOR_KEY = 'ImputationDonor'
 # Feature holding number of stories inferred from height.
 STORIES_FROM_HEIGHT_KEY = 'StoriesFromHeight'
 
-# Where a building's gross area comes from, as the unit budget and the replacement
-# cost imputer log it: its GROSS_AREA_KEY, its plan area times its STORIES_KEY, its
-# plan area as one story, or the feature a caller of the imputer names as holding it.
+# Where a building's gross area comes from, as each gross area log records it:
+# its GROSS_AREA_KEY, its plan area times its STORIES_KEY, its plan area as one
+# story, the feature a caller names as holding it, or, for a merged footprint whose
+# parts give different floor counts, the floors of its parts, each counted once.
 AREA_FROM_GROSS_AREA = 'gross_area'
 AREA_FROM_STORIES = 'stories'
 AREA_FROM_PLAN_AREA = 'plan_area'
 AREA_FROM_FEATURE = 'feature'
-# The area source the compiler logs for a merged footprint whose parts give different
-# floor counts, and whose gross area adds each floor of its parts once.
 AREA_FROM_PARTS = 'parts'
 
 # The year of the TIGER/Line release read when no vintage is given.
