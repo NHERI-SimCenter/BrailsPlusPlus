@@ -43,6 +43,7 @@ Record what a compilation did to each asset in each world.
 from __future__ import annotations
 
 import json
+import numbers
 import operator
 from collections import Counter
 from pathlib import Path
@@ -119,6 +120,14 @@ EXCLUSION_COLUMNS = tuple(EXCLUSION_DTYPES)
 # exclusions.
 EXCLUSIONS_SUFFIX = '_exclusions'
 
+# The kinds of story count a compilation changes where it reads them: a story count
+# read as the whole number below, and a value treated as missing.
+STORY_COUNT_KINDS = ('floored', 'missing')
+
+# The columns of the frame of the single-family buildings whose NSI story count above
+# the limit was not used, of :meth:`CompilationReport.set_story_counts`.
+STORY_COUNT_RES1_COLUMNS = ('asset_id', 'from_height')
+
 
 def _check_in_set(value: str, valid: Collection[str], kind: str) -> str:
     """
@@ -152,9 +161,10 @@ class CompilationReport:
     Record what a compilation did to each asset, world by world.
 
     A report holds one row per action taken on a feature and one row per asset
-    excluded from a world, with the run's timings, notices, input coverage and schema
-    check. The section "The compilation report" of the README beside this module
-    states what the rows hold and what :meth:`summary` counts.
+    excluded from a world, with the run's timings, notices, input coverage, schema
+    check and the story counts it changed. The section "The compilation report" of
+    the README beside this module states what the rows hold and what :meth:`summary`
+    counts.
 
     A row names one of the steps the compiler gave the constructor, and an exclusion
     one of its categories. Its action must be one of :data:`ACTIONS` and its source a
@@ -236,6 +246,7 @@ class CompilationReport:
         self._coverage: dict[str, float] = {}
         self._schema_check: object = None
         self._schema_refusals: pd.DataFrame | None = None
+        self._story_counts: tuple | None = None
         self._timings: dict[tuple[str, int | None], float] = {}
         self._computed: int | None = None
         self._manifest_stages: list[str] = []
@@ -410,6 +421,74 @@ class CompilationReport:
         """
         self._schema_check = verdict
         self._schema_refusals = refused
+
+    def set_story_counts(
+        self,
+        changed: Mapping[str, Mapping[str, int]],
+        nsi_res1_limit: int,
+        nsi_res1_above_limit: pd.DataFrame,
+    ) -> None:
+        """
+        Store the story counts the compilation changed where it read them.
+
+        :meth:`summary` returns them as ``story_counts``.
+
+        Args:
+            changed (Mapping[str, Mapping[str, int]]):
+                By source of the story counts, the number changed of each kind of
+                :data:`STORY_COUNT_KINDS`. A kind left out counts 0.
+            nsi_res1_limit (int):
+                The largest NSI story count a single-family building (``RES1``)
+                keeps.
+            nsi_res1_above_limit (pandas.DataFrame):
+                One row per building whose NSI story count above ``nsi_res1_limit``
+                was not used, with the columns of :data:`STORY_COUNT_RES1_COLUMNS`.
+                ``from_height`` is true where the building took the story count of
+                its footprint height.
+
+        Raises:
+            TypeError:
+                If ``nsi_res1_limit`` is not an integer; a bool counts as one.
+            ValueError:
+                If ``changed`` holds a kind outside :data:`STORY_COUNT_KINDS` or a
+                count that is not a whole number of 0 or more, or
+                ``nsi_res1_above_limit`` lacks one of its columns.
+        """
+        counts = {}
+        for source, kinds in changed.items():
+            unknown = sorted(set(kinds) - set(STORY_COUNT_KINDS))
+            if unknown:
+                msg = (
+                    f'The story count kinds {unknown} of {source!r} are not among '
+                    f'{STORY_COUNT_KINDS}.'
+                )
+                raise ValueError(msg)
+            for kind, count in kinds.items():
+                if (
+                    isinstance(count, bool)
+                    or not isinstance(count, numbers.Real)
+                    or not float(count).is_integer()
+                    or count < 0
+                ):
+                    msg = (
+                        f'The count {count!r} of {kind!r} of {source!r} is not a '
+                        'whole number of 0 or more.'
+                    )
+                    raise ValueError(msg)
+            counts[source] = {
+                kind: int(kinds.get(kind, 0)) for kind in STORY_COUNT_KINDS
+            }
+        missing = [
+            c for c in STORY_COUNT_RES1_COLUMNS if c not in nsi_res1_above_limit
+        ]
+        if missing:
+            msg = f'nsi_res1_above_limit lacks the column(s) {missing}.'
+            raise ValueError(msg)
+        self._story_counts = (
+            dict(sorted(counts.items())),
+            operator.index(nsi_res1_limit),
+            nsi_res1_above_limit[list(STORY_COUNT_RES1_COLUMNS)].copy(),
+        )
 
     def set_timing(
         self, stage: str, seconds: float, *, world: int | None = None
@@ -688,6 +767,23 @@ class CompilationReport:
             'coverage': dict(self._coverage),
             'schema_check': schema_check,
         }
+        if self._story_counts is not None:
+            changed, limit, above = self._story_counts
+            above = self._select_inside(above, keep_outside=keep_outside)
+            summary['story_counts'] = {
+                'changed_at_entry': {
+                    source: dict(kinds) for source, kinds in changed.items()
+                },
+                'nsi_res1_above_limit': {
+                    'limit': limit,
+                    'buildings': int(above['asset_id'].nunique()),
+                    'from_height': int(
+                        above.loc[
+                            above['from_height'].astype(bool), 'asset_id'
+                        ].nunique()
+                    ),
+                },
+            }
         if self._inside is not None:
             summary['boundary'] = {
                 'footprints': self._footprints,

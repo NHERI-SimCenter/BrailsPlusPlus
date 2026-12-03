@@ -81,6 +81,7 @@ from brails.compilers.compilation_report import (
     FAILS_SCHEMA_CATEGORY,
     MISSING_INPUT_CATEGORY,
     NO_PLAUSIBLE_VALUE_CATEGORY,
+    STORY_COUNT_RES1_COLUMNS,
     UNDETERMINED_CATEGORY,
     UNSUPPORTED_CATEGORY,
     CompilationReport,
@@ -2224,6 +2225,27 @@ class HazusEQInventoryCompiler:
         logs['schema_check'] = pd.concat(violations, ignore_index=True)
         report.set_schema_check(
             {'dataset': DLML_DATASET}, refused=logs['schema_check']
+        )
+        # The story counts changed at entry, and the RES1 buildings whose NSI story
+        # count s03 did not use, as its report rows of world 0 name them.
+        actions = report.records
+        above = actions[
+            (actions['stage'] == 's03_story_counts')
+            & (actions['world'] == 0)
+            & actions['reason'].isin(
+                [_NSI_ABOVE_MAX_HEIGHT_REASON, _NSI_ABOVE_MAX_REASON]
+            )
+        ]
+        report.set_story_counts(
+            changed,
+            NSI_STORIES_MAX,
+            pd.DataFrame(
+                zip(
+                    above['asset_id'],
+                    above['reason'] == _NSI_ABOVE_MAX_HEIGHT_REASON,
+                ),
+                columns=STORY_COUNT_RES1_COLUMNS,
+            ),
         )
         # s12: the source of each area, in every world.
         logs['gross_area'] = pd.DataFrame(

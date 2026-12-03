@@ -250,7 +250,7 @@ the ``id`` of the footprint, the part or the NSI record as text, the ``feature``
 held the value, the ``value`` given, as text, and the ``count`` written in its place,
 which is empty where the value was treated as missing. The compilation issues one
 warning that counts these changes by source, a part's floor count under the
-footprints.
+footprints, and the report's summary holds the same counts under ``story_counts``.
 
 With ``merge_stacked``, which is off by default, ``StackedFootprintMerge``
 first merges the stacked Overture footprints of one building, such as a podium

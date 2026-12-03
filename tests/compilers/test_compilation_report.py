@@ -50,6 +50,7 @@ from brails.compilers.compilation_report import (
     EXCLUSION_DTYPES,
     RECORD_COLUMNS,
     RECORD_DTYPES,
+    STORY_COUNT_RES1_COLUMNS,
     CompilationReport,
 )
 from brails.constants import (
@@ -650,6 +651,55 @@ def test_schema_refusals_counted_of_the_assets_read() -> None:
     }
     with pytest.raises(ValueError, match='fewer than the 1 assets'):
         report.set_boundary(['a'], footprints=0)
+
+
+def test_story_counts_in_the_summary(tmp_path: Path) -> None:
+    """The story counts changed are held as given, and the RES1 buildings as read."""
+    report = new_report(11)
+    report.set_world_count(1)
+    report.set_boundary(['a', 'b'], footprints=3)
+    assert 'story_counts' not in report.summary()
+    report.set_story_counts(
+        {'nsi': {'floored': 2}, 'footprint': {'floored': 1, 'missing': np.int64(3)}},
+        4,
+        pd.DataFrame(
+            {'asset_id': ['a', 'b', 'c'], 'from_height': [True, False, True]}
+        ),
+    )
+    assert report.summary()['story_counts'] == {
+        'changed_at_entry': {
+            'footprint': {'floored': 1, 'missing': 3},
+            'nsi': {'floored': 2, 'missing': 0},
+        },
+        'nsi_res1_above_limit': {'limit': 4, 'buildings': 2, 'from_height': 1},
+    }
+    outside = report.summary(keep_outside=True)['story_counts']
+    assert outside['nsi_res1_above_limit'] == {
+        'limit': 4,
+        'buildings': 3,
+        'from_height': 2,
+    }
+    report.save(tmp_path / 'report.parquet')
+    saved = json.loads(
+        (tmp_path / 'report_summary.json').read_text(encoding='utf-8')
+    )
+    assert saved['story_counts'] == report.summary()['story_counts']
+
+
+@pytest.mark.parametrize(
+    ('changed', 'columns', 'words'),
+    [
+        ({'nsi': {'drawn': 1}}, STORY_COUNT_RES1_COLUMNS, 'kinds'),
+        ({'nsi': {'floored': -1}}, STORY_COUNT_RES1_COLUMNS, 'whole number'),
+        ({'nsi': {'missing': 1.5}}, STORY_COUNT_RES1_COLUMNS, 'whole number'),
+        ({'nsi': {'floored': 1}}, ['asset_id'], 'from_height'),
+    ],
+)
+def test_story_counts_refused(changed: dict, columns: list[str], words: str) -> None:
+    """An unknown kind, a count that is not whole and a short frame are refused."""
+    frame = pd.DataFrame(columns=list(columns))
+    with pytest.raises(ValueError, match=words):
+        new_report(11).set_story_counts(changed, 4, frame)
 
 
 def test_save_without_actions_writes_the_other_two_files(tmp_path: Path) -> None:

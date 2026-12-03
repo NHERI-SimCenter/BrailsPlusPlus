@@ -467,6 +467,18 @@ rows. Its keys are these:
   records none, so its ``coverage`` is empty.
 - ``schema_check``: the result of the schema check of the compiled
   buildings, as the compiler recorded it.
+- ``story_counts``, after ``set_story_counts``, which the Hazus earthquake compiler
+  calls in every compilation: the story counts the compilation changed where it read
+  them. ``changed_at_entry`` holds, by source, the number of story counts rounded
+  down to a whole number (``floored``) and the number of values treated as missing
+  because they were below one, infinite or not a number (``missing``), over the whole
+  area compiled. The counts of the footprints include the floor counts of the parts
+  of merged footprints. These are the numbers of the compilation's warning.
+  ``nsi_res1_above_limit`` holds, as ``limit``, the largest NSI story count that a
+  single-family building (``RES1``) keeps, and two counts over the assets the summary
+  reads: ``buildings``, the ``RES1`` buildings whose NSI story count was above the
+  limit and not used, and ``from_height``, those that took the story count of their
+  footprint height. The others took a story count as a building without one does.
 
 Counts are keyed in sorted order. ``save`` writes a setting or a schema
 check result that JSON cannot hold as its ``str`` text, and JSON writes the

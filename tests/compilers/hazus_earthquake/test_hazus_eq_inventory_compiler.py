@@ -1365,9 +1365,13 @@ class TestStoriesUnitsAndImputation:
             assert features['h01'][STORIES_KEY] == 4
             assert features['h05'][OCCUPANCY_KEY] == 'RES3A'
             assert features['h05'][STORIES_KEY] == 6
-        (notice,) = [
-            n for n in result.report.summary()['notices'] if 'more than 4' in n
-        ]
+        summary = result.report.summary()
+        assert summary['story_counts']['nsi_res1_above_limit'] == {
+            'limit': 4,
+            'buildings': 2,
+            'from_height': 1,
+        }
+        (notice,) = [n for n in summary['notices'] if 'more than 4' in n]
         for words in ('2 building(s)', 'RES1', 'footprint height', 'without one'):
             assert words in notice
 
@@ -1667,8 +1671,12 @@ class TestStoryCountsAtEntry:
             'treated as missing',
         ):
             assert words in text
-        notices = result.report.summary()['notices']
-        assert not [n for n in notices if 'story_count_corrections' in n]
+        summary = result.report.summary()
+        assert not [n for n in summary['notices'] if 'story_count_corrections' in n]
+        assert summary['story_counts']['changed_at_entry'] == {
+            'footprint': {'floored': 1, 'missing': 1},
+            'nsi': {'floored': 1, 'missing': 1},
+        }
         log = result.logs['story_count_corrections']
         assert set(log.itertuples(index=False, name=None)) == {
             ('footprint', 'c02', STORIES_KEY, '2.5', 2),
@@ -1706,6 +1714,13 @@ class TestStoryCountsAtEntry:
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(study_area)
         assert result.logs['story_count_corrections'].empty
+        assert result.report.summary()['story_counts'] == {
+            'changed_at_entry': {
+                'footprint': {'floored': 0, 'missing': 0},
+                'nsi': {'floored': 0, 'missing': 0},
+            },
+            'nsi_res1_above_limit': {'limit': 4, 'buildings': 0, 'from_height': 0},
+        }
 
 
 class TestWorlds:
