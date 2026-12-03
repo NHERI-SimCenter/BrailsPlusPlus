@@ -56,17 +56,19 @@ The provider entry ``sbfo_1.1_roof_mean`` holds the scale of the mean roof heigh
 ``ROOF_MEAN`` of the Statewide Building Footprints for Oregon (SBFO), version 1.1, a
 lidar-based height. An asset takes this scale where its ``footprint_provider`` is
 ``sbfo_1.1_roof_mean``, although SBFO supplies the height and not the footprint. The
-scale, 3.65 m per story with no story count above 2, was fitted on 10,090 buildings
-of Clatsop County, Oregon, whose story count the county assessor's statistical class
-and the building records of the Oregon Department of Geology and Mineral Industries
-(DOGAMI) give. The scale lies on the plateau of the scales that best separate
-one-story from two-story buildings (3.56 to 3.77 m), and it counts 80.6 percent of
-the one-story and 70.0 percent of the two-story reference buildings correctly. Above
-two stories, height divided by the scale separates the story counts poorly, and only
-21 of the reference buildings have three stories or more, so a height that reads as
-three stories or more gives no story count. The two reference sources are not
+scale, 3.65 m per story, was fitted on 10,090 buildings of Clatsop County, Oregon,
+whose story count the county assessor's statistical class and the building records
+of the Oregon Department of Geology and Mineral Industries (DOGAMI) give. It lies on
+the plateau of the scales that best separate one-story from two-story buildings
+(3.56 to 3.77 m), and it counts 80.6 percent of the one-story and 70.0 percent of
+the two-story reference buildings correctly. The two reference sources are not
 independent of each other, and the layer does not state how its roof heights were
 derived.
+
+Of the 206 reference buildings that the scale counts at three stories, 11 have three
+and 55 have one, and of the 24 it counts at four or more, 3 are right. The entry
+therefore gives no story count above two: a height of 9.125 m or more gives no story
+count, and the caller takes one from another source.
 
 Scope
 -----
