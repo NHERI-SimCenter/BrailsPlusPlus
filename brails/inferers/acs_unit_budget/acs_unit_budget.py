@@ -58,6 +58,7 @@ from brails.constants import (
     AREA_FROM_PLAN_AREA,
     AREA_FROM_STORIES,
     BLOCK_GROUP_KEY,
+    DEFAULT_MIN_AREA_SQFT,
     EARTH_RADIUS_M,
     GEOGRAPHIC_CRS,
     GEOID_LENGTH,
@@ -66,7 +67,6 @@ from brails.constants import (
     STORIES_KEY,
     UNITS_KEY,
 )
-from brails.scrapers.footprint_scraper import DEFAULT_MIN_AREA_SQFT
 from brails.types.asset_inventory import Asset, AssetInventory, is_missing_value
 from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
 from brails.utils.source_updates import WITHHELD_COLUMNS

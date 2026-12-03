@@ -46,6 +46,11 @@ DEFAULT_UNITS: Dict[str, str] = {
     'weight': 'lb',
 }
 
+# The smallest plan area in square feet of a footprint that the footprint scrapers
+# keep by default under the 'geohash' id scheme, and of a footprint that the unit
+# budget may make a mobile home by default.
+DEFAULT_MIN_AREA_SQFT = 450.0
+
 # Earth's radius: R_EARTH_KM, in kilometers, is the rounded value GeoTools uses;
 # EARTH_RADIUS_M is the mean radius in meters that the asset ids (through a copy in
 # asset_id.py) and the distances of the donor search and the unit budget use.

@@ -54,7 +54,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from numpy import append, arctan2, cos, deg2rad, diff, pi, sin, sqrt
 from shapely.geometry import Polygon
 
-from brails.constants import FOOTPRINT_PROVIDER_KEY, PROVIDER_ID_FEATURES
+from brails.constants import (
+    DEFAULT_MIN_AREA_SQFT,
+    FOOTPRINT_PROVIDER_KEY,
+    PROVIDER_ID_FEATURES,
+)
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.types.region_boundary import RegionBoundary
 from brails.utils import UnitConverter
@@ -69,9 +73,6 @@ ASSET_TYPE = 'building'
 ID_SCHEME_INDEX = 'index'
 ID_SCHEME_GEOHASH = 'geohash'
 ID_SCHEMES = (ID_SCHEME_INDEX, ID_SCHEME_GEOHASH)
-
-# Default minimum plan area under the 'geohash' scheme, in square feet.
-DEFAULT_MIN_AREA_SQFT = 450.0
 
 # The default floor in square meters, the unit the plan area is measured in.
 DEFAULT_MIN_AREA_M2 = DEFAULT_MIN_AREA_SQFT * UNIT_TO_METER['ft'] ** 2

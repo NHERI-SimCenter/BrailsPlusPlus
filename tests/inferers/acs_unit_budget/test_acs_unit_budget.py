@@ -47,6 +47,7 @@ import pytest
 
 from brails.constants import (
     BLOCK_GROUP_KEY,
+    DEFAULT_MIN_AREA_SQFT,
     GROSS_AREA_KEY,
     OCCUPANCY_KEY,
     SOURCE_STRING_KEY,
@@ -76,7 +77,6 @@ from brails.inferers.acs_unit_budget.acs_unit_budget import (
     PURPOSE_UNIT_BUDGET,
     UnitBudgetResult,
 )
-from brails.scrapers.footprint_scraper import DEFAULT_MIN_AREA_SQFT
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.utils import Importer
 from brails.utils.source_updates import WITHHELD_COLUMNS, apply_to_sources

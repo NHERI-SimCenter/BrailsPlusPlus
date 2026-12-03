@@ -249,8 +249,8 @@ dropped.
 
 ``mh_min_area_sqft`` and ``mh_max_area_sqft``, 450 and 4,000 sq ft of plan area,
 bound the footprints that may become mobile homes, with both bounds included. The
-minimum equals ``DEFAULT_MIN_AREA_SQFT`` of ``brails/scrapers/footprint_scraper.py``,
-the smallest plan area ``from_place`` keeps. The maximum lies above 3,069 sq ft, the
+minimum equals ``DEFAULT_MIN_AREA_SQFT`` of ``brails/constants.py``, the smallest
+plan area ``from_place`` keeps. The maximum lies above 3,069 sq ft, the
 99th percentile of the plan areas of the 13,045 ``RES2`` features of the local
 inventory files for eleven San Francisco Bay Area cities, so that it keeps the
 largest mobile homes and leaves out buildings such as a park's community building.
