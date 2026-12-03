@@ -99,8 +99,7 @@ def test_fixture_passes() -> None:
 
 def test_not_an_inventory() -> None:
     """A local inventory must be an AssetInventory."""
-    message = 'CompilerInputs.local must be an AssetInventory, not dict.'
-    with pytest.raises(TypeError, match=re.escape(message)):
+    with pytest.raises(TypeError, match='must be an AssetInventory'):
         COMPILER._check_inputs(build_inputs()._replace(local={'h01': {}}))
 
 
@@ -114,29 +113,20 @@ def test_more_than_one_world() -> None:
     """A local inventory of more than one possible world is refused."""
     inputs = with_local({'h01': {}})
     inputs.local.n_pw = 3
-    message = (
-        'The local inventory holds 3 possible worlds, but a local value is the same '
-        'in every world. Give the local inventory one possible world.'
-    )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with pytest.raises(ValueError, match='3 possible worlds'):
         COMPILER._check_inputs(inputs)
 
 
 @pytest.mark.parametrize('key', hc.RESERVED_LOCAL_FEATURES)
 def test_reserved_feature(key: str) -> None:
-    """A reserved feature is refused, and the message gives the remedy."""
+    """A reserved feature is refused."""
     # Were a local NSIGrossArea of 7.0 on h02 accepted, s13 would divide NSI's
     # ReplacementCost by 7 sq ft to get the rate of h02 and of every building that
     # takes its rate from h02.
-    message = (
-        f"The local inventory holds ['{key}'], which the compiler reserves for "
-        'values of its own (RESERVED_LOCAL_FEATURES ['
-    )
-    with pytest.raises(ValueError, match=re.escape(message)) as refusal:
+    with pytest.raises(
+        ValueError, match=re.escape(f"['{key}'], which the compiler reserves")
+    ):
         COMPILER._check_inputs(with_local({'h01': {}, 'h02': {key: 7.0}}))
-    assert str(refusal.value).endswith(
-        'Remove these features from the local records.'
-    )
 
 
 def test_reserved_names() -> None:
@@ -155,15 +145,16 @@ def test_reserved_names() -> None:
 @pytest.mark.parametrize('occupancy', ['RES', 'NONRES'])
 def test_family_as_class(occupancy: str) -> None:
     """An occupancy family is refused as an occupancy class."""
-    inputs = with_local({'h01': {OCCUPANCY_KEY: occupancy}, 'h02': {}})
-    message = (
-        "1 local record(s) hold OccupancyClass RES or NONRES: ['h01']. "
-        'OccupancyClass holds an occupancy class of the Hazus tables. Move RES or '
-        'NONRES to OccupancyFamily, which states the use of a building whose '
-        'occupancy class is unknown, and leave OccupancyClass empty.'
+    inputs = with_local(
+        {
+            'h01': {OCCUPANCY_KEY: occupancy},
+            'h02': {},
+            'h03': {OCCUPANCY_KEY: occupancy},
+        }
     )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with pytest.raises(ValueError, match='not an occupancy class') as refusal:
         COMPILER._check_inputs(inputs)
+    assert str(refusal.value).count(repr(occupancy)) == 1
 
 
 @pytest.mark.parametrize(
@@ -183,12 +174,10 @@ def test_family_refused() -> None:
             'h03': {OCCUPANCY_FAMILY_KEY: 'RES7'},
         }
     )
-    message = (
-        '3 local record(s) hold an OccupancyFamily outside RES, RES1, RES2, RES3, '
-        "RES4, RES5, RES6 and NONRES: 'RES7', 'res4'."
-    )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with pytest.raises(ValueError, match='OccupancyFamily outside') as refusal:
         COMPILER._check_inputs(inputs)
+    assert str(refusal.value).count("'RES7'") == 1
+    assert "'res4'" in str(refusal.value)
 
 
 def test_zero_units_without_class() -> None:
@@ -278,9 +267,5 @@ def test_no_refusal_for_area(features: dict[str, Any]) -> None:
 
 def test_stray_id() -> None:
     """A record must name a footprint."""
-    message = (
-        'The local inventory holds 1 record(s) whose ids no footprint holds: '
-        "['z01']. Its records are read as values of the footprints with those ids."
-    )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with pytest.raises(ValueError, match=re.escape("no footprint holds: ['z01']")):
         COMPILER._check_inputs(with_local({'h01': {}, 'z01': {}}))

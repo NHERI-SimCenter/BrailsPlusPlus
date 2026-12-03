@@ -2279,8 +2279,7 @@ class HazusEQInventoryCompiler:
         if local.n_pw != 1:
             msg = (
                 f'The local inventory holds {local.n_pw} possible worlds, but a '
-                'local value is the same in every world. Give the local inventory '
-                'one possible world.'
+                'local value is the same in every world.'
             )
             raise ValueError(msg)
         records = sorted(local.inventory.items())
@@ -2291,25 +2290,21 @@ class HazusEQInventoryCompiler:
         if reserved:
             msg = (
                 f'The local inventory holds {reserved}, which the compiler reserves '
-                'for values of its own (RESERVED_LOCAL_FEATURES '
-                f'{list(RESERVED_LOCAL_FEATURES)}). Remove these features from the '
-                'local records.'
+                'for values of its own.'
             )
             raise ValueError(msg)
 
-        families_as_classes = [
-            asset_id
-            for asset_id, asset in records
+        not_classes = [
+            asset.features[OCCUPANCY_KEY]
+            for _, asset in records
             if asset.features.get(OCCUPANCY_KEY)
             in (RESIDENTIAL_FAMILY, *NONRESIDENTIAL_FAMILIES)
         ]
-        if families_as_classes:
+        if not_classes:
             msg = (
-                f'{len(families_as_classes)} local record(s) hold OccupancyClass '
-                f'RES or NONRES: {families_as_classes[:10]!r}. OccupancyClass '
-                'holds an occupancy class of the Hazus tables. Move RES or NONRES '
-                'to OccupancyFamily, which states the use of a building whose '
-                'occupancy class is unknown, and leave OccupancyClass empty.'
+                f'{len(not_classes)} local record(s) hold an OccupancyClass that is '
+                'not an occupancy class of the Hazus tables: '
+                f'{", ".join(sorted({repr(value) for value in not_classes})[:10])}.'
             )
             raise ValueError(msg)
         families = (
