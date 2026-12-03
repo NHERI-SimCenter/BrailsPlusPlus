@@ -51,8 +51,10 @@ import json
 import math
 import numbers
 import operator
+import re
 import secrets
 import time
+import warnings
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -316,6 +318,7 @@ LOG_NAMES = (
     'stacked_asset_ids',
     'stacked_floors',
     'footprint_ties',
+    'story_count_corrections',
     'join_links',
     'join_unlinked',
     'join_branch_counts',
@@ -451,6 +454,12 @@ _VALUE_SOURCE_KEY = 'ReplacementCostSource'
 
 # The occupancy class whose NSI story count is kept over the height count.
 NSI_STORIES_CLASS = 'RES1'
+
+# The field of an NSI record that states its story count.
+_NSI_STORIES_FIELD = 'num_story'
+
+# Text that states a story count: digits, with an optional decimal part.
+_PLAIN_DECIMAL = re.compile(r'[0-9]+(?:\.[0-9]+)?')
 
 # The settings the compiler gives ObservedDonorImputer, which imputer_options
 # override key by key. Their origin is described in README.rst.
@@ -1288,6 +1297,43 @@ def _select_observed_donors(
     )
 
 
+def _story_number(value: object) -> float | int | None:
+    """
+    Return the finite number that a stated story count gives, or None.
+
+    Args:
+        value (object):
+            A story count as a source states it: a number, or text that gives one
+            where it is a plain decimal number, surrounding blanks ignored.
+
+    Returns:
+        float or int or None:
+            The number, or None where ``value`` gives none or one that is not
+            finite.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        value = float(text) if _PLAIN_DECIMAL.fullmatch(text) else None
+    return stated_number(value)
+
+
+def _whole_story_count(value: object) -> int | None:
+    """
+    Return a stated story count as a whole number of one or more, or None.
+
+    Args:
+        value (object):
+            A story count as a source states it, read by :func:`_story_number`.
+
+    Returns:
+        int or None:
+            The whole number at or below the number ``value`` gives where that
+            number is one or more, otherwise None.
+    """
+    number = _story_number(value)
+    return math.floor(number) if number is not None and number >= 1 else None
+
+
 def _is_plausible_pair(
     asset_id: object,  # noqa: ARG001
     world: int,  # noqa: ARG001
@@ -1841,6 +1887,10 @@ class HazusEQInventoryCompiler:
             CompilationResult:
                 The compiled inventory of the place, with the report, frozen stages
                 and logs of the run.
+
+        Warns:
+            UserWarning:
+                As :meth:`compile` warns.
         """
         from_place_options.setdefault(
             'buffer_m', self.imputer_options.get('cap_m', DEFAULT_DONOR_CAP_M)
@@ -1865,6 +1915,13 @@ class HazusEQInventoryCompiler:
             CompilationResult:
                 The compiled inventory, with the report, frozen stages and logs of
                 the run.
+
+        Warns:
+            UserWarning:
+                If the compilation changes story counts of the footprints or
+                the NSI points, or floor counts of the parts of merged footprints,
+                that are not whole numbers of one or more, counting the changes by
+                source.
 
         Raises:
             TypeError:
@@ -1959,6 +2016,59 @@ class HazusEQInventoryCompiler:
         started = time.perf_counter()
         self._join_nsi_to_footprints(inputs, sources, logs, centroids)
         report.set_timing('s02_nsi_join', time.perf_counter() - started)
+        # The story counts changed at entry, by source and kind, and their warning.
+        corrections = logs['story_count_corrections']
+        parts = corrections['feature'] == NUM_FLOORS_KEY
+        changed = {}
+        sentences = []
+        for source, name in (
+            (
+                SPINE_LABEL,
+                'footprints and their parts' if parts.any() else 'footprints',
+            ),
+            ('nsi', 'NSI records'),
+        ):
+            counts = corrections.loc[corrections['source'] == source, 'count']
+            changed[source] = {
+                'floored': int(counts.notna().sum()),
+                'missing': int(counts.isna().sum()),
+            }
+            clauses = [
+                f'{number} count(s) {what}'
+                for number, what in (
+                    (changed[source]['floored'], 'were rounded down'),
+                    (
+                        changed[source]['missing'],
+                        'that were below one, infinite or not a number were '
+                        'treated as missing',
+                    ),
+                )
+                if number
+            ]
+            if clauses:
+                sentences.append(f'From the {name}, ' + ', and '.join(clauses) + '.')
+        if sentences:
+            changes = ' and '.join(
+                what
+                for what, held in (
+                    ('story counts', not parts.all()),
+                    ('floor counts of the parts of merged footprints', parts.any()),
+                )
+                if held
+            )
+            warnings.warn(
+                ' '.join(
+                    [
+                        f'The compilation changed {changes} that were not whole '
+                        'numbers of one or more.',
+                        *sentences,
+                        "The compilation result's log story_count_corrections "
+                        'lists each change.',
+                    ]
+                ),
+                UserWarning,
+                stacklevel=2,
+            )
 
         started = time.perf_counter()
         stories = self._infer_story_counts(
@@ -2452,7 +2562,8 @@ class HazusEQInventoryCompiler:
         Run s01: freeze the footprints with their block groups and plan areas.
 
         With ``merge_stacked``, the stacked footprints are merged first, and the rest
-        of the step reads the merged set.
+        of the step reads the merged set. A story count of the footprints is read as
+        a whole number of one or more, or removed.
 
         Args:
             inputs (CompilerInputs):
@@ -2461,7 +2572,8 @@ class HazusEQInventoryCompiler:
                 The sources, to which the footprints and a local inventory are added
                 as :data:`STAGE_S01_FOOTPRINTS` and :data:`STAGE_S01_LOCAL`.
             logs (dict[str, pandas.DataFrame]):
-                The logs, which receive ``footprint_ties`` and, with
+                The logs, which receive ``footprint_ties``, the story counts and the
+                parts' floor counts changed as ``story_count_corrections`` and, with
                 ``merge_stacked``, the merge's parts table as ``stacked_parts``, its
                 id log as ``stacked_asset_ids`` and, as ``stacked_floors``, the plan
                 area reaching each floor count of a merged footprint whose parts
@@ -2483,6 +2595,8 @@ class HazusEQInventoryCompiler:
                 as :meth:`StackedFootprintMerge.merge` raises.
         """
         footprints = inputs.footprints
+        # (source, id, feature, value given, count written or None) per change.
+        corrections: list[tuple] = []
         if merge_stacked:
             merge = StackedFootprintMerge(length_unit=inputs.height_unit)
             merged = merge.merge(footprints)
@@ -2506,11 +2620,17 @@ class HazusEQInventoryCompiler:
                 floors = {}
                 for key in rows['input_asset_id']:
                     features = inputs.footprints.inventory[key].features
-                    stated = stated_number(features.get(NUM_FLOORS_KEY))
+                    stated = features.get(NUM_FLOORS_KEY)
+                    count = _whole_story_count(stated)
+                    number = _story_number(stated)
+                    # A value that is no positive number states no floor count, so
+                    # the part takes its height's count and the log omits it.
+                    if number is not None and number > 0 and count != number:
+                        corrections.append(
+                            (SPINE_LABEL, key, NUM_FLOORS_KEY, str(stated), count)
+                        )
                     floors[key] = (
-                        stated
-                        if stated is not None and stated > 0
-                        else inferer.stories_of(features)
+                        count if count is not None else inferer.stories_of(features)
                     )
                 counts = sorted({c for c in floors.values() if c is not None})
                 if len(counts) > 1:
@@ -2568,6 +2688,24 @@ class HazusEQInventoryCompiler:
             if datasets:
                 features[FOOTPRINT_DATASETS_KEY] = ';'.join(datasets)
             features[PLAN_AREA_KEY] = area_m2 / UNIT_TO_METER['ft'] ** 2
+            stories = features.get(STORIES_KEY)
+            if not is_missing_value(stories):
+                count = _whole_story_count(stories)
+                # A blank string is missing, as an empty one is, and no change.
+                blank = isinstance(stories, str) and not stories.strip()
+                if not blank and (count is None or count != float(stories)):
+                    corrections.append(
+                        (SPINE_LABEL, asset_id, STORIES_KEY, str(stories), count)
+                    )
+                if count is None:
+                    del features[STORIES_KEY]
+                elif count != stories:
+                    features[STORIES_KEY] = count
+        logs['story_count_corrections'] = pd.DataFrame(
+            corrections,
+            columns=['source', 'id', 'feature', 'value', 'count'],
+            dtype=object,
+        )
         sources.add_part(SPINE_LABEL, STAGE_S01_FOOTPRINTS, spine)
         if inputs.local is not None:
             local = deepcopy(inputs.local)
@@ -2886,7 +3024,7 @@ class HazusEQInventoryCompiler:
         report.set_timing('s01_acs_tables', time.perf_counter() - started)
         return inputs
 
-    def _join_nsi_to_footprints(
+    def _join_nsi_to_footprints(  # noqa: C901
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
@@ -2895,6 +3033,9 @@ class HazusEQInventoryCompiler:
     ) -> None:
         """
         Run s02: join the NSI points to the frozen footprints.
+
+        Before the join, the story count of each NSI point is read as a whole number
+        of one or more, or removed, on a copy of the points where any changes.
 
         Args:
             inputs (CompilerInputs):
@@ -2905,14 +3046,44 @@ class HazusEQInventoryCompiler:
                 with centroids as their coordinates.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive the join's links, unlinked points and branch
-                counts.
+                counts, and in ``story_count_corrections`` the NSI story counts
+                changed.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
         """
+        points = inputs.nsi_points
+        written = {}
+        rows = []
+        for fd_id, asset in points.inventory.items():
+            stories = asset.features.get(_NSI_STORIES_FIELD)
+            if not is_missing_value(stories):
+                count = _whole_story_count(stories)
+                # A blank string is missing, as an empty one is, and no change.
+                blank = isinstance(stories, str) and not stories.strip()
+                if not blank and (count is None or count != float(stories)):
+                    rows.append(
+                        ('nsi', str(fd_id), _NSI_STORIES_FIELD, str(stories), count)
+                    )
+                if count is None or count != stories:
+                    written[fd_id] = count
+        if written:
+            points = deepcopy(points)
+            for fd_id, count in written.items():
+                features = points.inventory[fd_id].features
+                if count is None:
+                    del features[_NSI_STORIES_FIELD]
+                else:
+                    features[_NSI_STORIES_FIELD] = count
+        corrections = logs['story_count_corrections']
+        logs['story_count_corrections'] = pd.DataFrame(
+            [*corrections.itertuples(index=False, name=None), *rows],
+            columns=corrections.columns,
+            dtype=object,
+        )
         result = NSIFootprintJoin(
             cap_m=self.join_cap_m, seed=self.seed, projected_crs=self.projected_crs
-        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), inputs.nsi_points)
+        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), points)
         logs['join_links'] = result.links
         logs['join_unlinked'] = result.unlinked
         logs['join_branch_counts'] = result.branch_counts.reset_index()

@@ -233,6 +233,25 @@ in it takes its footprint's centroid as its coordinates, and a ``GrossArea``
 it holds is copied to ``LocalGrossArea``, which the output keeps (see
 ``s12_gross_area``). The step files no row in the report.
 
+The step reads each story count that the footprints state in ``NumberOfStories`` as a
+whole number of one or more, or as missing. Text that is a plain decimal number, such
+as ``'3'`` or ``'2.5'``, surrounding blanks ignored, is read as that number, and
+other text, such as ``'1e3'`` or ``'nan'``, as no number. A number of one or more
+that is not whole, such as 2.5, is rounded down, to 2. A value below one, infinite or
+not a number is treated as missing, so that the building takes a story count as a
+building without one does. A missing value, such as NaN, an empty string or a blank
+one, stays missing. ``s02_nsi_join`` reads NSI's story counts by the same rule, and
+so does this step for the ``num_floors`` of each part of a merged footprint, which
+``stacked_floors`` and ``s12_gross_area`` read. A part whose floor count is not a
+positive number takes the story count of its height, and its floor count is not
+counted as a change. The log ``story_count_corrections`` lists each story count so
+changed, a part's floor count among them: its ``source`` (``footprint`` or ``nsi``),
+the ``id`` of the footprint, the part or the NSI record as text, the ``feature`` that
+held the value, the ``value`` given, as text, and the ``count`` written in its place,
+which is empty where the value was treated as missing. The compilation issues one
+warning that counts these changes by source, a part's floor count under the
+footprints.
+
 With ``merge_stacked``, which is off by default, ``StackedFootprintMerge``
 first merges the stacked Overture footprints of one building, such as a podium
 and the towers drawn on it, into one footprint, as the section "The method" of
@@ -248,13 +267,13 @@ floor count are written as the logs ``stacked_parts``, ``stacked_asset_ids`` and
 the footprints are taken as given, keyed by the caller's asset ids.
 
 The log ``stacked_floors`` holds rows for a merged footprint whose parts give at
-least two different floor counts. A part's floor count is its ``num_floors`` where
-that is a finite number above zero, or else the story count its height gives by the
-rule of ``s03``; a part without either has no known floor count. For each floor count
-among the parts, in ascending order, one row holds the merged footprint's
-``asset_id``, the count as ``floors`` and, as ``area_sqft``, the plan area in square
-feet of the union of the parts that reach that count or have no known one. The first
-row's area is the merged footprint's plan area.
+least two different floor counts. A part's floor count is its ``num_floors``, read
+by the rule above for a story count of the footprints, or else the story count its
+height gives by the rule of ``s03``; a part without either has no known floor
+count. For each floor count among the parts, in ascending order, one row holds the
+merged footprint's ``asset_id``, the count as ``floors`` and, as ``area_sqft``, the
+plan area in square feet of the union of the parts that reach that count or have no
+known one. The first row's area is the merged footprint's plan area.
 
 Where a census table of ``CompilerInputs`` is ``None``, ``ACSTableScraper`` reads it
 from the Census Data API, from the ACS five-year release that the compiler's
@@ -286,7 +305,10 @@ points given in ``CompilerInputs``.
 ~~~~~~~~~~~~~~~~
 
 The step joins the NSI points to the footprints with ``NSIFootprintJoin``, within the
-compiler's ``join_cap_m``, measuring distances in its ``projected_crs``. Each point
+compiler's ``join_cap_m``, measuring distances in its ``projected_crs``. Before the
+join, the step reads each NSI record's ``num_story`` as ``s01_footprints`` reads a
+story count of the footprints, so that every story count NSI gives the compilation
+is a whole number of one or more or missing. Each point
 goes to at most one footprint. A point that a footprint covers, its boundary
 included, belongs to it, and a point inside several footprints goes to the smallest,
 then to the one whose centroid is nearest, then to the lowest asset id. The other

@@ -1552,6 +1552,119 @@ class TestStoriesUnitsAndImputation:
         assert set(read('s05_view').inventory) == kept
 
 
+class TestStoryCountsAtEntry:
+    """The story counts of the footprints and of NSI are read as whole numbers."""
+
+    @pytest.mark.parametrize(
+        ('value', 'count'),
+        [
+            (2.5, 2),
+            (1.4, 1),
+            (2, 2),
+            (2.0, 2),
+            (np.float64(3.0), 3),
+            (np.int64(3), 3),
+            (0.5, None),
+            (0, None),
+            (-1, None),
+            (math.inf, None),
+            (-math.inf, None),
+            ('x', None),
+            ('3', 3),
+            ('2.5', 2),
+            (' 3 ', 3),
+            ('3\n', 3),
+            ('0', None),
+            ('-1', None),
+            ('+3', None),
+            ('3.', None),
+            ('3,0', None),
+            ('3_0', None),
+            ('1e3', None),
+            ('0x3', None),
+            ('\u0663', None),
+            ('\uff13', None),
+            ('9' * 400, None),
+            ('nan', None),
+            (' nan ', None),
+            ('inf', None),
+            ('Infinity', None),
+            ('True', None),
+            (' ', None),
+            (True, None),
+            (np.True_, None),
+            (2**1024, None),
+            (None, None),
+        ],
+    )
+    def test_whole_story_count(self, value: object, count: int | None) -> None:
+        """A story count reads as the whole number at or below it, if one or more."""
+        assert hc._whole_story_count(value) == count
+
+    def test_counts_changed_at_entry(self, tmp_path: Path) -> None:
+        """Story counts that are not whole are changed, logged and warned of."""
+        inputs = build_inputs()
+        # c02 and c05 hold NSI points without a height, and h07 and h08 have no
+        # height either.
+        inputs.footprints.inventory['c02'].features[STORIES_KEY] = 2.5
+        inputs.footprints.inventory['c05'].features[STORIES_KEY] = 'x'
+        inputs.footprints.inventory['c03'].features[STORIES_KEY] = '3'
+        inputs.footprints.inventory['c04'].features[STORIES_KEY] = ' '
+        for fd_id, stories in ((7, 2.5), (8, 0.5), (1, 2.0), (2, '3'), (3, ' ')):
+            inputs.nsi_points.inventory[fd_id].features['num_story'] = stories
+        with pytest.warns(UserWarning, match='story count') as caught:
+            result = HazusEQInventoryCompiler(
+                seismic_zone='4', seed=SEED, n_worlds=2, projected_crs=METRIC_CRS
+            ).compile(inputs)
+        (text,) = [str(w.message) for w in caught if 'story count' in str(w.message)]
+        for words in (
+            'footprints',
+            'NSI records',
+            'rounded down',
+            'treated as missing',
+        ):
+            assert words in text
+        notices = result.report.summary()['notices']
+        assert not [n for n in notices if 'story_count_corrections' in n]
+        log = result.logs['story_count_corrections']
+        assert set(log.itertuples(index=False, name=None)) == {
+            ('footprint', 'c02', STORIES_KEY, '2.5', 2),
+            ('footprint', 'c05', STORIES_KEY, 'x', None),
+            ('nsi', '7', 'num_story', '2.5', 2),
+            ('nsi', '8', 'num_story', '0.5', None),
+        }
+        result.report.save_logs(tmp_path, 'run', {'story_count_corrections': log})
+        assert (
+            len(pd.read_parquet(tmp_path / 'run_story_count_corrections.parquet'))
+            == 4
+        )
+        for world in range(2):
+            features = features_in(result.inventory, world)
+            assert features['c02'][STORIES_KEY] == 2
+            assert features['h07'][STORIES_KEY] == 2
+            assert features['h01'][STORIES_KEY] == 2
+            assert features['c03'][STORIES_KEY] == 3
+            assert features['h02'][STORIES_KEY] == 3
+            for asset_id in ('c05', 'h08'):
+                assert features[asset_id][SOURCE_STRING_KEY][STORIES_CODE] == 'I'
+            assert all(
+                float(held[STORIES_KEY]).is_integer()
+                for held in features.values()
+                if STORIES_KEY in held
+            )
+        assert inputs.footprints.inventory['c02'].features[STORIES_KEY] == 2.5
+        assert inputs.nsi_points.inventory[8].features['num_story'] == 0.5
+
+    def test_whole_counts_are_not_changed(self, study_area: CompilerInputs) -> None:
+        """Whole story counts are neither changed nor counted."""
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            result = HazusEQInventoryCompiler(
+                seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+            ).compile(study_area)
+        assert result.logs['story_count_corrections'].empty
+
+
 class TestWorlds:
     """A world does not depend on the number of worlds compiled."""
 
@@ -2750,24 +2863,40 @@ class TestLastSteps:
         )
 
     @pytest.mark.parametrize(
-        ('podium_floors', 'nsi_res1_stories', 'floors', 'stories', 'weights'),
+        (
+            'podium_floors',
+            'nsi_res1_stories',
+            'floors',
+            'stories',
+            'weights',
+            'corrected',
+        ),
         [
-            (None, None, [4, 9], 9, (4, 5)),
-            (0, None, [4, 9], 9, (4, 5)),
-            (math.nan, None, [4, 9], 9, (4, 5)),
-            (2, None, [2, 9], 9, (2, 7)),
-            (2, 3, [2, 9], 3, (2, 1)),
-            (None, 1, [4, 9], 1, (1, 0)),
-            (9, None, [], 9, None),
+            (None, None, [4, 9], 9, (4, 5), None),
+            (0, None, [4, 9], 9, (4, 5), None),
+            (math.nan, None, [4, 9], 9, (4, 5), None),
+            (2, None, [2, 9], 9, (2, 7), None),
+            (2.5, None, [2, 9], 9, (2, 7), ('2.5', 2)),
+            (0.5, None, [4, 9], 9, (4, 5), ('0.5', None)),
+            ('3', None, [3, 9], 9, (3, 6), None),
+            ('2.5', None, [2, 9], 9, (2, 7), ('2.5', 2)),
+            ('0', None, [4, 9], 9, (4, 5), None),
+            ('-1', None, [4, 9], 9, (4, 5), None),
+            ('x', None, [4, 9], 9, (4, 5), None),
+            (True, None, [4, 9], 9, (4, 5), None),
+            (2, 3, [2, 9], 3, (2, 1), None),
+            (None, 1, [4, 9], 1, (1, 0), None),
+            (9, None, [], 9, None, None),
         ],
     )
     def test_merged_footprint_counts_each_floor_once(
         self,
-        podium_floors: float | None,
+        podium_floors: object,
         nsi_res1_stories: int | None,
         floors: list[int],
         stories: int,
         weights: tuple[int, int] | None,
+        corrected: tuple[str, int | None] | None,
     ) -> None:
         """A merged footprint's gross area counts each floor of its parts once."""
         inputs = build_inputs()
@@ -2808,13 +2937,32 @@ class TestLastSteps:
             inputs.nsi_points.inventory[12].features.update(
                 occtype='RES1-1SNB', resunits=1, num_story=nsi_res1_stories
             )
-        result = HazusEQInventoryCompiler(
-            seismic_zone='4',
-            seed=SEED,
-            n_worlds=2,
-            projected_crs=METRIC_CRS,
-            merge_stacked=True,
-        ).compile(inputs._replace(footprints=footprints, local=None))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            result = HazusEQInventoryCompiler(
+                seismic_zone='4',
+                seed=SEED,
+                n_worlds=2,
+                projected_crs=METRIC_CRS,
+                merge_stacked=True,
+            ).compile(inputs._replace(footprints=footprints, local=None))
+        # A podium's floor count that the rule changes is counted under the
+        # footprints.
+        log = result.logs['story_count_corrections']
+        assert list(log.itertuples(index=False, name=None)) == (
+            []
+            if corrected is None
+            else [('footprint', 'p01', NUM_FLOORS_KEY, *corrected)]
+        )
+        warned = [
+            str(w.message)
+            for w in caught
+            if 'story_count_corrections' in str(w.message)
+        ]
+        assert len(warned) == (corrected is not None)
+        for text in warned:
+            assert 'floor counts of the parts' in text
+            assert 'story counts' not in text
 
         parts = result.logs['stacked_parts']
         (merged_id,) = set(parts.loc[parts[OVERTURE_ID_KEY] == 'p01', 'asset_id'])
