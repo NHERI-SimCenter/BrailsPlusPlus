@@ -113,11 +113,7 @@ from brails.constants import (
     GEOID_LENGTH,
     GROSS_AREA_KEY,
     HEIGHT_CLASS_KEY,
-    LOCAL_ASSET_ID_KEY,
     LOCAL_GROSS_AREA_KEY,
-    LOCAL_HEIGHT_KEY,
-    LOCAL_HEIGHT_SOURCE_KEY,
-    LOCAL_STORIES_KEY,
     NSI_GROSS_AREA_KEY,
     OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
@@ -274,16 +270,13 @@ PRECEDENCE = ('local', 'footprint', 'nsi', 'derived', 'imputed', 'drawn')
 # footprints' assets and geometries.
 SPINE_LABEL = 'footprint'
 
-# The features the compiler reserves for values of its own, which a local inventory
-# may not hold: its precedence would put them in place of the compiler's.
+# The features the compiler writes for values of its own, which a local inventory may
+# not hold: its precedence would put them in place of the compiler's.
 RESERVED_LOCAL_FEATURES = (
     BLOCK_GROUP_KEY,
     NSI_GROSS_AREA_KEY,
     SOURCE_STRING_KEY,
-    LOCAL_ASSET_ID_KEY,
-    LOCAL_HEIGHT_KEY,
-    LOCAL_HEIGHT_SOURCE_KEY,
-    LOCAL_STORIES_KEY,
+    LOCAL_GROSS_AREA_KEY,
 )
 
 # The properties a written building holds besides its id and its geometry, unless
@@ -2291,7 +2284,7 @@ class HazusEQInventoryCompiler:
         )
         if reserved:
             msg = (
-                f'The local inventory holds {reserved}, which the compiler reserves '
+                f'The local inventory holds {reserved}, which the compiler writes '
                 'for values of its own.'
             )
             raise ValueError(msg)

@@ -819,6 +819,13 @@ leaves a local ``GrossArea`` out, the output's ``GrossArea`` is the area of ``s1
 and the local one is kept as ``LocalGrossArea``. And ``s15`` writes ``Excluded`` for
 every building in every world, over a local one.
 
+Beside the local values, the compiler writes a few features of its own, which a local
+inventory may not hold. They are listed in ``RESERVED_LOCAL_FEATURES``:
+``BLOCKGROUP_GEOID``, the block group of the building; ``NSIGrossArea``, the gross
+area of its NSI records; ``SourceString``, the source of each of its values; and
+``LocalGrossArea``, the copy of a local ``GrossArea``. A local value under one of
+these names would take the place of the compiler's.
+
 ``OccupancyClass`` holds an occupancy class of the Hazus tables, a bare ``RES3``
 included. The housing occupancy classes are ``RES1``, ``RES2``, ``RES3`` and
 ``RES3A`` to ``RES3F``. Where a building's occupancy class is unknown,
@@ -846,13 +853,12 @@ on a record without one.
 ``compile`` checks a local inventory before any step runs. It refuses one that is not
 an ``AssetInventory``, holds more than one possible world, an asset id that is not a
 string, a record whose id no footprint holds, or a feature of
-``RESERVED_LOCAL_FEATURES``, which the compiler reserves for values of its own. It
-also refuses one that holds an ``OccupancyClass`` of ``RES``, ``NONRES``, ``HOUSING``
-or ``NONRESIDENTIAL``, an ``OccupancyGroup`` outside its five values or one that
-contradicts the record's occupancy class, a story count or unit count that is not a
-whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is neither true nor
-false, or a unit count outside the range of its housing occupancy class. Each
-message says why the local inventory is refused.
+``RESERVED_LOCAL_FEATURES``. It also refuses one that holds an ``OccupancyClass`` of
+``RES``, ``NONRES``, ``HOUSING`` or ``NONRESIDENTIAL``, an ``OccupancyGroup`` outside
+its five values or one that contradicts the record's occupancy class, a story count
+or unit count that is not a whole number of 1 or more, a ``NumberOfUnitsIsMinimum``
+that is neither true nor false, or a unit count outside the range of its housing
+occupancy class. Each message says why the local inventory is refused.
 
 Some local values act on more than their own feature:
 

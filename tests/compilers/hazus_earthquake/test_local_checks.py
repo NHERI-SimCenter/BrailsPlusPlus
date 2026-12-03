@@ -120,21 +120,18 @@ def test_reserved_feature(key: str) -> None:
     # ReplacementCost by 7 sq ft to get the rate of h02 and of every building that
     # takes its rate from h02.
     with pytest.raises(
-        ValueError, match=re.escape(f"['{key}'], which the compiler reserves")
+        ValueError, match=re.escape(f"['{key}'], which the compiler writes")
     ):
         COMPILER._check_inputs(with_local({'h01': {}, 'h02': {key: 7.0}}))
 
 
 def test_reserved_names() -> None:
-    """The reserved features are these seven, in their order."""
+    """The reserved features are these four, in their order."""
     assert hc.RESERVED_LOCAL_FEATURES == (
         'BLOCKGROUP_GEOID',
         'NSIGrossArea',
         'SourceString',
-        'LocalAssetId',
-        'LocalHeight',
-        'LocalHeightSource',
-        'LocalNumberOfStories',
+        'LocalGrossArea',
     )
 
 
