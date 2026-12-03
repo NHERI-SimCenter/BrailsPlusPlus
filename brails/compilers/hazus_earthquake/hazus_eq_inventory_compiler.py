@@ -467,9 +467,6 @@ _NSI_ABOVE_MAX_REASON = (
     f"NSI's story count of a {NSI_STORIES_CLASS} is above {NSI_STORIES_MAX}"
 )
 
-# The field of an NSI record that states its story count.
-_NSI_STORIES_FIELD = 'num_story'
-
 # Text that states a story count: digits, with an optional decimal part.
 _PLAIN_DECIMAL = re.compile(r'[0-9]+(?:\.[0-9]+)?')
 
@@ -1343,6 +1340,38 @@ def _whole_story_count(value: object) -> int | None:
     """
     number = _story_number(value)
     return math.floor(number) if number is not None and number >= 1 else None
+
+
+def _correct_story_count(
+    source: str, asset_id: str, features: dict[str, Any], corrections: list[tuple]
+) -> None:
+    """
+    Read an asset's story count as a whole number of one or more, or remove it.
+
+    Args:
+        source (str):
+            The label of the source that gives the story count.
+        asset_id (str):
+            The asset's id.
+        features (dict[str, Any]):
+            The asset's features, whose ``NumberOfStories`` is changed in place.
+        corrections (list[tuple]):
+            The rows of ``story_count_corrections``, which receive a row where the
+            story count given is not that whole number. A blank string is removed
+            without a row.
+    """
+    stories = features.get(STORIES_KEY)
+    if is_missing_value(stories):
+        return
+    count = _whole_story_count(stories)
+    # A blank string is missing, as an empty one is, and no change.
+    blank = isinstance(stories, str) and not stories.strip()
+    if not blank and (count is None or count != float(stories)):
+        corrections.append((source, asset_id, STORIES_KEY, str(stories), count))
+    if count is None:
+        del features[STORIES_KEY]
+    elif count != stories:
+        features[STORIES_KEY] = count
 
 
 def _is_plausible_pair(
@@ -2702,19 +2731,7 @@ class HazusEQInventoryCompiler:
             if datasets:
                 features[FOOTPRINT_DATASETS_KEY] = ';'.join(datasets)
             features[PLAN_AREA_KEY] = area_m2 / UNIT_TO_METER['ft'] ** 2
-            stories = features.get(STORIES_KEY)
-            if not is_missing_value(stories):
-                count = _whole_story_count(stories)
-                # A blank string is missing, as an empty one is, and no change.
-                blank = isinstance(stories, str) and not stories.strip()
-                if not blank and (count is None or count != float(stories)):
-                    corrections.append(
-                        (SPINE_LABEL, asset_id, STORIES_KEY, str(stories), count)
-                    )
-                if count is None:
-                    del features[STORIES_KEY]
-                elif count != stories:
-                    features[STORIES_KEY] = count
+            _correct_story_count(SPINE_LABEL, asset_id, features, corrections)
         logs['story_count_corrections'] = pd.DataFrame(
             corrections,
             columns=['source', 'id', 'feature', 'value', 'count'],
@@ -3038,7 +3055,7 @@ class HazusEQInventoryCompiler:
         report.set_timing('s01_acs_tables', time.perf_counter() - started)
         return inputs
 
-    def _join_nsi_to_footprints(  # noqa: C901
+    def _join_nsi_to_footprints(
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
@@ -3048,8 +3065,8 @@ class HazusEQInventoryCompiler:
         """
         Run s02: join the NSI points to the frozen footprints.
 
-        Before the join, the story count of each NSI point is read as a whole number
-        of one or more, or removed, on a copy of the points where any changes.
+        After the join, the story count each footprint takes from NSI is read as a
+        whole number of one or more, or removed.
 
         Args:
             inputs (CompilerInputs):
@@ -3060,44 +3077,24 @@ class HazusEQInventoryCompiler:
                 with centroids as their coordinates.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive the join's links, unlinked points and branch
-                counts, and in ``story_count_corrections`` the NSI story counts
+                counts, and in ``story_count_corrections`` the story counts from NSI
                 changed.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
         """
-        points = inputs.nsi_points
-        written = {}
+        result = NSIFootprintJoin(
+            cap_m=self.join_cap_m, seed=self.seed, projected_crs=self.projected_crs
+        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), inputs.nsi_points)
         rows = []
-        for fd_id, asset in points.inventory.items():
-            stories = asset.features.get(_NSI_STORIES_FIELD)
-            if not is_missing_value(stories):
-                count = _whole_story_count(stories)
-                # A blank string is missing, as an empty one is, and no change.
-                blank = isinstance(stories, str) and not stories.strip()
-                if not blank and (count is None or count != float(stories)):
-                    rows.append(
-                        ('nsi', str(fd_id), _NSI_STORIES_FIELD, str(stories), count)
-                    )
-                if count is None or count != stories:
-                    written[fd_id] = count
-        if written:
-            points = deepcopy(points)
-            for fd_id, count in written.items():
-                features = points.inventory[fd_id].features
-                if count is None:
-                    del features[_NSI_STORIES_FIELD]
-                else:
-                    features[_NSI_STORIES_FIELD] = count
+        for asset_id, asset in result.observed.inventory.items():
+            _correct_story_count('nsi', asset_id, asset.features, rows)
         corrections = logs['story_count_corrections']
         logs['story_count_corrections'] = pd.DataFrame(
             [*corrections.itertuples(index=False, name=None), *rows],
             columns=corrections.columns,
             dtype=object,
         )
-        result = NSIFootprintJoin(
-            cap_m=self.join_cap_m, seed=self.seed, projected_crs=self.projected_crs
-        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), points)
         logs['join_links'] = result.links
         logs['join_unlinked'] = result.unlinked
         logs['join_branch_counts'] = result.branch_counts.reset_index()

@@ -42,16 +42,16 @@ compiler runs. The README beside each module describes that module in full.
   It also refuses a local inventory that holds RES2 records with more than one unit
   or unit counts below 1 on a housing occupancy class.
 - **Story counts in a compilation.** The compiler reads each story count of the
-  footprints and of NSI, and the floor count of each part of a merged footprint, as a
-  whole number of 1 or more. Text that is a plain decimal number is read as that
-  number, a number that is not whole is rounded down, and a value below 1, infinite
-  or not a number is treated as missing. A single-family house (`RES1`) keeps NSI's
-  story count only up to four stories. Above four, it takes the story count of its
-  footprint height, or one drawn as for a building without a story count. A warning
-  counts the story counts changed as they are read, and the log
-  `story_count_corrections` lists them. A notice counts the `RES1` buildings whose
-  NSI story count was above four. The report's summary holds both counts under
-  `story_counts`.
+  footprints, each story count a footprint takes from NSI, and the floor count of
+  each part of a merged footprint, as a whole number of 1 or more. Text that is a
+  plain decimal number is read as that number, a number that is not whole is rounded
+  down, and a value below 1, infinite or not a number is treated as missing. A
+  single-family house (`RES1`) keeps NSI's story count only up to four stories. Above
+  four, it takes the story count of its footprint height, or one drawn as for a
+  building without a story count. A warning counts the story counts changed as they
+  are read, and the log `story_count_corrections` lists them. A notice counts the
+  `RES1` buildings whose NSI story count was above four. The report's summary holds
+  both counts under `story_counts`.
 - **A compilation from a place name** (`CompilerInputs.from_place`,
   `HazusEQInventoryCompiler.compile_place`). The place can be a census place or
   county named with its state, an OpenStreetMap name, a region or a polygon. It gives

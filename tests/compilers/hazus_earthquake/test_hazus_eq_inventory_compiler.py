@@ -1567,7 +1567,7 @@ class TestStoriesUnitsAndImputation:
 
 
 class TestStoryCountsAtEntry:
-    """The story counts of the footprints and of NSI are read as whole numbers."""
+    """The footprints' story counts, NSI's among them, are read as whole numbers."""
 
     @pytest.mark.parametrize(
         ('value', 'count'),
@@ -1626,6 +1626,7 @@ class TestStoryCountsAtEntry:
         inputs.footprints.inventory['c04'].features[STORIES_KEY] = ' '
         for fd_id, stories in ((7, 2.5), (8, 0.5), (1, 2.0), (2, '3'), (3, ' ')):
             inputs.nsi_points.inventory[fd_id].features['num_story'] = stories
+        points = json.dumps(inputs.nsi_points.get_geojson()['features'])
         with pytest.warns(UserWarning, match='story count') as caught:
             result = HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=2, projected_crs=METRIC_CRS
@@ -1648,8 +1649,8 @@ class TestStoryCountsAtEntry:
         assert set(log.itertuples(index=False, name=None)) == {
             ('footprint', 'c02', STORIES_KEY, '2.5', 2),
             ('footprint', 'c05', STORIES_KEY, 'x', None),
-            ('nsi', '7', 'num_story', '2.5', 2),
-            ('nsi', '8', 'num_story', '0.5', None),
+            ('nsi', 'h07', STORIES_KEY, '2.5', 2),
+            ('nsi', 'h08', STORIES_KEY, '0.5', None),
         }
         result.report.save_logs(tmp_path, 'run', {'story_count_corrections': log})
         assert (
@@ -1671,7 +1672,22 @@ class TestStoryCountsAtEntry:
                 if STORIES_KEY in held
             )
         assert inputs.footprints.inventory['c02'].features[STORIES_KEY] == 2.5
-        assert inputs.nsi_points.inventory[8].features['num_story'] == 0.5
+        assert json.dumps(inputs.nsi_points.get_geojson()['features']) == points
+
+    def test_story_count_of_a_record_that_governs_none(self) -> None:
+        """A story count that reaches no footprint is neither changed nor counted."""
+        inputs = build_inputs()
+        inputs.nsi_points.inventory[29].features['num_story'] = 0.5
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            result = HazusEQInventoryCompiler(
+                seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+            ).compile(inputs)
+        joined = result.freeze.read('s02_nsi_join').inventory['l02'].features
+        assert joined['NSIGoverningRecord'] == 23
+        assert result.logs['story_count_corrections'].empty
+        counts = result.report.summary()['story_counts']['changed_at_entry']
+        assert counts['nsi'] == {'floored': 0, 'missing': 0}
 
     def test_whole_counts_are_not_changed(self, study_area: CompilerInputs) -> None:
         """Whole story counts are neither changed nor counted."""

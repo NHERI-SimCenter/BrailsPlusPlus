@@ -240,17 +240,19 @@ other text, such as ``'1e3'`` or ``'nan'``, as no number. A number of one or mor
 that is not whole, such as 2.5, is rounded down, to 2. A value below one, infinite or
 not a number is treated as missing, so that the building takes a story count as a
 building without one does. A missing value, such as NaN, an empty string or a blank
-one, stays missing. ``s02_nsi_join`` reads NSI's story counts by the same rule, and
-so does this step for the ``num_floors`` of each part of a merged footprint, which
-``stacked_floors`` and ``s12_gross_area`` read. A part whose floor count is not a
-positive number takes the story count of its height, and its floor count is not
-counted as a change. The log ``story_count_corrections`` lists each story count so
-changed, a part's floor count among them: its ``source`` (``footprint`` or ``nsi``),
-the ``id`` of the footprint, the part or the NSI record as text, the ``feature`` that
-held the value, the ``value`` given, as text, and the ``count`` written in its place,
-which is empty where the value was treated as missing. The compilation issues one
-warning that counts these changes by source, a part's floor count under the
-footprints, and the report's summary holds the same counts under ``story_counts``.
+one, stays missing. ``s02_nsi_join`` reads by the same rule each story count a
+footprint takes from NSI, and so does this step for the ``num_floors`` of each part
+of a merged footprint, which ``stacked_floors`` and ``s12_gross_area`` read. A part
+whose floor count is not a positive number takes the story count of its height, and
+its floor count is not counted as a change. The log ``story_count_corrections`` lists
+each story count so changed, a part's floor count among them: its ``source``
+(``footprint`` or ``nsi``), the ``id`` of the footprint or the part as text, the
+``feature`` that held the value, the ``value`` given, as text, and the ``count``
+written in its place, which is empty where the value was treated as missing. The
+``NSIGoverningRecord`` of the footprint of an ``nsi`` row names the NSI record its
+story count came from. The compilation issues one warning that counts these changes
+by source, a part's floor count under the footprints, and the report's summary holds
+the same counts under ``story_counts``.
 
 With ``merge_stacked``, which is off by default, ``StackedFootprintMerge``
 first merges the stacked Overture footprints of one building, such as a podium
@@ -306,28 +308,28 @@ points given in ``CompilerInputs``.
 
 The step joins the NSI records to the footprints with ``NSIFootprintJoin``, which
 takes the compiler's ``join_cap_m`` as its cap and measures distances in its
-``projected_crs``. Before the join, the step reads each NSI record's ``num_story`` as
-``s01_footprints`` reads a story count of the footprints, so that every story count
-NSI gives the compilation is a whole number of one or more or missing. The method,
-which record goes to which footprint and which record governs, is stated in
-``brails/aggregators/points_to_polygons/README.rst``. The step passes no
-``local_occupancy``, so every footprint is joined by its NSI records alone.
+``projected_crs``. The method, which record goes to which footprint and which record
+governs, is stated in ``brails/aggregators/points_to_polygons/README.rst``. The step
+passes no ``local_occupancy``, so every footprint is joined by its NSI records alone.
 
 The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
 part of the source labeled ``nsi``. These values include the story count and building
 type of the footprint's governing record, its occupancy class where the footprint
 takes that of the governing record, and, where one record states them, the ``sqft``
-as ``GrossArea`` and the replacement cost. The other inventory holds the values the
-join computes: the occupancy class of the band of a footprint's summed housing units,
-such as ``RES3C`` for three ``RES3A`` records of 2 units each, a unit count that
-counts a record without a positive ``resunits`` at the midpoint of its occupancy
-class, and the sums of the areas and replacement costs of several records. It is
-frozen as ``s02_derived``, a part of the source labeled ``derived``. A ``GrossArea``
-in either inventory is copied to ``NSIGrossArea``, which ``s13_replacement_cost``
-divides by. The join's links, unlinked records and counts of records by branch are
-the logs ``join_links``, ``join_unlinked`` and ``join_branch_counts``. The step files
-no row in the report.
+as ``GrossArea`` and the replacement cost. Before the step freezes this inventory, it
+reads each story count in it as ``s01_footprints`` reads a story count of the
+footprints, so that every story count NSI gives the compilation is a whole number of
+one or more or missing. The story count of a record that governs no footprint is not
+read. The other inventory holds the values the join computes: the occupancy class of
+the band of a footprint's summed housing units, such as ``RES3C`` for three ``RES3A``
+records of 2 units each, a unit count that counts a record without a positive
+``resunits`` at the midpoint of its occupancy class, and the sums of the areas and
+replacement costs of several records. It is frozen as ``s02_derived``, a part of the
+source labeled ``derived``. A ``GrossArea`` in either inventory is copied to
+``NSIGrossArea``, which ``s13_replacement_cost`` divides by. The join's links,
+unlinked records and counts of records by branch are the logs ``join_links``,
+``join_unlinked`` and ``join_branch_counts``. The step files no row in the report.
 
 A footprint whose only housing record in NSI holds one unit takes the occupancy class
 ``RES1`` of a single-family house, or ``RES2`` where that record is a mobile home,
