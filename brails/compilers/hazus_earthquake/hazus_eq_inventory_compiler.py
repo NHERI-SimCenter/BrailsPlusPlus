@@ -536,11 +536,11 @@ _WITHOUT_HEIGHT_CLASS = frozenset(
     if classes is None
 )
 
-# The general building type letter of each Hazus structure type, by the pairing the
+# The general building type of each Hazus structure type, by the pairing the
 # structure type inferer restricts its draw with.
-_LETTER_OF_TYPE = {
-    structure_type: letter
-    for letter, structure_types in get_hazus_general_type_membership().items()
+_BUILDING_TYPE_OF_STRUCTURE_TYPE = {
+    structure_type: building_type
+    for building_type, structure_types in get_hazus_general_type_membership().items()
     for structure_type in structure_types
 }
 
@@ -2152,7 +2152,7 @@ class HazusEQInventoryCompiler:
             world: set(ids)
             for world, ids in report.exclusions.groupby('world')['asset_id']
         }
-        areas, costs, letters, inventory = (
+        areas, costs, building_types, inventory = (
             AssetInventory(),
             AssetInventory(),
             AssetInventory(),
@@ -2185,7 +2185,7 @@ class HazusEQInventoryCompiler:
             world_costs, value_log = self._impute_replacement_costs(
                 world, sources, centroids, imputer, excluded, world_areas, report
             )
-            world_letters = self._derive_building_types(
+            world_building_types = self._derive_building_types(
                 world, merged, sources, centroids, excluded, report
             )
             lacking.extend(
@@ -2195,13 +2195,13 @@ class HazusEQInventoryCompiler:
                     excluded,
                     world_areas,
                     world_costs,
-                    world_letters,
+                    world_building_types,
                     report,
                 )
             )
             areas.add_world(world_areas)
             costs.add_world(world_costs)
-            letters.add_world(world_letters)
+            building_types.add_world(world_building_types)
             inventory.add_world(merged)
             value_logs.append(value_log)
             del merged
@@ -2263,7 +2263,7 @@ class HazusEQInventoryCompiler:
         for stage, assembled in (
             (STAGE_S12_GROSS_AREA, areas),
             (STAGE_S13_REPLACEMENT_COST, costs),
-            (STAGE_S14_BUILDING_TYPE, letters),
+            (STAGE_S14_BUILDING_TYPE, building_types),
             (STAGE_S15_OUTPUT, inventory),
         ):
             started = time.perf_counter()
@@ -4732,14 +4732,14 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> AssetInventory:
         """
-        Run s14 in one world: the letter of each building's structure type.
+        Run s14 in one world: the building type of each building's structure type.
 
-        Every building without a local ``BuildingType`` takes the letter of its
-        structure type in the world, excluded ones included, by the pairing of
+        Every building without a local ``BuildingType`` takes the building type of
+        its structure type in the world, excluded ones included, by the pairing of
         ``get_hazus_general_type_membership`` that the structure type inferer draws
-        with. A local letter is kept. A building not yet excluded whose local letter
-        differs from the letter of its structure type is excluded from the world as a
-        ``conflict``, since its local inventory contradicts itself.
+        with. A local building type is kept. A building not yet excluded whose local
+        building type differs from that of its structure type is excluded from the
+        world as a ``conflict``, since its local inventory contradicts itself.
 
         Args:
             world (int):
@@ -4747,40 +4747,41 @@ class HazusEQInventoryCompiler:
             merged (AssetInventory):
                 The world's merged inventory.
             sources (_WorldSources):
-                The sources, whose local parts say which building has a local letter.
+                The sources, whose local parts say which building has a local
+                building type.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             excluded (set[str]):
-                The buildings excluded from the world, to which those whose letters
-                contradict each other are added.
+                The buildings excluded from the world, to which those whose building
+                types contradict each other are added.
             report (CompilationReport):
                 The report, which receives an exclusion for each such building and
                 the step's time in the world.
 
         Returns:
             AssetInventory:
-                One asset per building of the merged inventory, holding the letter
-                where the step gives one.
+                One asset per building of the merged inventory, holding the building
+                type where the step gives one.
         """
         started = time.perf_counter()
-        local_letters = {
+        local_building_types = {
             asset_id
             for stage in sources.parts['local']
             for asset_id, asset in sources.freeze.read(stage).inventory.items()
             if not is_missing_value(asset.features.get(BUILDING_TYPE_KEY))
         }
-        letters: dict[str, dict[str, Any]] = {}
+        building_types: dict[str, dict[str, Any]] = {}
         for asset_id, asset in merged.inventory.items():
             structure_type = asset.features.get(STRUCTURE_TYPE_KEY)
-            letter = _LETTER_OF_TYPE.get(structure_type)
-            if asset_id not in local_letters:
-                if letter is not None:
-                    letters[asset_id] = {BUILDING_TYPE_KEY: letter}
+            building_type = _BUILDING_TYPE_OF_STRUCTURE_TYPE.get(structure_type)
+            if asset_id not in local_building_types:
+                if building_type is not None:
+                    building_types[asset_id] = {BUILDING_TYPE_KEY: building_type}
             elif (
                 asset_id not in excluded
-                and letter is not None
-                and asset.features[BUILDING_TYPE_KEY] != letter
+                and building_type is not None
+                and asset.features[BUILDING_TYPE_KEY] != building_type
             ):
                 report.record_exclusion(
                     asset_id,
@@ -4789,9 +4790,10 @@ class HazusEQInventoryCompiler:
                     category=CONFLICT_CATEGORY,
                     diagnosis=DIAGNOSIS_INFEASIBLE,
                     detail=f'the local {BUILDING_TYPE_KEY} '
-                    f'{asset.features[BUILDING_TYPE_KEY]!r} is not the letter '
-                    f'{letter!r} of the {STRUCTURE_TYPE_KEY} {structure_type!r}',
-                    # Without the local letter, s14 writes the type's letter.
+                    f'{asset.features[BUILDING_TYPE_KEY]!r} is not the building '
+                    f'type {building_type!r} of the {STRUCTURE_TYPE_KEY} '
+                    f'{structure_type!r}',
+                    # Without it, s14 writes the structure type's building type.
                     resolvable_by=(BUILDING_TYPE_KEY,),
                 )
                 excluded.add(asset_id)
@@ -4799,7 +4801,7 @@ class HazusEQInventoryCompiler:
             STAGE_S14_BUILDING_TYPE, time.perf_counter() - started, world=world
         )
         return _build_inventory(
-            list(merged.inventory), centroids, letters, vector_features=()
+            list(merged.inventory), centroids, building_types, vector_features=()
         )
 
     def _assemble_output(
@@ -4809,16 +4811,16 @@ class HazusEQInventoryCompiler:
         excluded: set[str],
         areas: AssetInventory,
         costs: AssetInventory,
-        letters: AssetInventory,
+        building_types: AssetInventory,
         report: CompilationReport,
     ) -> list[tuple[str, int, str]]:
         """
         Run s15 in one world: write Excluded and the results of s12 to s14.
 
-        Every building receives ``Excluded`` and the letter of s14. A building not
-        excluded from the world also receives its value of s13, coded by its source
-        label, and its gross area of s12 as ``GrossArea``, and is checked for the
-        properties of :data:`DEFAULT_PROPERTIES` that apply to it.
+        Every building receives ``Excluded`` and the building type of s14. A building
+        not excluded from the world also receives its value of s13, coded by its
+        source label, and its gross area of s12 as ``GrossArea``, and is checked for
+        the properties of :data:`DEFAULT_PROPERTIES` that apply to it.
 
         Args:
             world (int):
@@ -4831,8 +4833,8 @@ class HazusEQInventoryCompiler:
                 The gross areas of s12 in the world.
             costs (AssetInventory):
                 The values of s13 in the world.
-            letters (AssetInventory):
-                The letters of s14 in the world.
+            building_types (AssetInventory):
+                The building types of s14 in the world.
             report (CompilationReport):
                 The report, which receives the step's time in the world.
 
@@ -4851,7 +4853,7 @@ class HazusEQInventoryCompiler:
         for asset_id, asset in merged.inventory.items():
             features = asset.features
             features[EXCLUDED_KEY] = asset_id in excluded
-            features.update(letters.inventory[asset_id].features)
+            features.update(building_types.inventory[asset_id].features)
             if asset_id in excluded:
                 continue
             value = costs.inventory[asset_id].features

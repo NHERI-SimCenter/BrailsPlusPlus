@@ -1615,14 +1615,14 @@ def get_hazus_general_type_membership() -> dict[str, list[str]]:
     """
     Return the Hazus specific types under each general building type.
 
-    The keys follow the NSI BuildingType letters (NSI's H arrives as MH after the
+    The keys follow the values of NSI's BuildingType (NSI's H arrives as MH after the
     conventions rename): W wood, S steel, C concrete including precast, M masonry
     both reinforced and unreinforced, MH manufactured housing. An observed general
     type restricts the structure type draw to its members.
 
     Returns:
         dict[str, list[str]]:
-            General building type letter to its Hazus structure types.
+            General building type to its Hazus structure types.
     """
     return {
         'W': ['W1', 'W2'],

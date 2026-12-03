@@ -504,7 +504,7 @@ where the loop acted and the building was refused again.
 The structure type. ``HazusEQStructureTypeInferer`` draws a structure type
 for each building the loop admits, from the completed West Coast tables of
 the Hazus manual. A general building type the building holds, such as NSI's
-letter ``W``, restricts the draw to the structure types of that letter.
+building type ``W``, restricts the draw to its structure types.
 
 The height class. ``HazusEQHeightClassInferer`` gives a height class to each
 building that holds a structure type and no height class, whether this step
@@ -665,29 +665,30 @@ frozen, over the worlds, as the computed stage ``s13_replacement_cost`` (see
 ~~~~~~~~~~~~~~~~~~~~~
 
 The step gives every building without a local ``BuildingType``, excluded
-buildings included, the letter of its structure type in the world: ``W``,
-``S``, ``C``, ``M`` or ``MH``. The letter follows the pairing of
+buildings included, the building type of its structure type in the world: ``W``,
+``S``, ``C``, ``M`` or ``MH``. The building type follows the pairing of
 ``get_hazus_general_type_membership`` in
-``brails/inferers/hazus_inferer_earthquake/hazus_rulesets.py``, the same
-pairing that the structure type draw restricts itself with. A building without
-a structure type gets no letter. NSI's letter, which the draw read, is not
-written. A local letter is kept. A building not yet excluded whose local letter
-is not the letter of its structure type in a world, such as a local ``W``
-beside a ``C1``, is excluded from that world under ``s14_building_type``, as
-``conflict``, with the diagnosis ``infeasible``. The structure type draw keeps
-to a local letter. A local letter can therefore contradict only a structure
-type that the building held before the draw: a local structure type, or one its
-footprint carries. Every earlier step has run in that world by then, so such a
-building has served as a donor like any other. The letters are frozen, over the
-worlds, as the computed stage ``s14_building_type`` (see ``s15_output``).
+``brails/inferers/hazus_inferer_earthquake/hazus_rulesets.py``, the same pairing
+that the structure type draw restricts itself with. A building without a
+structure type gets no building type. NSI's building type, which the draw read,
+is not written. A local building type is kept. A building not yet excluded whose
+local building type is not the building type of its structure type in a world,
+such as a local ``W`` beside a ``C1``, is excluded from that world under
+``s14_building_type``, as ``conflict``, with the diagnosis ``infeasible``. The
+structure type draw keeps to a local building type. A local building type can
+therefore contradict only a structure type that the building held before the
+draw: a local structure type, or one its footprint carries. Every earlier step
+has run in that world by then, so such a building has served as a donor like any
+other. The building types are frozen, over the worlds, as the computed stage
+``s14_building_type`` (see ``s15_output``).
 
 ``s15_output``
 ~~~~~~~~~~~~~~
 
 The step writes the values of the last steps into the world's merged
 inventory. Every building receives ``Excluded``, true where the report lists
-it as excluded from the world, and the letter of ``s14_building_type``. Each
-building not excluded that has no local replacement cost also receives its
+it as excluded from the world, and the building type of ``s14_building_type``.
+Each building not excluded that has no local replacement cost also receives its
 replacement cost of ``s13_replacement_cost``, with its source code in the
 source string. By ``OUTCOME_VALUE_CODES``, the code is ``R`` for a
 replacement cost from the building's own rate and ``I`` for one from another
@@ -697,8 +698,8 @@ building's rate. Each building not excluded, one with a local
 
 A building excluded from the world receives no computed replacement cost and
 no gross area there. It keeps a local ``ReplacementCost``, its
-``LocalGrossArea`` and ``NSIGrossArea``, the letter of its structure type or
-its local letter, and every other value its sources hold in that world.
+``LocalGrossArea`` and ``NSIGrossArea``, its local building type or that of its
+structure type, and every other value its sources hold in that world.
 Steps ``s08``, ``s09`` and ``s10`` gave it nothing in a world it was excluded
 from before them, so a building excluded at ``s06`` has, for example, no
 structure type drawn in that world.
@@ -741,7 +742,7 @@ freezing" of ``brails/compilers/README.rst`` defines:
 - Computed stages, whose values no merge takes: ``s05_donors``, the donors
   named from the log of ``s05``, which ``s13`` reads; and ``s12_gross_area``,
   ``s13_replacement_cost`` and ``s14_building_type``, the gross areas,
-  replacement costs and letters that ``s12`` to ``s14`` give, which the run
+  replacement costs and building types that ``s12`` to ``s14`` give, which the run
   freezes after ``s15`` and which no step reads.
 
 Every part other than the footprints, and every record and computed stage other
@@ -878,10 +879,10 @@ These limits hold:
   also holds a local ``HeightClass``, ``s11_schema_check`` excludes it as
   ``fails_schema``. Either way, it is excluded in each world from which no
   earlier step excluded it.
-- A local ``BuildingType`` that is not the letter of the building's structure
-  type, a local one or one its footprint carries, excludes the building as
-  ``conflict`` under ``s14_building_type``, in each world from which no
-  earlier step excluded it.
+- A local ``BuildingType`` that is not the building type of the building's
+  structure type, a local one or one its footprint carries, excludes the
+  building as ``conflict`` under ``s14_building_type``, in each world from
+  which no earlier step excluded it.
 - The compiler refuses a local inventory when it is built with
   ``merge_stacked``: the local ids are those of the footprints, which the
   stacked-footprint merge changes.

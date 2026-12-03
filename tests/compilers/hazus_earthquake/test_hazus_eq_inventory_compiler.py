@@ -1029,7 +1029,12 @@ class TestWrittenFile:
                 'c02',
                 GROSS_AREA_KEY,
             ),
-            ('_LETTER_OF_TYPE', {'C1': 'C'}, 'h01', BUILDING_TYPE_KEY),
+            (
+                '_BUILDING_TYPE_OF_STRUCTURE_TYPE',
+                {'C1': 'C'},
+                'h01',
+                BUILDING_TYPE_KEY,
+            ),
         ],
     )
     def test_coverage_of_written_values(
@@ -1992,11 +1997,11 @@ class TestYearsAndTypes:
             assert features[STRUCTURE_TYPE_KEY] not in ('W1', 'W2')
             assert (
                 features[BUILDING_TYPE_KEY]
-                == hc._LETTER_OF_TYPE[features[STRUCTURE_TYPE_KEY]]
+                == hc._BUILDING_TYPE_OF_STRUCTURE_TYPE[features[STRUCTURE_TYPE_KEY]]
             )
 
     def test_building_type(self, compiled: object) -> None:
-        """A local letter is kept, every other follows the structure type, and a contradicting local letter excludes the building."""
+        """Local building types stand or exclude; others follow structure types."""
         result = compiled(n_worlds=3)
         local = {
             asset_id: values[BUILDING_TYPE_KEY]
@@ -2006,16 +2011,24 @@ class TestYearsAndTypes:
         derived = set()
         for world in range(3):
             for asset_id, values in features_in(result.inventory, world).items():
-                letter = values.get(BUILDING_TYPE_KEY)
+                building_type = values.get(BUILDING_TYPE_KEY)
                 if asset_id in local:
-                    assert letter == local[asset_id]
-                elif not values[EXCLUDED_KEY] or letter is not None:
-                    assert letter == hc._LETTER_OF_TYPE[values[STRUCTURE_TYPE_KEY]]
+                    assert building_type == local[asset_id]
+                elif not values[EXCLUDED_KEY] or building_type is not None:
+                    assert (
+                        building_type
+                        == hc._BUILDING_TYPE_OF_STRUCTURE_TYPE[
+                            values[STRUCTURE_TYPE_KEY]
+                        ]
+                    )
                     derived.add(asset_id)
         # q03's local W stands beside its local C1, NSI's C is not written, and q03
         # is excluded as a conflict in each world, without its value and gross area,
         # and with no notice.
-        assert local['q03'] != hc._LETTER_OF_TYPE[LOCAL['q03'][STRUCTURE_TYPE_KEY]]
+        assert (
+            local['q03']
+            != hc._BUILDING_TYPE_OF_STRUCTURE_TYPE[LOCAL['q03'][STRUCTURE_TYPE_KEY]]
+        )
         assert derived & UNREACHED
         rows = result.report.exclusions
         conflicts = rows[rows['stage'] == 's14_building_type']
@@ -2025,6 +2038,10 @@ class TestYearsAndTypes:
         assert set(conflicts['category']) == {'conflict'}
         assert set(conflicts['diagnosis']) == {'infeasible'}
         assert set(conflicts['resolvable_by']) == {(BUILDING_TYPE_KEY,)}
+        assert all(
+            'building type' in detail and 'C1' in detail
+            for detail in conflicts['detail']
+        )
         for world in range(3):
             q03 = features_in(result.inventory, world)['q03']
             assert q03[EXCLUDED_KEY] is True
@@ -2037,8 +2054,10 @@ class TestYearsAndTypes:
             for notice in result.report.summary()['notices']
         )
 
-    def test_letters_disagreeing_are_excluded(self, study_area: object) -> None:
-        """A building whose local letter is not its type's is excluded where it is not yet."""
+    def test_building_types_disagreeing_are_excluded(
+        self, study_area: object
+    ) -> None:
+        """A local building type that contradicts the structure type excludes."""
         # u06 gets a local C beside a local W1, as q03 holds a local W beside a local
         # C1, and is excluded from world 1; h04's local W agrees.
         local = build_inputs().local
@@ -2097,8 +2116,10 @@ class TestYearsAndTypes:
         assert 'h04' not in set(rows['asset_id'])
 
     def test_pairing_covers_every_type(self) -> None:
-        """Every Hazus structure type has a general type letter."""
-        assert set(hc._LETTER_OF_TYPE) == set(get_hazus_height_classes_by_type())
+        """Every Hazus structure type has a general building type."""
+        assert set(hc._BUILDING_TYPE_OF_STRUCTURE_TYPE) == set(
+            get_hazus_height_classes_by_type()
+        )
 
     def test_completed_tables(self, compiled: object) -> None:
         """An NSI EDU1 at five stories, for which Hazus prints no structure types, compiles."""
@@ -2809,7 +2830,7 @@ class TestStructureStages:
     def test_s10_files_under_its_own_stages(self) -> None:
         """A building s09 gives a year is filed under s10, every other under s08."""
         # c05 is non-residential and has no year. NSI's MH, which no COM1 structure
-        # type has, makes s10's loop withhold the letter.
+        # type has, makes s10's loop withhold the building type.
         inputs = build_inputs()
         inputs.nsi_points.inventory[28].features['bldgtype'] = 'MH'
         result = HazusEQInventoryCompiler(
@@ -2835,7 +2856,7 @@ class TestStructureStages:
 
 
 class TestLastSteps:
-    """The schema check, the gross area, the value, the letter and the output."""
+    """The schema check, gross area, value, building type and output."""
 
     def test_order_in_each_world(self, study_area: object) -> None:
         """In each world the schema check runs first, then s12, s13 and s14."""
@@ -3059,7 +3080,7 @@ class TestLastSteps:
         assert view['c01'][BUILDING_TYPE_KEY] == 'C'
 
     def test_excluded_buildings(self, compiled: object) -> None:
-        """An excluded building keeps its local values and letter, and no computed value or area."""
+        """An excluded building keeps local values but no computed value or area."""
         result = compiled(n_worlds=3)
         rows = result.report.exclusions
         assert set(zip(rows['asset_id'], rows['world'])) >= {
@@ -3078,11 +3099,13 @@ class TestLastSteps:
                 REPLACEMENT_COST_KEY
             )
             assert features.get(LOCAL_GROSS_AREA_KEY) == local.get(GROSS_AREA_KEY)
-            letter = local.get(
+            building_type = local.get(
                 BUILDING_TYPE_KEY,
-                hc._LETTER_OF_TYPE.get(features.get(STRUCTURE_TYPE_KEY)),
+                hc._BUILDING_TYPE_OF_STRUCTURE_TYPE.get(
+                    features.get(STRUCTURE_TYPE_KEY)
+                ),
             )
-            assert features.get(BUILDING_TYPE_KEY) == letter
+            assert features.get(BUILDING_TYPE_KEY) == building_type
         l02 = features_in(result.inventory, 0)['l02']
         assert (l02[BUILDING_TYPE_KEY], l02[NSI_GROSS_AREA_KEY]) == ('M', 7000.0)
 
@@ -3144,8 +3167,8 @@ class TestLastSteps:
         }
         assert set(joined) == holders
         assert joined['l02'].features == {GROSS_AREA_KEY: 'derived'}
-        lettered = read(hc.STAGE_S14_WITHHELD).inventory
-        assert set(lettered) == {
+        withheld_types = read(hc.STAGE_S14_WITHHELD).inventory
+        assert set(withheld_types) == {
             asset_id
             for asset_id, asset in read(hc.STAGE_S02_NSI_JOIN).inventory.items()
             if BUILDING_TYPE_KEY in asset.features
@@ -3159,7 +3182,7 @@ class TestLastSteps:
         """The world's merged inventory holds no value that s12 to s14 replace."""
         inputs = build_inputs()
         if carried:
-            # Footprints that carry an area and a letter of their own.
+            # Footprints that carry an area and a building type of their own.
             for asset_id, values in FOOTPRINT_VALUES.items():
                 inputs.footprints.inventory[asset_id].features.update(values)
         real = hc.HazusEQInventoryCompiler._check_schema
@@ -3212,7 +3235,7 @@ class TestLastSteps:
                     assert (key in features) == (key in local), (asset_id, key)
 
     def test_carried_footprint_values_leave_excluded_buildings(self) -> None:
-        """An area or a letter the footprints carry is not written on an excluded building."""
+        """An excluded building gets no area or building type of the footprints."""
         inputs = build_inputs()
         for asset_id, values in FOOTPRINT_VALUES.items():
             inputs.footprints.inventory[asset_id].features.update(values)
@@ -3226,7 +3249,7 @@ class TestLastSteps:
                 assert GROSS_AREA_KEY not in features[asset_id]
                 assert features[asset_id].get(
                     BUILDING_TYPE_KEY
-                ) == hc._LETTER_OF_TYPE.get(
+                ) == hc._BUILDING_TYPE_OF_STRUCTURE_TYPE.get(
                     features[asset_id].get(STRUCTURE_TYPE_KEY)
                 )
 

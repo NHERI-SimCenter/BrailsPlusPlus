@@ -355,10 +355,10 @@ or ``invalid``. Where no component refused the asset, the compiler gives the
 verdict or label that describes what happened: the Hazus earthquake compiler
 gives ``DIAGNOSIS_NOT_SELECTED`` of ``compilation_report.py``,
 ``'not_selected'``, to a footprint the unit budget drops, and ``infeasible`` to
-a building whose local building type letter contradicts its structure type,
-with ``BuildingType`` in ``resolvable_by``, since without the local letter the
-step writes the type's own. An asset excluded from several worlds has one row
-in each.
+a building whose local building type contradicts its structure type, with
+``BuildingType`` in ``resolvable_by``, since without the local building type the
+step writes that of the structure type. An asset excluded from several worlds
+has one row in each.
 
 A report accepts the report stages and categories its compiler gives it when
 the report is created, and refuses a row that names any other. The Hazus
@@ -384,7 +384,7 @@ examples from the Hazus earthquake compiler.
     from residential neighbors and that has no occupancy class; a construction
     year that is not a number; a local structure type that is not a Hazus
     structure type, on a building without a height class; and a local building
-    type letter that names no Hazus general building type.
+    type that names no Hazus general building type.
 
 ``unsupported``
     A value the step reads is present in a form the step does not handle.
@@ -408,10 +408,9 @@ examples from the Hazus earthquake compiler.
     values the building holds rule out all of them. A building is also filed
     here when its first refusal found its values infeasible, the compiler
     set one of its values aside to admit it, and the building was refused
-    again. Examples: a local building type letter S on a single-family
-    house, for which the structure type table holds no steel type, and a
-    local building type letter that is not the letter of the building's
-    structure type, such as W beside C1.
+    again. Examples: a local building type S on a single-family house, for which
+    the structure type table holds no steel type, and a local building type that
+    is not that of the building's structure type, such as W beside C1.
 
 ``undetermined``
     The step refused the building, and the reason fits none of the other

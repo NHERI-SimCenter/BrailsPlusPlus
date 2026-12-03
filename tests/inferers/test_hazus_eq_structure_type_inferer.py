@@ -572,13 +572,13 @@ def test_every_resolvable_feature_admits_the_asset_on_its_own(
     for occupancy in occupancies:
         for band in bands:
             for era in eras:
-                for letter in membership:
+                for building_type in membership:
                     features = {
                         'OccupancyClass': occupancy,
                         'NumberOfStories': stories_of[band],
                         'YearBuilt': year_of[era],
                         'DesignLevel': _design_level(year_of[era]),
-                        'BuildingType': letter,
+                        'BuildingType': building_type,
                     }
                     inventory = build_inventory({'a': features})
                     row = inferer.check(inventory).loc['a']
@@ -599,7 +599,7 @@ def test_every_resolvable_feature_admits_the_asset_on_its_own(
                             occupancy,
                             band,
                             era,
-                            letter,
+                            building_type,
                             key,
                         )
     assert checked > 100
