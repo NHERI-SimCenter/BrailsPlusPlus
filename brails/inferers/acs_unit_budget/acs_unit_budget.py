@@ -213,7 +213,8 @@ class UnitClaim(NamedTuple):
             The occupancy classes the footprint may take: values of
             :data:`BIN_CLASSES`, or :data:`MOBILE_HOME_CLASS` alone.
         least (int):
-            The fewest units the footprint may hold, at least 1. Defaults to 1.
+            The fewest units the footprint may hold, at least 1, and 1 for a claim of
+            :data:`MOBILE_HOME_CLASS`, which holds one unit. Defaults to 1.
     """
 
     classes: tuple[str, ...]
@@ -676,7 +677,8 @@ class ACSUnitBudget:
                 world, the two inventories share an asset, a claim names an asset
                 that is not a reached footprint, a claim's occupancy classes are
                 neither values of :data:`BIN_CLASSES` nor :data:`MOBILE_HOME_CLASS`
-                alone, a claim's ``least`` is not a whole number of at least 1,
+                alone, a claim's ``least`` is not an integer of at least 1,
+                a :data:`MOBILE_HOME_CLASS` claim's ``least`` is above 1,
                 ``priority`` or ``nonresidential`` names an asset that is not a
                 target, ``priority`` and ``nonresidential`` share an asset, or a
                 footprint's coordinates are not a footprint
@@ -724,12 +726,25 @@ class ACSUnitBudget:
                 )
                 raise ValueError(msg)
             least = claim.least
-            if isinstance(least, bool) or not (
-                isinstance(least, (int, np.integer)) and least >= 1
-            ):
+            integer = isinstance(least, (int, np.integer)) and not isinstance(
+                least, bool
+            )
+            if not integer or least < 1:
+                reason = (
+                    'below 1'
+                    if integer
+                    else f'of type {type(least).__name__}, not an integer'
+                )
                 msg = (
                     f'The claim of {asset_id!r} has the least unit count {least!r}, '
-                    'which must be a whole number of at least 1.'
+                    f'{reason}.'
+                )
+                raise ValueError(msg)
+            if mobile and least > MOBILE_HOME_UNITS:
+                msg = (
+                    f'The claim of {asset_id!r} names a mobile home '
+                    f'({MOBILE_HOME_CLASS}), which holds one unit, but its least '
+                    f'unit count is {least}.'
                 )
                 raise ValueError(msg)
             claims[asset_id] = UnitClaim(classes, int(least))
