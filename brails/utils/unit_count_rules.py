@@ -81,8 +81,7 @@ COUNT_BANDS = (
     (0, 'RES1'),
 )
 
-# Families whose class is the count band of the unit count. A RES2 record keeps RES2
-# whatever its unit count.
+# Families whose occupancy class is the count band of the unit count.
 COUNTED_FAMILIES = ('RES1', 'RES3')
 
 # The classes of lodging (RES4) and group quarters (RES5, RES6), whose records count

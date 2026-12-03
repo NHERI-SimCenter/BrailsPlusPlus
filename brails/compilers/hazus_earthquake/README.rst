@@ -320,18 +320,20 @@ A point's occupancy class is its parsed ``occtype`` after the count rule of
 
 Of the records a footprint receives, inside it or by the walk, one governs, and the
 footprint takes its values. The governing record is the one of the first tier of
-``occupancy_tier`` in ``brails/utils/unit_count_rules.py``: a housing occupancy
-class (``RES1``, ``RES2``, ``RES3`` and ``RES3A`` to ``RES3F``) first, then lodging
-or group quarters (``RES4`` to ``RES6``), then any
-other use. Within a tier it is the record that states the largest ``sqft``, a record
-stating none ranking last, then the one with the lowest ``fd_id``. The footprint's
-units are the sum of its housing records' contributions, as ``unit_contribution``
-counts them, and its occupancy class is the count band of those units where the
-governing record's family is ``RES1`` or ``RES3`` (``COUNTED_FAMILIES``), and
-otherwise the governing record's class. A footprint holding no point accepts any
-walking point. A footprint holding points refuses a point of the single walk group
-(``walk_group`` of the join's module), and accepts any other point only while the
-occupancy class it takes from the points it holds is outside ``SINGLE_CLASSES``.
+``occupancy_tier`` in ``brails/utils/unit_count_rules.py``: a housing occupancy class
+(``RES1``, ``RES2``, ``RES3`` and ``RES3A`` to ``RES3F``) first, then lodging or
+group quarters (``RES4`` to ``RES6``), then any other use, and among housing records
+a ``RES2`` record governs last. Within that order it is the record that states the
+largest ``sqft``, a record stating none ranking last, then the one with the lowest
+``fd_id``. The footprint's units are the sum of its housing records' contributions,
+as ``unit_contribution`` counts them, and its occupancy class is the count band of
+those units where the governing record is ``RES1`` or one of ``RES3A`` to ``RES3F``
+(``COUNTED_FAMILIES``) and where it is ``RES2`` and the units sum to more than one,
+and otherwise the governing record's occupancy class. A footprint holding no point
+accepts any walking point. A footprint holding points refuses a point of the single
+walk group (``walk_group`` of the join's module), and accepts any other point only
+while the occupancy class it takes from the points it holds is outside
+``SINGLE_CLASSES``.
 
 ``NSIFootprintJoin.join`` also takes ``local_occupancy``, by footprint id the
 occupancy class of the footprint's local record, or its occupancy group ``HOUSING``

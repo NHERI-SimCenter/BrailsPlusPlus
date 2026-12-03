@@ -988,7 +988,7 @@ def _governing(arrivals: list[tuple[int, str]], records: list[_Point]) -> int:
     )
 
 
-def _governing_key(record: _Point) -> tuple[int, bool, float, tuple]:
+def _governing_key(record: _Point) -> tuple[int, bool, bool, float, tuple]:
     """
     Build the key that ranks a footprint's records for governance.
 
@@ -1005,6 +1005,7 @@ def _governing_key(record: _Point) -> tuple[int, bool, float, tuple]:
     area = stated_number(record.features.get(AREA_FIELD))
     return (
         occupancy_tier(record.nsi_class),
+        record.nsi_class == 'RES2',
         area is None,
         0.0 if area is None else -float(area),
         _ordering_key(record.fd_id),
@@ -1030,7 +1031,7 @@ def _unit_total(members: list[_Point]) -> float | int | None:
 
 def _footprint_class(lead: _Point, units: float | None) -> tuple[str, bool]:
     """
-    Return a footprint's class and whether the count band set it.
+    Return a footprint's occupancy class and whether the count band set it.
 
     Args:
         lead (_Point):
@@ -1040,14 +1041,17 @@ def _footprint_class(lead: _Point, units: float | None) -> tuple[str, bool]:
 
     Returns:
         tuple[str, bool]:
-            The count band of ``units`` and True where ``units`` is not None and the
-            governing record's family is in
-            :data:`~brails.utils.unit_count_rules.COUNTED_FAMILIES`, otherwise the
-            governing record's class and False.
+            The count band of ``units`` and True where the governing record's
+            occupancy class, RES3A to RES3F counted as RES3, is in
+            :data:`~brails.utils.unit_count_rules.COUNTED_FAMILIES`, or is RES2 and
+            ``units`` is above one; otherwise the governing record's occupancy class
+            and False.
     """
     # RES3A to RES3F count as RES3
     family = 'RES3' if lead.nsi_class in RES3_CLASSES else lead.nsi_class
-    if family in COUNTED_FAMILIES and units is not None:
+    if units is not None and (
+        family in COUNTED_FAMILIES or (family == 'RES2' and units > 1)
+    ):
         return count_band(units), True
     return lead.nsi_class, False
 

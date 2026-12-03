@@ -338,18 +338,39 @@ class TestAcceptance:
         assert branch_of(result).get(3) == branch
         assert reason_of(result) == ({} if branch else {3: 'refused'})
 
-    @pytest.mark.parametrize(
-        ('res2_sqft', 'branch'), [(500.0, 'walk_to_shared'), (2000.0, None)]
-    )
-    def test_governing_res2_keeps_a_footprint_single(
-        self, res2_sqft: float, branch: str | None
+    @pytest.mark.parametrize('res2_sqft', [500.0, 2000.0])
+    def test_a_res2_record_beside_a_res3b_record_leaves_it_open(
+        self, res2_sqft: float
     ) -> None:
-        """Beside a RES3B record, a RES2 record closes the footprint if it governs."""
+        """A RES2 and a RES3B record make a RES3C footprint, whatever the sqft."""
         shapes = footprints({'A': (0, 0, 10)})
         records = points(
             nsi(1, 3, 3, 'RES2', 1, sqft=res2_sqft),
             nsi(2, 6, 6, 'RES3B', 4, sqft=900.0),
             nsi(3, 15, 5, 'RES3C', 6),
+        )
+        result = run(shapes, records)
+        assert branch_of(result).get(3) == 'walk_to_shared'
+        assert reason_of(result) == {}
+
+    @pytest.mark.parametrize(
+        ('arrival', 'resunits', 'branch'),
+        [
+            ('RES3A', 2, 'walk_to_shared'),
+            ('COM1', None, 'walk_to_shared'),
+            ('RES1', 1, None),
+            ('RES2', 1, None),
+        ],
+    )
+    def test_two_mobile_homes_take_no_single_dwelling(
+        self, arrival: str, resunits: int | None, branch: str | None
+    ) -> None:
+        """Two RES2 records make a RES3A footprint, which is not single."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES2', 1),
+            nsi(2, 6, 6, 'RES2', 1),
+            nsi(3, 15, 5, arrival, resunits),
         )
         result = run(shapes, records)
         assert branch_of(result).get(3) == branch
@@ -754,15 +775,68 @@ class TestPerFootprint:
         assert observed['NSIGoverningRecord'] == 2
         assert observed['GrossArea'] == 500.0
 
-    def test_res2_keeps_its_class(self) -> None:
-        """A RES2 governing record keeps RES2 whatever its units."""
+    @pytest.mark.parametrize(
+        ('resunits', 'expected'), [((1, 1), 'RES3A'), ((1, 2), 'RES3B')]
+    )
+    def test_res2_records_take_the_band_of_their_sum(
+        self, resunits: tuple[int, int], expected: str
+    ) -> None:
+        """RES2 records of more than one unit in all take the band of the sum."""
         shapes = footprints({'A': (0, 0, 10)})
-        records = points(nsi(1, 3, 3, 'RES2', 1), nsi(2, 6, 6, 'RES2', 2))
+        records = points(
+            nsi(1, 3, 3, 'RES2', resunits[0]), nsi(2, 6, 6, 'RES2', resunits[1])
+        )
         result = run(shapes, records)
         observed = features_of(result.observed)['A']
-        assert observed['OccupancyClass'] == 'RES2'
-        assert observed['NumberOfUnits'] == 3
-        assert 'A' not in result.derived.inventory
+        assert observed['NSIOccupancyClass'] == 'RES2'
+        assert 'OccupancyClass' not in observed
+        assert observed['NumberOfUnits'] == sum(resunits)
+        assert features_of(result.derived)['A']['OccupancyClass'] == expected
+
+    @pytest.mark.parametrize(
+        ('resunits', 'observed_class', 'derived_class'),
+        [(1, 'RES2', None), (2, None, 'RES3A')],
+    )
+    def test_a_lone_res2_record_stays_res2_at_one_unit(
+        self, resunits: int, observed_class: str | None, derived_class: str | None
+    ) -> None:
+        """A lone RES2 record keeps RES2 at one unit and takes the band above."""
+        shapes = footprints({'A': (0, 0, 10)})
+        result = run(shapes, points(nsi(1, 5, 5, 'RES2', resunits)))
+        observed = features_of(result.observed)['A']
+        assert observed['NumberOfUnits'] == resunits
+        assert observed.get('OccupancyClass') == observed_class
+        derived = features_of(result.derived).get('A', {})
+        assert derived.get('OccupancyClass') == derived_class
+
+    def test_a_res1_record_governs_a_larger_res2_record(self) -> None:
+        """Among housing records a RES2 record governs last, whatever its sqft."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES2', 1, sqft=2000.0, num_story=1, bldgtype='H'),
+            nsi(2, 6, 6, 'RES1', 1, sqft=500.0, num_story=2, bldgtype='W'),
+        )
+        result = run(shapes, records)
+        observed = features_of(result.observed)['A']
+        assert observed['NSIGoverningRecord'] == 2
+        assert observed['NumberOfStories'] == 2
+        assert observed['BuildingType'] == 'W'
+        assert observed['NumberOfUnits'] == 2
+        assert features_of(result.derived)['A']['OccupancyClass'] == 'RES3A'
+
+    @pytest.mark.parametrize('res2_sqft', [500.0, 2000.0])
+    def test_a_res3b_record_governs_a_res2_record(self, res2_sqft: float) -> None:
+        """Beside a RES3B record the footprint takes RES3C, whatever the sqft."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES2', 1, sqft=res2_sqft),
+            nsi(2, 6, 6, 'RES3B', 4, sqft=900.0),
+        )
+        result = run(shapes, records)
+        observed = features_of(result.observed)['A']
+        assert observed['NSIGoverningRecord'] == 2
+        assert observed['NumberOfUnits'] == 5
+        assert features_of(result.derived)['A']['OccupancyClass'] == 'RES3C'
 
     def test_sums_skip_null_records(self) -> None:
         """Area and value are summed over the records that state them."""
@@ -1044,6 +1118,18 @@ class TestLocalOccupancy:
         assert 'OccupancyClass' not in observed
         assert observed['NumberOfUnits'] == 5
         assert 'A' not in result.derived.inventory
+
+    def test_a_res2_record_does_not_govern_a_local_footprint(self) -> None:
+        """On a local RES3C footprint a RES3B record governs a larger RES2 record."""
+        shapes = footprints({'A': (0, 0, 10)})
+        records = points(
+            nsi(1, 3, 3, 'RES2', 1, sqft=2000.0),
+            nsi(2, 6, 6, 'RES3B', 4, sqft=900.0),
+        )
+        result = run(shapes, records, local_occupancy={'A': 'RES3C'})
+        observed = features_of(result.observed)['A']
+        assert observed['NSIGoverningRecord'] == 2
+        assert observed['NumberOfUnits'] == 5
 
     @pytest.mark.parametrize(
         ('local', 'resunits', 'written'),
