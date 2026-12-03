@@ -1447,7 +1447,7 @@ class TestClaims:
         alone = budget(table({}), []).allocate(inventory({}), reached, claims=claims)
         assert features_of(alone.imputed) == {'b': {OCC: 'RES3A', UNITS: 2}}
         assert gap_kinds(alone) == {(BG_A, '2', GAP_UNITS_BEYOND_CENSUS): (1, 2)}
-        # Two claims of one bin in a block group without a budget share one row.
+        # Two claims of one bin in a block group without census counts share one row.
         pair = inventory(
             {
                 a: build_footprint(100 * i, 0, 9000.0, **{OCC: 'RES3'})

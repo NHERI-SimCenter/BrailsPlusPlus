@@ -90,7 +90,7 @@ if TYPE_CHECKING:
 # Purpose label of the per-world order in which dwellings receive bins.
 PURPOSE_UNIT_BUDGET = 'unit_budget'
 
-# The B25024 building-size bins, by label, with the table lines each sums. The table
+# The B25024 size bins, by label, with the table lines each sums. The table
 # and the Hazus occupancy classes the bins take: README.rst beside this module, "The
 # census table and the occupancy classes".
 B25024_BINS = {
@@ -122,8 +122,8 @@ BIN_OF_CLASS = {occupancy: label for label, occupancy in BIN_CLASSES.items()}
 # The B25024 line of mobile homes. Line 011, boat, RV, van, is not used.
 MOBILE_HOME_BIN = '010'
 
-# Labels of the mobile-home bin and of the sum of the building-size bins in the
-# diagnostic and the gaps.
+# Labels of the mobile-home bin and of the sum of the size bins in the diagnostic and
+# the gaps.
 MOBILE_HOME_LABEL = 'mobile_home'
 TOTAL_LABEL = 'total'
 
@@ -142,8 +142,8 @@ GEOID_COLUMN = 'geoid'
 # may become a mobile home.
 DEFAULT_MH_PARK_RADIUS_M = 300.0
 
-# Under drop_without_acs, a small target in a block group without a budget is dropped
-# when its residential probability is below this.
+# Under drop_without_acs, a small target in a block group without census counts is
+# dropped when its residential probability is below this.
 DROP_PROBABILITY = 0.5
 
 # Outcomes of the log.
@@ -205,8 +205,8 @@ class UnitClaim(NamedTuple):
     """
     The occupancy classes and least unit count a caller gives a claimed footprint.
 
-    The section "The method" of the README beside this module states what the budget
-    does with a claim.
+    The section "Claims" of the README beside this module states what the budget does
+    with a claim.
 
     Attributes:
         classes (tuple[str, ...]):
@@ -225,9 +225,9 @@ def _claim_units(
     claim: UnitClaim, occupancy: str, capacity: int
 ) -> tuple[int, int, int]:
     """
-    Return a claim's least unit count, cap and beyond value in an occupancy class.
+    Return a claim's least unit count, cap and units beyond the census.
 
-    The section "The method" of the README beside this module defines the three.
+    The section "Claims" of the README beside this module defines the three.
 
     Args:
         claim (UnitClaim):
@@ -239,7 +239,7 @@ def _claim_units(
 
     Returns:
         tuple[int, int, int]:
-            The least unit count, the cap and the beyond value.
+            The least unit count, the cap and the units beyond the census.
     """
     low, high = unit_range(occupancy)
     least = max(claim.least, low)
@@ -272,53 +272,46 @@ class UnitBudgetResult(NamedTuple):
             :data:`~brails.constants.OCCUPANCY_KEY` and
             :data:`~brails.constants.UNITS_KEY` of each dwelling, mobile home and
             claim, and the occupancy class alone of each reached footprint made a
-            mobile home, with the allocation's number of possible worlds, stored by
+            mobile home, in every possible world, stored by
             :func:`~brails.utils.world_values.collapse_realizations`. A claim whose
             footprint already holds its single occupancy class is given its unit
             count only.
         withheld (pandas.DataFrame):
             The occupancy class of each reached footprint made a mobile home, which
-            the caller removes from its source before merging, with the columns of
+            the caller removes from its source, with the columns of
             :data:`~brails.utils.source_updates.WITHHELD_COLUMNS`, as
-            :func:`~brails.utils.source_updates.apply_to_sources` takes them, empty
-            when ``allocate`` names no ``relabel_sources``.
+            :func:`~brails.utils.source_updates.apply_to_sources` takes them.
         residential (dict[Hashable, bool]):
             The residential status of each target the budget decided and of each
             claim: true for dwellings, mobile homes and claims, false for the
-            targets passed to the non-residential stage.
+            targets passed on as nonresidential.
         dropped (tuple):
-            The targets dropped from the inventory, in ascending order of the id as a
-            string.
+            The targets dropped, in ascending order of the id as a string.
         nonresidential (tuple):
-            The targets passed to the non-residential stage, in the same order.
+            The targets passed on as nonresidential, in the same order.
         diagnostic (pandas.DataFrame):
-            One row per block group with a budget, world and bin, the mobile-home bin
-            and :data:`TOTAL_LABEL` included, with the columns of
-            :data:`DIAGNOSTIC_COLUMNS`. ``generated_units`` holds the units the
-            budget placed on dwellings in that world, ``reserved_units`` the units
-            of the claims the census served and ``beyond_units`` those of the claims
-            beyond the census, and ``total_units`` these three and the reached units.
-            The mobile-home row counts a :data:`MOBILE_HOME_CLASS` claim among its
-            reached units. ``margin`` is the margin of error, ``lower`` and
-            ``upper`` the estimate less and plus :attr:`ACSUnitBudget.moe_factor`
-            times the margin, and ``outside`` whether the total lies beyond them.
+            One row per block group with census counts, world and bin, the
+            mobile-home bin and :data:`TOTAL_LABEL` included, with the columns of
+            :data:`DIAGNOSTIC_COLUMNS`: the units the reached footprints hold
+            (``reached_units``), those placed on dwellings (``generated_units``) and
+            on the claims within and beyond the census (``reserved_units``,
+            ``beyond_units``), their sum (``total_units``), and whether it lies
+            beyond the census count (``estimate``) less and plus
+            :attr:`ACSUnitBudget.moe_factor` times the margin (``lower``, ``upper``,
+            ``outside``).
         gaps (pandas.DataFrame):
-            The parts of a budget left unplaced, and the block groups without one,
-            with the columns of :data:`GAP_COLUMNS`. ``count`` holds buildings, or
-            targets for :data:`GAP_NO_ACS`, or claims for
-            :data:`GAP_UNITS_BEYOND_CENSUS`. ``units`` holds units. Where a count
-            or a unit count differs between worlds, the row holds the largest over
-            them; without claims, none differs.
+            What the budget could not place, and the block groups without census
+            counts, with the columns of :data:`GAP_COLUMNS`. ``count`` holds
+            buildings, or targets for :data:`GAP_NO_ACS`, or claims for
+            :data:`GAP_UNITS_BEYOND_CENSUS`, and ``units`` holds units. Each of the
+            two is the largest over the worlds.
         log (pandas.DataFrame):
             One row per target, per reached footprint made a mobile home and per
-            claim, with the columns of :data:`LOG_COLUMNS`. A claim's row has the
-            outcome :data:`OUTCOME_CLAIM`. ``gross_area_source`` says where the
-            gross area comes from (:data:`~brails.constants.AREA_FROM_GROSS_AREA`,
-            :data:`~brails.constants.AREA_FROM_STORIES` or
-            :data:`~brails.constants.AREA_FROM_PLAN_AREA`), ``stories`` is the story
-            count that multiplied the plan area, NaN where none did, ``capacity``
-            the units the gross area holds, and ``priority`` whether the target is
-            one of ``priority``.
+            claim, with the columns of :data:`LOG_COLUMNS`: its outcome, its
+            residential probability and rank, its plan area, where its gross area
+            comes from, the story count that multiplied the plan area (NaN where none
+            did), its capacity, its distance to a mobile-home park point, and whether
+            it is a target of ``priority``.
         seed (int):
             The seed of the per-world order.
     """
@@ -340,7 +333,7 @@ class _BudgetRow(NamedTuple):
 
     Attributes:
         estimate (dict[str, float]):
-            The estimate per bin label and :data:`MOBILE_HOME_LABEL`.
+            The census count per bin label and :data:`MOBILE_HOME_LABEL`.
         margin (dict[str, float]):
             The margin of error per label, zero where negative or missing.
     """
@@ -391,7 +384,7 @@ class _BudgetGroup(NamedTuple):
         geoid (str | None):
             The GEOID.
         row (_BudgetRow | None):
-            Its counts, ``None`` without a budget.
+            Its counts, ``None`` without census counts.
         target_ids (list):
             Its targets, in ascending order of the id as a string.
         reached_ids (list):
@@ -424,7 +417,7 @@ class _BudgetCall(NamedTuple):
             repeats.
         drawn (dict):
             The claims other than those of :data:`MOBILE_HOME_CLASS`, which take
-            their units in a building-size bin.
+            their units in a size bin.
         priority (frozenset):
             The targets ranked ahead of every other.
         nonresidential (frozenset):
@@ -447,52 +440,21 @@ class _BudgetCall(NamedTuple):
 
 class ACSUnitBudget:
     """
-    Allocate each block group's B25024 residual units to unreached footprints.
+    Allocate each block group's census housing units to footprints of unknown use.
 
     The census table B25024 counts a block group's housing units by the number of
-    units in their building, in the building-size bins of :data:`B25024_BINS` and a
-    mobile-home line. A footprint is reached when an observed record describes it,
-    and a reached footprint holds an occupancy class unless it is a claim (below).
-    The other footprints, the targets, receive what the counts leave once the reached
-    footprints' units are subtracted: :meth:`allocate` makes some of them
-    :data:`MOBILE_HOME_CLASS` mobile homes and some dwellings with an occupancy class
-    of :data:`BIN_CLASSES` in each possible world, drops the small targets left and
-    passes the others to the non-residential stage. Only a footprint within
-    :attr:`mh_park_radius_m` of a mobile-home park point, with a plan area from
-    :attr:`mh_min_area_sqft` to :attr:`mh_max_area_sqft`, may become a mobile home.
-    Such a footprint is never dropped. The README beside this module states the
-    method, the tables and the defaults.
+    units in their building. :meth:`allocate` subtracts the units of the reached
+    footprints from these counts and places the rest on the targets and the claims
+    (:class:`UnitClaim`). In each possible world it makes some targets
+    :data:`MOBILE_HOME_CLASS` mobile homes and others dwellings with an occupancy
+    class of :data:`BIN_CLASSES`, drops the small targets left and passes the others
+    on as nonresidential. No dwelling holds more units than its capacity, the units
+    its gross area holds at :attr:`min_unit_area_sqft` square feet per unit, and no
+    claim more than its capacity or its least unit count, whichever is larger. The
+    README beside this module states the method, the tables and the defaults.
 
-    A caller can also pass reached footprints whose unit counts the budget sets, the
-    claims (:class:`UnitClaim`), targets that never become dwellings or mobile
-    homes, and targets that rank ahead of every other. The section "The method" of
-    the README states what the budget does with them.
-
-    Each footprint has a capacity, the whole number of units its gross area holds at
-    :attr:`min_unit_area_sqft` square feet per unit. The gross area is a footprint's
-    :data:`~brails.constants.GROSS_AREA_KEY` in square feet where it holds a positive
-    number, else its plan area times its :data:`~brails.constants.STORIES_KEY` where
-    that is a positive number, else its plan area alone. No dwelling holds more units
-    than its capacity, and no claim more than its capacity or its least unit count,
-    whichever is larger. No bin places more units from the census than its estimate
-    less its reached units. The dwellings are the same in every world, and so are the
-    units each bin places where no claim takes part; which dwelling holds which bin
-    varies.
-
-    What the budget cannot place is recorded in the result's ``gaps``, and
-    ``allocate`` warns where buildings found no footprint able to hold them, units
-    exceeded their dwellings' capacity or claims hold units beyond the census, unless
-    built with ``warn_gaps=False``. A block group without a B25024 row has no budget:
-    its targets are left to the imputer's residential round, and with
-    :attr:`drop_without_acs` the small ones whose residential probability is below
-    :data:`DROP_PROBABILITY` are dropped. There a target named in
-    ``nonresidential`` is passed on, and a claim takes its units outside the census
-    count.
-
-    The counts are those of the whole block group, while the budget sees only the
-    footprints passed to it, so the footprints of a block group must be passed whole.
-    A study area that cuts a block group receives that block group's whole residual
-    in the part inside.
+    The counts are those of the whole block group, so the footprints of a block group
+    must be passed whole.
 
     Every constructor argument is stored as an attribute of the same name, the table
     and the mobile-home park points as given. ``seed`` holds the seed used, never
@@ -525,7 +487,7 @@ class ACSUnitBudget:
                 as strings of digits and the estimate and margin columns of lines 2
                 to 10 named as the Census API names them, such as ``B25024_002E`` and
                 ``B25024_002M``. A block group with a negative or missing estimate on
-                any of these lines has no budget.
+                any of these lines has no census counts.
             mh_park_points (Any):
                 The mobile-home park points: a GeoDataFrame or GeoSeries of points,
                 whose missing CRS is read as longitude and latitude, or an array of
@@ -548,7 +510,7 @@ class ACSUnitBudget:
                 The gross area in square feet a housing unit needs, which sets each
                 footprint's capacity.
             drop_without_acs (bool, optional):
-                Whether, in a block group without a budget, a target under the
+                Whether, in a block group without census counts, a target under the
                 threshold, beyond the mobile-home park radius and with a residential
                 probability below :data:`DROP_PROBABILITY` is dropped.
             per_bin (bool, optional):
@@ -656,16 +618,15 @@ class ACSUnitBudget:
                 :data:`RELABEL_CLASS` are eligible. ``None``, the default, admits
                 none.
             claims (Mapping[Hashable, UnitClaim], optional):
-                The reached footprints whose unit counts the budget sets, each with
-                its claim, as the section "The method" of the README beside this
-                module states. ``None``, the default, names none.
+                The reached footprints whose unit counts, and possibly occupancy
+                classes, the budget sets, each with its claim. ``None``, the default,
+                names none.
             priority (Collection[Hashable], optional):
                 The targets ranked ahead of every other target for a dwelling.
                 Empty by default.
             nonresidential (Collection[Hashable], optional):
                 The targets that never become dwellings or mobile homes, which are
-                passed to the non-residential stage and never dropped. Empty by
-                default.
+                passed on as nonresidential and never dropped. Empty by default.
 
         Returns:
             UnitBudgetResult:
@@ -686,10 +647,9 @@ class ACSUnitBudget:
 
         Warns:
             UserWarning:
-                Once, if a bin's buildings found no candidate able to hold them,
-                its units exceeded its dwellings' capacity, or claims hold units
-                beyond the census, naming the block groups and units concerned,
-                unless the budget was built with ``warn_gaps=False``.
+                Once, if buildings found no footprint able to hold them, units found
+                no dwelling with room or claims hold units beyond the census, unless
+                the budget was built with ``warn_gaps=False``.
         """
         if n_worlds < 1:
             msg = 'n_worlds must be at least 1.'
@@ -710,8 +670,7 @@ class ACSUnitBudget:
                 f'{unknown[:10]}.'
             )
             raise ValueError(msg)
-        # The claims with their occupancy classes once each, and those of them that
-        # take their units in a building-size bin.
+        # drawn: the claims other than mobile homes, which take a size bin's units.
         claims, drawn = {}, {}
         for asset_id, claim in given.items():
             classes = tuple(dict.fromkeys(claim.classes))
@@ -934,9 +893,9 @@ class ACSUnitBudget:
 
         Returns:
             dict[Hashable, float]:
-                The probability per target with area in a block group with a budget,
-                and, with :attr:`drop_without_acs`, per small target without one,
-                except the targets of ``nonresidential``.
+                The probability per target with area in a block group with census
+                counts, and, with :attr:`drop_without_acs`, per small target in one
+                without, except the targets of ``nonresidential``.
         """
         wanted = [
             asset_id
@@ -973,8 +932,8 @@ class ACSUnitBudget:
         Returns:
             list[_BudgetGroup]:
                 Every block group holding a target or a claim, and every block group
-                with a budget holding a reached footprint, in ascending order of the
-                GEOID as a string.
+                with census counts holding a reached footprint, in ascending order of
+                the GEOID as a string.
         """
         members: dict[str | None, tuple[list, list]] = {}
         for asset_id in sorted(call.target_sites, key=str):
@@ -1035,10 +994,10 @@ class ACSUnitBudget:
 
     def _no_budget(self, call: _BudgetCall, group: _BudgetGroup) -> None:
         """
-        Log the targets of a block group without a budget, and place its claims.
+        Log the targets of a block group without census counts and place its claims.
 
-        The section "The method" of the README beside this module states what
-        becomes of them.
+        The section "Block groups without census counts" of the README beside this
+        module states what becomes of them.
 
         Args:
             call (_BudgetCall):
@@ -1168,7 +1127,7 @@ class ACSUnitBudget:
         self, call: _BudgetCall, group: _BudgetGroup, mobile: set
     ) -> tuple[dict[str, float], dict[str, float]]:
         """
-        Compute each building-size bin's reached units and residual.
+        Compute each size bin's reached units and residual.
 
         Args:
             call (_BudgetCall):
@@ -1258,7 +1217,7 @@ class ACSUnitBudget:
         """
         Decide each bin's buildings, hold its claims and reserve its dwellings.
 
-        The section "The method" of the README beside this module states the rules.
+        Step 4 of the README beside this module states the rules.
 
         Args:
             call (_BudgetCall):
@@ -1282,7 +1241,6 @@ class ACSUnitBudget:
         needed = [residual[b] / UNIT_MIDPOINTS[BIN_CLASSES[b]] for b in labels]
         # half up, not round()'s half to even
         wanted = math.floor(math.fsum(needed) + 0.5)
-        # Every claim but the mobile-home claims takes its units from a size bin.
         drawn = [a for a in group.reached_ids if a in call.drawn]
         total = min(wanted, len(candidates) + len(drawn))
         state = call.state
@@ -1332,9 +1290,6 @@ class ACSUnitBudget:
                     wanted_here - kept,
                     math.nan,
                 )
-            # The highest-ranked candidates left whose capacity holds the bin's even
-            # share over the buildings it can place, then, of those that hold its
-            # least unit count, the targets of priority and then the largest.
             capacity = {a: call.target_sites[a].capacity for a in left}
             count = min(kept, sum(capacity[a] >= low for a in left))
             top = whole if high is None else high
@@ -1389,7 +1344,7 @@ class ACSUnitBudget:
         """
         Give the dwellings and the claims their bins and units in every world.
 
-        The section "The method" of the README beside this module states the rules.
+        Step 5 of the README beside this module states the rules.
 
         Args:
             call (_BudgetCall):
@@ -1430,8 +1385,8 @@ class ACSUnitBudget:
         over = dict.fromkeys(B25024_BINS, 0)
         beyond_most = dict.fromkeys(B25024_BINS, (0, 0))
         for world, in_world in enumerate(placed):
-            # The world's order of the dwellings and of the claims: descending
-            # ln(u) / A, with u keyed by the id and A the gross area.
+            # Descending ln(u) / A draws each next footprint of the order with
+            # probability proportional to its gross area A.
             score = {}
             for ids, sites, keys in orders:
                 if not ids:
@@ -1460,8 +1415,6 @@ class ACSUnitBudget:
                 low, high = unit_range(occupancy)
                 whole = math.floor(residual[b])
                 top = whole if high is None else high
-                # The claims the census serves at their least unit counts, then a
-                # least unit count for each target building.
                 served, left = [], whole
                 for a in sorted(held[b], key=lambda a: (-score[a], str(a))):
                     least, cap, value = _claim_units(
@@ -1478,8 +1431,7 @@ class ACSUnitBudget:
                 left -= count * low
                 bases = [least for _, least, _ in served] + [low] * count
                 if held[b] and not bases:
-                    # Every claim of the bin went beyond the census, and no target
-                    # building takes the residual.
+                    # No claim or target building takes the residual.
                     unplaced[b] = max(unplaced[b], left)
                 base, extra = divmod(left, len(bases)) if bases else (0, 0)
                 parts = np.array(
@@ -1491,8 +1443,6 @@ class ACSUnitBudget:
                 )
                 cut = np.minimum(parts, tops)
                 clipped[b] = max(clipped[b], int(parts.sum() - cut.sum()))
-                # The first dwellings whose capacity holds the bin's largest target
-                # part, then the largest of those that hold its least unit count.
                 share = int(cut[len(served) :].max(initial=low))
                 fit = [i for i in free if capacity[i] >= share]
                 rest = [i for i in free if low <= capacity[i] < share]
@@ -1507,8 +1457,7 @@ class ACSUnitBudget:
                     dtype=int,
                 )
                 units = np.minimum(cut, limit)
-                # The units above a building's cap move, in order, to the
-                # buildings with room left.
+                # Units above a cap move, in order, to the buildings with room.
                 room = limit - units
                 excess = int(cut.sum() - units.sum())
                 units += np.clip(excess - (np.cumsum(room) - room), 0, room)
@@ -1546,7 +1495,7 @@ class ACSUnitBudget:
         self, call: _BudgetCall, group: _BudgetGroup, mobile: set, candidates: list
     ) -> None:
         """
-        Log every target of a block group with a budget, dropping or passing on.
+        Log every target of a block group with census counts, dropping or passing on.
 
         A target of ``nonresidential`` is always passed on.
 
@@ -1584,7 +1533,7 @@ class ACSUnitBudget:
         placed: Sequence[Mapping[str, tuple[int, int, int]]],
     ) -> None:
         """
-        Compare each building-size bin and their total with the estimate.
+        Compare each size bin and their total with the census count.
 
         Args:
             call (_BudgetCall):
@@ -1828,7 +1777,7 @@ class _BudgetAllocation:
         rank: int | None = None,
     ) -> None:
         """
-        Pass a target to the non-residential stage.
+        Pass a target on as nonresidential.
 
         Args:
             asset_id (Hashable):
@@ -1926,7 +1875,7 @@ class _BudgetAllocation:
         factor: float,
     ) -> None:
         """
-        Compare one bin's units with the census estimate in every world.
+        Compare one bin's units with the census count in every world.
 
         Args:
             block_group (str):
@@ -1934,7 +1883,7 @@ class _BudgetAllocation:
             label (str):
                 The bin.
             estimate (float):
-                The estimate.
+                The census count of the bin.
             margin (float):
                 Its margin of error.
             reached_units (float):
@@ -2025,11 +1974,11 @@ class _BudgetAllocation:
 
 def _read_b25024(table: pd.DataFrame) -> dict[str, _BudgetRow]:
     """
-    Read the counts of each block group with a budget.
+    Read the census counts of each block group that has them.
 
     A margin that is negative or missing reads as zero. The margin of a bin that sums
     two lines is :func:`_sum_margin` of theirs. A block group with a negative or
-    missing estimate on any line read has no budget.
+    missing estimate on any line read has no census counts.
 
     Args:
         table (pandas.DataFrame):
