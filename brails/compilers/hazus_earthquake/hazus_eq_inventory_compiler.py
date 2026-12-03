@@ -484,8 +484,7 @@ DEFAULT_IMPUTER_OPTIONS: Mapping[str, object] = MappingProxyType(
 _RESERVED_OPTIONS = {
     # The budget and the pair re-draw need the imputer's default status.
     'imputer_options': ('seed', 'status_key', 'status_values', 'status_name'),
-    # The compiler passes these itself; it reports the budget's gaps in a notice, so
-    # it sets warn_gaps.
+    # The compiler passes these itself; it sets warn_gaps since it reports the gaps.
     'budget_options': ('b25024', 'mh_park_points', 'imputer', 'seed', 'warn_gaps'),
     # The compiler reads the features under their default names.
     'sampler_options': (
@@ -3386,7 +3385,7 @@ class HazusEQInventoryCompiler:
                 & gaps['block_group'].isin(groups)
             ]
             units = int(lost['units'].sum())
-            structures = int(short['count'].sum())
+            buildings = int(short['count'].sum())
             where = f'In {len(groups)} block group{"s" * (len(groups) != 1)}, '
             sentences = []
             if units:
@@ -3395,12 +3394,12 @@ class HazusEQInventoryCompiler:
                     f'census counts: {units} housing unit{"s" * (units != 1)} found '
                     f'no footprint to hold {"them" if units != 1 else "it"}.'
                 )
-            if structures:
+            if buildings:
                 sentences.append(
                     ('The census' if units else f'{where}the census')
                     + ' counts housing units by the number of units in their '
-                    f'structure, and {structures} of the structures those units '
-                    'need, at the middle of each range, found no footprint.'
+                    f'building, and {buildings} of the buildings those units '
+                    'need, at the middle of each size bin, found no footprint.'
                 )
             if units:
                 sentences.append(
@@ -3423,7 +3422,7 @@ class HazusEQInventoryCompiler:
                     'boundary.'
                 )
             sentences.append(
-                'The log budget_gaps lists the units and structures by block group.'
+                'The log budget_gaps lists the units and buildings by block group.'
             )
             report.note(' '.join(sentences))
         withheld: dict[str, dict[str, str]] = {}

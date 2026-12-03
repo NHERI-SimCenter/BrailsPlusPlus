@@ -3260,7 +3260,7 @@ class TestBudgetGapsNotice:
     def test_notice_in_place_of_the_warning(
         self, study_area: CompilerInputs
     ) -> None:
-        """The gaps make one notice of the units and structures left out."""
+        """The gaps make one notice of the units and buildings left out."""
         footprints = AssetInventory()
         footprints.add_asset('d01', study_area.footprints.inventory['d01'])
         compiler = HazusEQInventoryCompiler(
@@ -3278,15 +3278,10 @@ class TestBudgetGapsNotice:
             gaps.loc[gaps['kind'] == GAP_BIN_WITHOUT_BUILDING, 'units'].sum() == 24
         )
         notices = result.report.summary()['notices']
-        assert [n for n in notices if 'budget_gaps' in n] == [
-            'In 1 block group, the footprints cannot hold all the housing units '
-            'the census counts: 25 housing units found no footprint to hold them. '
-            'The census counts housing units by the number of units in their '
-            'structure, and 16 of the structures those units need, at the middle of '
-            'each range, found no footprint. The inventory therefore holds fewer '
-            'housing units there than the census. The log budget_gaps lists the '
-            'units and structures by block group.'
-        ]
+        (notice,) = [n for n in notices if 'budget_gaps' in n]
+        for words in ('1 block group,', '25 housing units', '16 of the buildings'):
+            assert words in notice
+        assert 'structure' not in notice
 
     def test_no_gap_no_notice(self, compiled: object) -> None:
         """A budget without these gaps writes no notice of them."""

@@ -48,9 +48,9 @@ The caller gives the data of the study area in a ``CompilerInputs``:
 - the points of the National Structure Inventory (NSI), as the NSI reader
   returns them;
 - optionally, three tables of the American Community Survey: B25024, the housing
-  units by the number of units in their structure, per block group; B25034, the
-  housing units by the year their structure was built, per block group and per tract;
-  and B25127, the occupied housing units by year built and structure size, per tract.
+  units by the number of units in their building, per block group; B25034, the
+  housing units by the year their building was built, per block group and per tract;
+  and B25127, the occupied housing units by year built and building size, per tract.
   A table left as ``None`` is read from the Census Data API (see ``s01_footprints``);
 - optionally, the points of the mobile-home parks, which are read from HIFLD where
   they are left as ``None`` (see ``s01_footprints``);
@@ -442,12 +442,12 @@ category ``dropped``, with the diagnosis ``not_selected``, for each dropped
 footprint, both in every world. The budget's logs are ``budget``,
 ``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``. Where the
 footprints of a block group cannot hold the housing units the census counts, or the
-structures those units need, a notice in the report says how many housing units,
-mobile homes included, found no footprint and how many of the structures found none,
+buildings those units need, a notice in the report says how many housing units,
+mobile homes included, found no footprint and how many of the buildings found none,
 in how many block groups and, with a boundary, in how many of them with footprints
 inside it and with how many of those units. The census counts housing units by the
-number of units in their structure, and the structures are those the units need at
-the middle of each range. The log ``budget_gaps`` lists them.
+number of units in their building, and the buildings are those the units need at
+the middle of each size bin. The log ``budget_gaps`` lists them.
 
 ``s05_imputation``
 ~~~~~~~~~~~~~~~~~~

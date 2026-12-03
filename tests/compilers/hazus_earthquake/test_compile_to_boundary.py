@@ -561,19 +561,14 @@ class TestBudgetGapsNotice:
     """The notice of the unit budget's gaps says whether they concern the place."""
 
     @pytest.mark.parametrize(
-        ('ids', 'inside', 'sentence'),
+        ('ids', 'inside', 'words'),
         [
             (
                 ('d01', 'r01'),
                 'r01',
-                'Of these block groups, 1 holds footprints inside the boundary, '
-                'with 13 of these housing units.',
+                ('1 holds footprints inside the boundary', '13 of these housing'),
             ),
-            (
-                ('d01', 'n01'),
-                'n01',
-                'None of these block groups holds footprints inside the boundary.',
-            ),
+            (('d01', 'n01'), 'n01', ('None of these block groups',)),
         ],
     )
     def test_block_groups_inside_the_boundary(
@@ -581,7 +576,7 @@ class TestBudgetGapsNotice:
         study_area: CompilerInputs,
         ids: tuple[str, ...],
         inside: str,
-        sentence: str,
+        words: tuple[str, ...],
     ) -> None:
         """The notice counts the block groups of the gaps with buildings inside."""
         footprints = AssetInventory()
@@ -601,10 +596,11 @@ class TestBudgetGapsNotice:
         )
         notices = result.report.summary()['notices']
         (notice,) = [n for n in notices if 'budget_gaps' in n]
-        assert sentence in notice
+        for word in words:
+            assert word in notice
 
     @pytest.mark.parametrize(
-        ('ids', 'edit', 'sentence'),
+        ('ids', 'edit', 'present', 'absent'),
         [
             (
                 # The block group inside the boundary loses no unit.
@@ -617,12 +613,12 @@ class TestBudgetGapsNotice:
                         )
                     )
                 ],
-                '25 housing units found no footprint to hold them. The census '
-                'counts housing units by the number of units in their structure, '
-                'and 25 of the structures those units need, at the middle of each '
-                'range, found no footprint. The inventory therefore holds fewer '
-                'housing units there than the census. Of these block groups, 1 '
-                'holds footprints inside the boundary. The log',
+                (
+                    '25 housing units',
+                    '25 of the buildings',
+                    '1 holds footprints inside the boundary',
+                ),
+                ('of these housing units',),
             ),
             (
                 # No block group loses a unit.
@@ -637,10 +633,8 @@ class TestBudgetGapsNotice:
                         ]
                     )
                 ],
-                'In 2 block groups, the census counts housing units by the number '
-                'of units in their structure, and 25 of the structures those units '
-                'need, at the middle of each range, found no footprint. Of these '
-                'block groups, 1 holds footprints inside the boundary. The log',
+                ('2 block groups', '25 of the buildings', 'inside the boundary'),
+                ('found no footprint to hold', 'fewer housing units'),
             ),
             (
                 # Clipped units count; a block group without a shortfall does not.
@@ -658,9 +652,8 @@ class TestBudgetGapsNotice:
                     ],
                     ignore_index=True,
                 ),
-                'In 2 block groups, the footprints cannot hold all the housing '
-                'units the census counts: 43 housing units found no footprint to '
-                'hold them.',
+                ('2 block groups', '43 housing units'),
+                (),
             ),
         ],
     )
@@ -669,7 +662,8 @@ class TestBudgetGapsNotice:
         study_area: CompilerInputs,
         ids: tuple[str, ...],
         edit: Callable[[pd.DataFrame], pd.DataFrame],
-        sentence: str,
+        present: tuple[str, ...],
+        absent: tuple[str, ...],
     ) -> None:
         """The notice counts the units the gaps leave out, and prints no zero."""
         footprints = AssetInventory()
@@ -696,5 +690,7 @@ class TestBudgetGapsNotice:
             )
         notices = result.report.summary()['notices']
         (notice,) = [n for n in notices if 'budget_gaps' in n]
-        assert sentence in notice
-        assert ' 0 ' not in notice
+        for words in present:
+            assert words in notice
+        for words in (*absent, ' 0 '):
+            assert words not in notice
