@@ -90,7 +90,7 @@ if TYPE_CHECKING:
 # Purpose label of the per-world order in which dwellings receive bins.
 PURPOSE_UNIT_BUDGET = 'unit_budget'
 
-# The B25024 structure-size bins, by label, with the table lines each sums. The table
+# The B25024 building-size bins, by label, with the table lines each sums. The table
 # and the Hazus occupancy classes the bins take: README.rst beside this module, "The
 # census table and the occupancy classes".
 B25024_BINS = {
@@ -122,7 +122,7 @@ BIN_OF_CLASS = {occupancy: label for label, occupancy in BIN_CLASSES.items()}
 # The B25024 line of mobile homes. Line 011, boat, RV, van, is not used.
 MOBILE_HOME_BIN = '010'
 
-# Labels of the mobile-home bin and of the sum of the structure-size bins in the
+# Labels of the mobile-home bin and of the sum of the building-size bins in the
 # diagnostic and the gaps.
 MOBILE_HOME_LABEL = 'mobile_home'
 TOTAL_LABEL = 'total'
@@ -155,16 +155,16 @@ OUTCOME_NONRESIDENTIAL = 'nonresidential'
 OUTCOME_NO_ACS = 'no_acs'
 OUTCOME_CLAIM = 'claim'
 
-# Kinds of budget gap. A candidate shortfall without a bin counts the structures
-# beyond the number of candidates, and one with a bin the structures of that bin no
+# Kinds of budget gap. A candidate shortfall without a bin counts the buildings
+# beyond the number of candidates, and one with a bin the buildings of that bin no
 # remaining candidate can hold. Units clipped are those of a bin beyond its
-# structures' range, and units over capacity those its dwellings' capacities cannot
+# buildings' range, and units over capacity those its dwellings' capacities cannot
 # hold. Units beyond the census are those the claims hold outside the census count.
 GAP_NO_ACS = 'no_acs'
 GAP_MOBILE_HOME_SHORTFALL = 'mobile_home_shortfall'
 GAP_CANDIDATE_SHORTFALL = 'candidate_shortfall'
-GAP_STRUCTURES_WITHOUT_UNITS = 'structures_without_units'
-GAP_BIN_WITHOUT_STRUCTURE = 'bin_without_structure'
+GAP_BUILDINGS_WITHOUT_UNITS = 'buildings_without_units'
+GAP_BIN_WITHOUT_BUILDING = 'bin_without_building'
 GAP_UNITS_CLIPPED = 'units_clipped'
 GAP_UNITS_OVER_CAPACITY = 'units_over_capacity'
 GAP_UNITS_BEYOND_CENSUS = 'units_beyond_census'
@@ -303,7 +303,7 @@ class UnitBudgetResult(NamedTuple):
             times the margin, and ``outside`` whether the total lies beyond them.
         gaps (pandas.DataFrame):
             The parts of a budget left unplaced, and the block groups without one,
-            with the columns of :data:`GAP_COLUMNS`. ``count`` holds structures, or
+            with the columns of :data:`GAP_COLUMNS`. ``count`` holds buildings, or
             targets for :data:`GAP_NO_ACS`, or claims for
             :data:`GAP_UNITS_BEYOND_CENSUS`. ``units`` holds units. Where a count
             or a unit count differs between worlds, the row holds the largest over
@@ -423,7 +423,7 @@ class _BudgetCall(NamedTuple):
             repeats.
         drawn (dict):
             The claims other than those of :data:`MOBILE_HOME_CLASS`, which take
-            their units in a structure-size bin.
+            their units in a building-size bin.
         priority (frozenset):
             The targets ranked ahead of every other.
         nonresidential (frozenset):
@@ -449,7 +449,7 @@ class ACSUnitBudget:
     Allocate each block group's B25024 residual units to unreached footprints.
 
     The census table B25024 counts a block group's housing units by the number of
-    units in their structure, in the structure-size bins of :data:`B25024_BINS` and a
+    units in their building, in the building-size bins of :data:`B25024_BINS` and a
     mobile-home line. A footprint is reached when an observed record describes it,
     and a reached footprint holds an occupancy class unless it is a claim (below).
     The other footprints, the targets, receive what the counts leave once the reached
@@ -479,7 +479,7 @@ class ACSUnitBudget:
     varies.
 
     What the budget cannot place is recorded in the result's ``gaps``, and
-    ``allocate`` warns where structures found no footprint able to hold them, units
+    ``allocate`` warns where buildings found no footprint able to hold them, units
     exceeded their dwellings' capacity or claims hold units beyond the census, unless
     built with ``warn_gaps=False``. A block group without a B25024 row has no budget:
     its targets are left to the imputer's residential round, and with
@@ -560,7 +560,7 @@ class ACSUnitBudget:
                 The greatest plan area in square feet of a footprint that may become
                 a mobile home. ``None`` sets no greatest area.
             warn_gaps (bool, optional):
-                Whether :meth:`allocate` warns where structures found no footprint
+                Whether :meth:`allocate` warns where buildings found no footprint
                 able to hold them, units found no dwelling with room or claims hold
                 units beyond the census. The gaps are recorded either way.
 
@@ -684,7 +684,7 @@ class ACSUnitBudget:
 
         Warns:
             UserWarning:
-                Once, if a bin's structures found no candidate able to hold them,
+                Once, if a bin's buildings found no candidate able to hold them,
                 its units exceeded its dwellings' capacity, or claims hold units
                 beyond the census, naming the block groups and units concerned,
                 unless the budget was built with ``warn_gaps=False``.
@@ -709,7 +709,7 @@ class ACSUnitBudget:
             )
             raise ValueError(msg)
         # The claims with their occupancy classes once each, and those of them that
-        # take their units in a structure-size bin.
+        # take their units in a building-size bin.
         claims, drawn = {}, {}
         for asset_id, claim in given.items():
             classes = tuple(dict.fromkeys(claim.classes))
@@ -772,11 +772,11 @@ class ACSUnitBudget:
             mobile = self._mobile_homes(call, group)
             reached_units, residual = self._bin_residuals(call, group, mobile)
             candidates = self._candidates(call, group, mobile)
-            structures, dwellings, held, fallback = self._structures(
+            buildings, dwellings, held, fallback = self._buildings(
                 call, group, residual, candidates
             )
             placed = self._assign(
-                call, group, dwellings, structures, held, fallback, residual
+                call, group, dwellings, buildings, held, fallback, residual
             )
             self._settle(call, group, mobile, candidates)
             self._diagnose_bins(call, group, reached_units, placed)
@@ -787,12 +787,12 @@ class ACSUnitBudget:
         beyond = [g for g in gaps if g['kind'] == GAP_UNITS_BEYOND_CENSUS]
         sentences = []
         if over or short:
-            structures = sum(g['count'] for g in short)
+            buildings = sum(g['count'] for g in short)
             units = sum(g['units'] for g in over)
             sentences.append(
                 f'In {len({g["block_group"] for g in over + short})} of the block '
-                f'groups, {structures} structure{"s" * (structures != 1)} found no '
-                f'footprint able to hold {"them" if structures != 1 else "it"} '
+                f'groups, {buildings} building{"s" * (buildings != 1)} found no '
+                f'footprint able to hold {"them" if buildings != 1 else "it"} '
                 f'and up to {units} unit{"s" * (units != 1)} found no dwelling of '
                 "their bin with room, as the result's gaps record under "
                 f'{GAP_CANDIDATE_SHORTFALL} and {GAP_UNITS_OVER_CAPACITY}.'
@@ -1153,7 +1153,7 @@ class ACSUnitBudget:
         self, call: _BudgetCall, group: _BudgetGroup, mobile: set
     ) -> tuple[dict[str, float], dict[str, float]]:
         """
-        Compute each structure-size bin's reached units and residual.
+        Compute each building-size bin's reached units and residual.
 
         Args:
             call (_BudgetCall):
@@ -1233,7 +1233,7 @@ class ACSUnitBudget:
 
         return sorted(candidates, key=rank_key)
 
-    def _structures(
+    def _buildings(
         self,
         call: _BudgetCall,
         group: _BudgetGroup,
@@ -1241,7 +1241,7 @@ class ACSUnitBudget:
         candidates: list,
     ) -> tuple[dict[str, int], list, dict[str, list], dict[Hashable, str]]:
         """
-        Decide each bin's structures, hold its claims and reserve its dwellings.
+        Decide each bin's buildings, hold its claims and reserve its dwellings.
 
         The section "The method" of the README beside this module states the rules.
 
@@ -1257,7 +1257,7 @@ class ACSUnitBudget:
 
         Returns:
             tuple[dict[str, int], list, dict[str, list], dict[Hashable, str]]:
-                The target structures per bin label, the dwellings in the
+                The target buildings per bin label, the dwellings in the
                 candidates' order, the claims each bin holds, and the fallback class
                 of each claim no bin holds, all the same in every world.
         """
@@ -1275,7 +1275,7 @@ class ACSUnitBudget:
             state.record_gap(
                 group.geoid, None, GAP_CANDIDATE_SHORTFALL, wanted - total, math.nan
             )
-        structures = dict(zip(labels, _apportion(needed, total)))
+        buildings = dict(zip(labels, _apportion(needed, total)))
         left, reserved = list(candidates), set()
         held: dict[str, list] = {}
         capacity_of = {a: call.reached_sites[a].capacity for a in drawn}
@@ -1306,19 +1306,19 @@ class ACSUnitBudget:
                     break
                 held[b].append(a)
                 leasts.append(least)
-            wanted_here = max(0, structures[b] - len(held[b]))
+            wanted_here = max(0, buildings[b] - len(held[b]))
             room = max(0, whole - sum(leasts))
             kept = min(wanted_here, room // low)
             if kept < wanted_here:
                 state.record_gap(
                     group.geoid,
                     b,
-                    GAP_STRUCTURES_WITHOUT_UNITS,
+                    GAP_BUILDINGS_WITHOUT_UNITS,
                     wanted_here - kept,
                     math.nan,
                 )
             # The highest-ranked candidates left whose capacity holds the bin's even
-            # share over the structures it can place, then, of those that hold its
+            # share over the buildings it can place, then, of those that hold its
             # least unit count, the targets of priority and then the largest.
             capacity = {a: call.target_sites[a].capacity for a in left}
             count = min(kept, sum(capacity[a] >= low for a in left))
@@ -1336,11 +1336,11 @@ class ACSUnitBudget:
                     kept - len(chosen),
                     math.nan,
                 )
-            structures[b] = len(chosen)
+            buildings[b] = len(chosen)
             reserved.update(chosen)
             left = [a for a in left if a not in reserved]
             if not chosen and not held[b] and whole > 0:
-                state.record_gap(group.geoid, b, GAP_BIN_WITHOUT_STRUCTURE, 0, whole)
+                state.record_gap(group.geoid, b, GAP_BIN_WITHOUT_BUILDING, 0, whole)
         taken = {a for claims in held.values() for a in claims}
         fallback = {}
         for a in drawn:
@@ -1359,14 +1359,14 @@ class ACSUnitBudget:
                 if fitting
                 else _class_of_fewest_units(classes)
             )
-        return structures, [a for a in candidates if a in reserved], held, fallback
+        return buildings, [a for a in candidates if a in reserved], held, fallback
 
     def _assign(  # noqa: C901
         self,
         call: _BudgetCall,
         group: _BudgetGroup,
         dwellings: list,
-        structures: Mapping[str, int],
+        buildings: Mapping[str, int],
         held: Mapping[str, list],
         fallback: Mapping[Hashable, str],
         residual: Mapping[str, float],
@@ -1383,8 +1383,8 @@ class ACSUnitBudget:
                 The block group.
             dwellings (list):
                 The dwellings.
-            structures (Mapping[str, int]):
-                The target structures per bin.
+            buildings (Mapping[str, int]):
+                The target buildings per bin.
             held (Mapping[str, list]):
                 The claims each bin holds.
             fallback (Mapping[Hashable, str]):
@@ -1446,7 +1446,7 @@ class ACSUnitBudget:
                 whole = math.floor(residual[b])
                 top = whole if high is None else high
                 # The claims the census serves at their least unit counts, then a
-                # least unit count for each target structure.
+                # least unit count for each target building.
                 served, left = [], whole
                 for a in sorted(held[b], key=lambda a: (-score[a], str(a))):
                     least, cap, value = _claim_units(
@@ -1459,12 +1459,12 @@ class ACSUnitBudget:
                         state.assign(a, world, occupancy, value)
                         beyond[b][0] += 1
                         beyond[b][1] += value
-                count = structures[b]
+                count = buildings[b]
                 left -= count * low
                 bases = [least for _, least, _ in served] + [low] * count
                 if held[b] and not bases:
                     # Every claim of the bin went beyond the census, and no target
-                    # structure takes the residual.
+                    # building takes the residual.
                     unplaced[b] = max(unplaced[b], left)
                 base, extra = divmod(left, len(bases)) if bases else (0, 0)
                 parts = np.array(
@@ -1492,8 +1492,8 @@ class ACSUnitBudget:
                     dtype=int,
                 )
                 units = np.minimum(cut, limit)
-                # The units above a structure's cap move, in order, to the
-                # structures with room left.
+                # The units above a building's cap move, in order, to the
+                # buildings with room left.
                 room = limit - units
                 excess = int(cut.sum() - units.sum())
                 units += np.clip(excess - (np.cumsum(room) - room), 0, room)
@@ -1513,7 +1513,7 @@ class ACSUnitBudget:
                     max(beyond_most[b][1], beyond[b][1]),
                 )
         for kind, most in (
-            (GAP_BIN_WITHOUT_STRUCTURE, unplaced),
+            (GAP_BIN_WITHOUT_BUILDING, unplaced),
             (GAP_UNITS_CLIPPED, clipped),
             (GAP_UNITS_OVER_CAPACITY, over),
         ):
@@ -1569,7 +1569,7 @@ class ACSUnitBudget:
         placed: Sequence[Mapping[str, tuple[int, int, int]]],
     ) -> None:
         """
-        Compare each structure-size bin and their total with the estimate.
+        Compare each building-size bin and their total with the estimate.
 
         Args:
             call (_BudgetCall):
@@ -1891,7 +1891,7 @@ class _BudgetAllocation:
             kind (str):
                 The kind of gap.
             count (int):
-                The structures concerned, the targets for :data:`GAP_NO_ACS`, or the
+                The buildings concerned, the targets for :data:`GAP_NO_ACS`, or the
                 claims for :data:`GAP_UNITS_BEYOND_CENSUS`.
             units (float):
                 The units concerned, NaN where not counted.

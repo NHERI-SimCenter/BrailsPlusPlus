@@ -109,7 +109,7 @@ from brails.imputers.replacement_cost.replacement_cost_imputer import (
     footprint_gross_area,
 )
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
-    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_BIN_WITHOUT_BUILDING,
     GAP_CANDIDATE_SHORTFALL,
     GAP_UNITS_OVER_CAPACITY,
 )
@@ -3275,7 +3275,7 @@ class TestBudgetGapsNotice:
         # d01, whose capacity is below one unit, takes none of its block group's 24
         # units.
         assert (
-            gaps.loc[gaps['kind'] == GAP_BIN_WITHOUT_STRUCTURE, 'units'].sum() == 24
+            gaps.loc[gaps['kind'] == GAP_BIN_WITHOUT_BUILDING, 'units'].sum() == 24
         )
         notices = result.report.summary()['notices']
         assert [n for n in notices if 'budget_gaps' in n] == [

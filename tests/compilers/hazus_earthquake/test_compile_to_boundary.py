@@ -52,7 +52,7 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
 )
 from brails.constants import YEAR_BUILT_KEY
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
-    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_BIN_WITHOUT_BUILDING,
     GAP_COLUMNS,
     GAP_MOBILE_HOME_SHORTFALL,
     GAP_UNITS_CLIPPED,
@@ -613,7 +613,7 @@ class TestBudgetGapsNotice:
                     ~(
                         (gaps['block_group'] == BG_EAST)
                         & gaps['kind'].isin(
-                            [GAP_BIN_WITHOUT_STRUCTURE, GAP_MOBILE_HOME_SHORTFALL]
+                            [GAP_BIN_WITHOUT_BUILDING, GAP_MOBILE_HOME_SHORTFALL]
                         )
                     )
                 ],
@@ -630,7 +630,7 @@ class TestBudgetGapsNotice:
                 lambda gaps: gaps[
                     ~gaps['kind'].isin(
                         [
-                            GAP_BIN_WITHOUT_STRUCTURE,
+                            GAP_BIN_WITHOUT_BUILDING,
                             GAP_MOBILE_HOME_SHORTFALL,
                             GAP_UNITS_CLIPPED,
                             GAP_UNITS_OVER_CAPACITY,
@@ -651,7 +651,7 @@ class TestBudgetGapsNotice:
                         pd.DataFrame(
                             [
                                 (BG_WEST, '5-9', GAP_UNITS_CLIPPED, 0, 5.0),
-                                (BG_FAR, '5-9', GAP_BIN_WITHOUT_STRUCTURE, 0, 7.0),
+                                (BG_FAR, '5-9', GAP_BIN_WITHOUT_BUILDING, 0, 7.0),
                             ],
                             columns=list(GAP_COLUMNS),
                         ),

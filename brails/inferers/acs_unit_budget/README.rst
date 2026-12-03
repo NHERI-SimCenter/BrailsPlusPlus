@@ -173,9 +173,9 @@ A bin then keeps no more target structures than its share of the structures less
 claims it holds, and no more than its whole residual less its claims' least unit
 counts fills at its least unit count. It also keeps no more than the candidates left
 whose capacity holds that count. The structures the residual cannot fill are recorded
-under ``GAP_STRUCTURES_WITHOUT_UNITS``, and those no candidate left can hold under
+under ``GAP_BUILDINGS_WITHOUT_UNITS``, and those no candidate left can hold under
 ``GAP_CANDIDATE_SHORTFALL``. A bin left with a positive whole residual and neither a
-claim nor a structure is recorded under ``GAP_BIN_WITHOUT_STRUCTURE`` with that
+claim nor a structure is recorded under ``GAP_BIN_WITHOUT_BUILDING`` with that
 residual. Its even share is its whole residual, less its claims' least unit counts,
 over its target structures, rounded up and capped at its greatest unit count. The bin
 reserves one candidate per structure: the highest-ranked of those left whose capacity
@@ -203,7 +203,7 @@ census served and the target structures, the extra units to the first, claims be
 targets. Without claims, these parts are the even split of the whole residual over
 the structures. Where the bin holds claims, the census serves none of them and the
 bin has no target structure, the units left are recorded under
-``GAP_BIN_WITHOUT_STRUCTURE``. Each part is capped at the bin's greatest unit count,
+``GAP_BIN_WITHOUT_BUILDING``. Each part is capped at the bin's greatest unit count,
 or at a claim's least unit count where that is larger, and units the cap removes are
 recorded under ``GAP_UNITS_CLIPPED``.
 
@@ -221,7 +221,7 @@ beyond the census, with the number of those claims, under
 ``GAP_UNITS_BEYOND_CENSUS``.
 
 Every unit of a bin's whole residual is thus placed on a dwelling or on a claim the
-census serves, or recorded under ``GAP_BIN_WITHOUT_STRUCTURE``, ``GAP_UNITS_CLIPPED``
+census serves, or recorded under ``GAP_BIN_WITHOUT_BUILDING``, ``GAP_UNITS_CLIPPED``
 or ``GAP_UNITS_OVER_CAPACITY``. Where a gap's count or units differ between worlds,
 its row holds the largest of each over the worlds. Without claims, none differs.
 

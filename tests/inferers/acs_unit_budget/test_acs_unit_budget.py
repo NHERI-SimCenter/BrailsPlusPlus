@@ -60,11 +60,11 @@ from brails.inferers.acs_unit_budget.acs_unit_budget import (
     BIN_CLASSES,
     BIN_OF_CLASS,
     DIAGNOSTIC_COLUMNS,
-    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_BIN_WITHOUT_BUILDING,
+    GAP_BUILDINGS_WITHOUT_UNITS,
     GAP_CANDIDATE_SHORTFALL,
     GAP_MOBILE_HOME_SHORTFALL,
     GAP_NO_ACS,
-    GAP_STRUCTURES_WITHOUT_UNITS,
     GAP_UNITS_BEYOND_CENSUS,
     GAP_UNITS_CLIPPED,
     GAP_UNITS_OVER_CAPACITY,
@@ -105,7 +105,7 @@ WORLDS = 3
 # The reached footprint of the main fixture the mobile-home rule may reclassify, with
 # the label of its source.
 RELABEL = {'rp': 'nsi'}
-# The fixtures' block groups often hold more structures than candidates, or claims
+# The fixtures' block groups often hold more buildings than candidates, or claims
 # beyond the census, and the tests of the warning catch it themselves.
 pytestmark = [
     pytest.mark.filterwarnings(r'ignore:In \d+ of the block groups:UserWarning'),
@@ -617,10 +617,10 @@ class TestGaps:
     """Every unplaced part of a budget is reported."""
 
     def test_shortfall_and_clipping(self) -> None:
-        """Too few candidates leave structures unplaced and units clipped."""
+        """Too few candidates leave buildings unplaced and units clipped."""
         rows = table({BG_A: {'002': (10, 1)}})
         targets = inventory({'t0': empty(0, 0)})
-        with pytest.warns(UserWarning, match='9 structures found no footprint'):
+        with pytest.warns(UserWarning, match='9 buildings'):
             result = budget(rows, []).allocate(targets, inventory({}))
         gaps = gap_kinds(result)
         assert gaps[(BG_A, None, GAP_CANDIDATE_SHORTFALL)][0] == 9
@@ -631,7 +631,7 @@ class TestGaps:
         """Under warn_gaps=False the gaps are the same and no warning is raised."""
         rows = table({BG_A: {'002': (10, 1)}})
         targets = inventory({'t0': empty(0, 0)})
-        with pytest.warns(UserWarning, match='9 structures found no footprint'):
+        with pytest.warns(UserWarning, match='9 buildings'):
             warned = budget(rows, []).allocate(targets, inventory({}))
         with warnings.catch_warnings():
             warnings.simplefilter('error', UserWarning)
@@ -640,20 +640,20 @@ class TestGaps:
             )
         pd.testing.assert_frame_equal(quiet.gaps, warned.gaps)
 
-    def test_bin_without_structure(self) -> None:
-        """A residual too small for a structure is reported."""
+    def test_bin_without_building(self) -> None:
+        """A residual too small for a building is reported."""
         rows = table({BG_A: {'002': (1, 1), '009': (30, 5)}})
         targets = inventory({'t0': empty(0, 0), 't1': empty(50, 0)})
         result = budget(rows, []).allocate(targets, inventory({}))
-        assert gap_kinds(result)[(BG_A, '50+', GAP_BIN_WITHOUT_STRUCTURE)] == (0, 30)
+        assert gap_kinds(result)[(BG_A, '50+', GAP_BIN_WITHOUT_BUILDING)] == (0, 30)
 
-    def test_structure_without_units(self) -> None:
-        """A structure the bin's whole residual cannot fill is removed."""
+    def test_building_without_units(self) -> None:
+        """A building the bin's whole residual cannot fill is removed."""
         rows = table({BG_A: {'008': (19, 5)}})
         targets = inventory({'t0': empty(0, 0)})
         result = budget(rows, []).allocate(targets, inventory({}))
         gaps = gap_kinds(result)
-        assert gaps[(BG_A, '20-49', GAP_STRUCTURES_WITHOUT_UNITS)][0] == 1
+        assert gaps[(BG_A, '20-49', GAP_BUILDINGS_WITHOUT_UNITS)][0] == 1
         assert features_of(result.imputed) == {}
 
     def test_mobile_home_shortfall(self) -> None:
@@ -1107,7 +1107,7 @@ class TestCapacity:
         with pytest.warns(UserWarning, match='In 1 of the block groups'):
             result = budget(rows, []).allocate(targets, inventory({}), n_worlds=2)
         gaps = gap_kinds(result)
-        # 300 units need 3 structures, of which 2 find a footprint for 50.
+        # 300 units need 3 buildings, of which 2 find a footprint for 50.
         assert gaps[(BG_A, '50+', GAP_CANDIDATE_SHORTFALL)][0] == 1
         assert gaps[(BG_A, '50+', GAP_UNITS_OVER_CAPACITY)] == (0, 300 - 2 * 64)
         features = features_of(result.imputed)
@@ -1216,7 +1216,7 @@ class TestCapacityOrder:
     def test_fallback_places_what_fits(self) -> None:
         """A bin short of dwellings for its share keeps the larger fallback ones."""
         rows = table({BG_A: {'002': (1, 1), '006': (18, 2)}})
-        # Room for 9, 8 and 5 units: the 5-to-9 bin's two structures need 9 each, so
+        # Room for 9, 8 and 5 units: the 5-to-9 bin's two buildings need 9 each, so
         # it takes 9 and 8 and the one-unit bin the 5.
         targets = inventory(
             {'a': empty(0, 0, 16), 'b': empty(100, 0, 15), 'c': empty(200, 0, 12)}
@@ -1414,7 +1414,7 @@ class TestClaims:
         assert (features['a'][OCC], features['b'][OCC]) == ('RES3E', 'RES3D')
 
     def test_fallback_class_of_fewer_units(self) -> None:
-        """Bins of equal structure counts give the fallback class of fewer units."""
+        """Bins of equal building counts give the fallback class of fewer units."""
         rows = table({BG_A: {'004': (2, 1), '006': (7, 1)}})
         reached = inventory(
             {
@@ -1428,7 +1428,7 @@ class TestClaims:
         assert features_of(result.imputed) == {'b': {OCC: 'RES3A', UNITS: 2}}
 
     def test_fallback_class(self) -> None:
-        """A bare RES3 claim no bin serves takes the class with most structures."""
+        """A bare RES3 claim no bin serves takes the class with most buildings."""
         rows = table({BG_A: {'006': (7, 1), '008': (25, 2)}})
         reached = inventory(
             {
@@ -1441,7 +1441,7 @@ class TestClaims:
         result = budget(rows, []).allocate(
             inventory({}), reached, n_worlds=WORLDS, claims=claims
         )
-        # 7 / 7 structures of RES3C against 25 / 34.5 of RES3E.
+        # 7 / 7 buildings of RES3C against 25 / 34.5 of RES3E.
         assert features_of(result.imputed) == {'b': {OCC: 'RES3C', UNITS: 7}}
         assert gap_kinds(result)[(BG_A, '5-9', GAP_UNITS_BEYOND_CENSUS)] == (1, 7)
         alone = budget(table({}), []).allocate(inventory({}), reached, claims=claims)
@@ -1526,7 +1526,7 @@ class TestClaimGaps:
     def test_claims_all_beyond_the_census(
         self, *, with_target: bool, n_worlds: int
     ) -> None:
-        """Census units no claim or target takes are a bin without structure."""
+        """Census units no claim or target takes are a bin without a building."""
         rows = table({BG_A: {'006': (4, 1)}})
         reached = inventory({'c': build_footprint(0, 0, 3000.0)})
         targets = inventory(
@@ -1538,7 +1538,7 @@ class TestClaimGaps:
         # The gap holds the most units left in a world, not their sum over worlds.
         gaps = gap_kinds(result)
         assert gaps[(BG_A, '5-9', GAP_UNITS_BEYOND_CENSUS)] == (1, 7)
-        assert gaps[(BG_A, '5-9', GAP_BIN_WITHOUT_STRUCTURE)] == (0, 4)
+        assert gaps[(BG_A, '5-9', GAP_BIN_WITHOUT_BUILDING)] == (0, 4)
 
     @pytest.mark.parametrize('seed', range(30))
     def test_every_census_unit_placed_or_recorded(self, seed: int) -> None:
@@ -1561,7 +1561,7 @@ class TestClaimGaps:
             )
             claims[f'k{i}'] = UnitClaim(rng.choice(options), rng.choice([1, 1, 4]))
         unplaced = (
-            GAP_BIN_WITHOUT_STRUCTURE,
+            GAP_BIN_WITHOUT_BUILDING,
             GAP_UNITS_CLIPPED,
             GAP_UNITS_OVER_CAPACITY,
         )

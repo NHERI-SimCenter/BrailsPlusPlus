@@ -152,7 +152,7 @@ from brails.imputers.residential_neighbor_year_sampler.residential_neighbor_year
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
     DEFAULT_MH_PARK_RADIUS_M,
     DROP_PROBABILITY,
-    GAP_BIN_WITHOUT_STRUCTURE,
+    GAP_BIN_WITHOUT_BUILDING,
     GAP_CANDIDATE_SHORTFALL,
     GAP_MOBILE_HOME_SHORTFALL,
     GAP_NO_ACS,
@@ -3377,7 +3377,7 @@ class HazusEQInventoryCompiler:
             lost = gaps[
                 gaps['kind'].isin(
                     [
-                        GAP_BIN_WITHOUT_STRUCTURE,
+                        GAP_BIN_WITHOUT_BUILDING,
                         GAP_MOBILE_HOME_SHORTFALL,
                         GAP_UNITS_CLIPPED,
                         GAP_UNITS_OVER_CAPACITY,
