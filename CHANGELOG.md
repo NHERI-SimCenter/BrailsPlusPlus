@@ -26,12 +26,32 @@ compiler runs. The README beside each module describes that module in full.
   therefore accepts only states of that region, within the limits that the section
   "Scope" of its README states. Unless the compiler or the inputs name the state, the
   compiler takes it from the block groups. In that case, it refuses inputs whose
-  block groups lie in two states.
-- **Checks of a local inventory.** `compile` checks a local inventory before any
-  step runs. It refuses an occupancy family as an occupancy class, an unknown
-  occupancy family, and a unit count outside the range of its occupancy class. It
-  also refuses a local inventory that holds accessory buildings, RES2 records with
-  more than one unit or unit counts below 1 on a housing occupancy class.
+  block groups lie in two states. With `merge_stacked`, the compiler first merges the
+  stacked Overture footprints of one building, and the gross area of a merged
+  footprint counts each floor of its parts once. A notice of the report gives the
+  block groups where the footprints cannot hold the housing units the census counts,
+  or the buildings those units need.
+- **Checks of a local inventory.** `compile` checks a local inventory before any step
+  runs. A local record without an occupancy class may state its use in
+  `OccupancyGroup`: `HOUSING`, `RES4`, `RES5`, `RES6` or `NONRESIDENTIAL`. The
+  compiler refuses `RES`, `NONRES`, `HOUSING` or `NONRESIDENTIAL` as an occupancy
+  class, an `OccupancyGroup` outside these five values or one that contradicts the
+  occupancy class, a story count or unit count that is not a whole number of 1 or
+  more, and a unit count outside the range of its housing occupancy class, though a
+  unit count that `NumberOfUnitsIsMinimum` marks as a lower bound may lie below it.
+  It also refuses a local inventory that holds RES2 records with more than one unit
+  or unit counts below 1 on a housing occupancy class.
+- **Story counts in a compilation.** The compiler reads each story count of the
+  footprints and of NSI, and the floor count of each part of a merged footprint, as a
+  whole number of 1 or more. Text that is a plain decimal number is read as that
+  number, a number that is not whole is rounded down, and a value below 1, infinite
+  or not a number is treated as missing. A single-family house (`RES1`) keeps NSI's
+  story count only up to four stories. Above four, it takes the story count of its
+  footprint height, or one drawn as for a building without a story count. A warning
+  counts the story counts changed as they are read, and the log
+  `story_count_corrections` lists them. A notice counts the `RES1` buildings whose
+  NSI story count was above four. The report's summary holds both counts under
+  `story_counts`.
 - **A compilation from a place name** (`CompilerInputs.from_place`,
   `HazusEQInventoryCompiler.compile_place`). The place can be a census place or
   county named with its state, an OpenStreetMap name, a region or a polygon. It gives
@@ -57,17 +77,25 @@ compiler runs. The README beside each module describes that module in full.
   71 West Coast mid-rise and high-rise cells, and `complete_tables=True` fills them.
   A state is given by its full name.
 - **A structure type for a building type the tables give no weight.**
-  `HazusEQStructureTypeInferer` takes `letter_fallback_assets`, the ids of assets
-  that draw from `LETTER_FALLBACKS`. Such a `RES1` asset draws there where the
-  tables give its building type no weight. On the West Coast, a `RES1` of building
-  type S draws `S3` or `S5` with equal weight at Pre-Code and `S3` at later design
-  levels, and one of building type C draws `C2`. `HazusEQInventoryCompiler` passes
-  the ids of the buildings whose building type comes from the local inventory.
+  `HazusEQStructureTypeInferer` takes `trusted_building_type_assets`, the ids of the
+  assets whose building type the caller trusts. These assets draw from
+  `STRUCTURE_TYPE_FALLBACKS`. Such a `RES1` asset draws there where the tables give
+  its building type no weight. On the West Coast, a `RES1` of building type S draws
+  `S3` or `S5` with equal weight at Pre-Code and `S3` at later design levels, and one
+  of building type C draws `C2`. `HazusEQInventoryCompiler` passes the ids of the
+  buildings whose building type comes from the local inventory.
 - **Census and footprint inferers.** `ACSUnitBudget` places the ACS B25024 housing
-  units of a block group on its footprints. `ACSYearBuiltSampler` and
-  `YearBuiltSampler` draw construction years from ACS tables or around a tract
-  median. `StoriesFromHeightInferer` converts a footprint height to a story count,
-  with packaged scales for Overture's height sources.
+  units of a block group on its footprints. Its `allocate` takes claims (`UnitClaim`,
+  also in `brails.inferers`), reached footprints whose unit count the budget sets,
+  and targets to rank first (`priority`) or to keep nonresidential
+  (`nonresidential`). The budget's options bound the plan areas of the footprints
+  that may become mobile homes (`mh_min_area_sqft` and `mh_max_area_sqft`, 450 to
+  4,000 sq ft by default) and turn off its warning of gaps (`warn_gaps`).
+  `ACSYearBuiltSampler` and `YearBuiltSampler` draw construction years from ACS
+  tables or around a tract median. `StoriesFromHeightInferer` converts a footprint
+  height to a story count, with packaged scales for Overture's height sources and for
+  the lidar roof heights of the Statewide Building Footprints for Oregon
+  (`sbfo_1.1_roof_mean`), which give one or two stories.
 - **Per-asset diagnoses** (`brails/inferers/inference_diagnosis.py`). Every inferer
   the compiler runs, except `ACSUnitBudget`, has `check()`, `draw()` and `infer()`.
   `check()` classifies each asset and names the features that would let the inferer
@@ -96,16 +124,20 @@ compiler runs. The README beside each module describes that module in full.
 - **Footprints and asset ids.** `assign_asset_ids` keys footprints by the geohash of
   their centroid. The USA Structures, Microsoft, OpenStreetMap and Overture scrapers
   use it with `'id_scheme': 'geohash'`, but the default stays `'index'`. The geohash
-  scheme also drops footprints under `min_area`, 450 sq ft by default.
-  `StackedFootprintMerge` merges the stacked Overture footprints of one building.
-  `NSIFootprintJoin` joins NSI points to footprints, and it drops none. A footprint
-  that holds several points takes its occupancy class, story count and building type
-  from a point of a housing occupancy class or the occupancy family `RES` first, then
-  of lodging or group quarters, then of any other use. `join` takes
-  `local_occupancy`, the occupancy class or occupancy family of a footprint's local
-  record. A footprint it names takes values only from the points of the same one of
-  these three uses as its local record. The other points inside it stay linked to it
-  and are masked.
+  scheme also drops footprints under `min_area`, 450 sq ft by default
+  (`DEFAULT_MIN_AREA_SQFT` in `brails.constants`). `StackedFootprintMerge` merges the
+  stacked Overture footprints of one building. `NSIFootprintJoin` joins NSI points to
+  footprints, and it drops none. A footprint that holds several points takes its
+  story count and building type from a point of a housing occupancy class first, then
+  of lodging or group quarters, then of any other use. Where it holds housing points,
+  its occupancy class is the count band of their summed unit counts, `RES1` for one
+  unit and `RES3A` to `RES3F` above, except that a lone mobile home (`RES2`) of one
+  unit stays `RES2`; otherwise it takes the occupancy class of the point it takes its
+  story count from. `join` takes `local_occupancy`, the occupancy class of a
+  footprint's local record or, where it has none, its occupancy group (`HOUSING` or
+  `NONRESIDENTIAL`). A footprint it names takes values only from the points of the
+  same one of these three uses as its local record. The other points inside it stay
+  linked to it and are masked.
 - **`AssetInventory`.** `merge` takes each feature from the first source, in an order
   of precedence, that holds a value. It records the source of each feature in
   `SourceString`, which `read_source_string` and `SOURCE_LABELS` read. The inventory
@@ -133,20 +165,6 @@ compiler runs. The README beside each module describes that module in full.
   Berkeley with `filter_to_region` and takes one world. It writes that world for R2D
   with integer ids, the asset type `building` and the class `RES3` in place of
   `RES3A` to `RES3F`.
-- **`StoriesFromHeightInferer` packages a scale for the lidar roof heights of the
-  Statewide Building Footprints for Oregon** as the provider entry
-  `sbfo_1.1_roof_mean`. It was fitted in Clatsop County, gives one or two stories,
-  and gives no story count for a height that reads as three or more.
-- **`ACSUnitBudget` takes `warn_gaps`.** With `warn_gaps=False`, `allocate` records
-  its gaps without a warning, so that the caller can report them.
-- **`ACSUnitBudget.allocate` takes `claims`, `priority` and `nonresidential`.** A
-  claim (`UnitClaim`, also in `brails.inferers`) names a reached footprint whose unit
-  count the budget sets, and whose occupancy class it chooses where the claim allows
-  several. The claim takes its units from the census count of its size bin, or beyond
-  that count where too few units are left. The targets in `nonresidential` never
-  become dwellings or mobile homes, and those in `priority` rank first. The result's
-  log gains the column `priority`, its diagnostic the columns `reserved_units` and
-  `beyond_units`, and its gaps the kind `units_beyond_census`.
 
 ### Changed
 - **Python 3.9 is no longer supported.** BRAILS++ requires Python 3.10, 3.11 or 3.12.
@@ -195,11 +213,6 @@ compiler runs. The README beside each module describes that module in full.
   the tracts fetched so far. When it raises, it writes nothing. A footprint is
   located by the centroid of its exterior rings. An asset on an edge shared by two
   tracts takes the lower GEOID.
-- **With `merge_stacked`, the gross area of a merged footprint counts each floor
-  once.** The gross area of a podium with a tower on part of it no longer takes the
-  tower's story count over the whole podium, and the replacement cost follows the
-  smaller area. The new log `stacked_floors` holds, for each merged footprint whose
-  parts give different floor counts, the plan area that reaches each floor count.
 
 ### Fixed
 - **`read_from_geojson` reads the possible worlds of a file without `n_worlds`** from
@@ -226,31 +239,9 @@ compiler runs. The README beside each module describes that module in full.
 - The NSI basement flag decode was inverted.
 - The Hazus state region mapping lacked Washington and the Northern Mariana Islands.
   Its key `Virgin Islands` is now `U.S. Virgin Islands`, as in the weight tables.
-- **The compiler judges a story count that no Hazus story band covers in the band
-  below, or as one story below one,** when it checks an imputed pair of occupancy
-  class and story count. It judges 3.5 stories as low-rise and 0.5 as one story. The
-  check previously raised an error and stopped the compilation.
 - **`OvertureMapsFootprintScraper.get_footprints` and `KnnImputer` no longer print a
   `Pandas4Warning` under pandas 3.1 or later.** They no longer pass `inplace=True` to
   pandas, which pandas 3.1 deprecates.
-- **`ACSTableScraper.get_table` names the constants `LEVEL_BLOCK_GROUP` and
-  `LEVEL_TRACT`** in its error for any other level, such as the Census Data API's
-  `'block group'`.
-- **The compiler cuts a B25034 table (year built) given in `CompilerInputs` to the
-  rows of the footprints' block groups and tracts**, as it does a table it reads. A
-  missing estimate in another row therefore no longer stops the compilation.
-- **`ACSUnitBudget` makes mobile homes only of footprints of 450 to 4,000 sq ft of
-  plan area**, the defaults of its new arguments `mh_min_area_sqft` and
-  `mh_max_area_sqft`. A footprint under 450 sq ft near a mobile-home park can
-  therefore be dropped.
-- **A compilation reports the gaps of the unit budget in a notice of its report.**
-  The notice gives the block groups where the footprints cannot hold the housing
-  units the census counts, or the structures those units need, how many housing
-  units, mobile homes included, found no footprint, and how many of the structures
-  found none. With a boundary, it says how many of those block groups hold footprints
-  inside it, and how many of the units lie there. A compilation no longer shows the
-  budget's own warning, which named fields of the budget's result. `budget_options`
-  refuses `warn_gaps`, which the compiler sets.
 
 ---
 
