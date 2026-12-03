@@ -97,7 +97,6 @@ from brails.compilers.source_composition import (
     compose_source_parts,
 )
 from brails.constants import (
-    ACCESSORY_BUILDING_KEY,
     AREA_FROM_PARTS,
     AREA_FROM_STORIES,
     BLOCK_GROUP_KEY,
@@ -2257,10 +2256,8 @@ class HazusEQInventoryCompiler:
                 :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` of ``RES`` or
                 ``NONRES``, an ``OccupancyFamily`` outside
                 :data:`RESIDENTIAL_FAMILIES`, :data:`LODGING_FAMILIES` and
-                :data:`NONRESIDENTIAL_FAMILIES`, a record with ``AccessoryBuilding``
-                true, a ``RES2`` record with more than one unit, a unit count below 1
-                on a housing occupancy class, a unit count outside the range of its
-                housing occupancy class, or a record whose id no footprint holds.
+                :data:`NONRESIDENTIAL_FAMILIES`, a unit count outside the range of
+                its housing occupancy class, or a record whose id no footprint holds.
         """
         local = inputs.local
         if not isinstance(local, AssetInventory):
@@ -2336,63 +2333,31 @@ class HazusEQInventoryCompiler:
 
         # Records whose unit count lies outside the range of their housing
         # occupancy class.
-        accessory, multi_unit_res2, below_one, out_of_range = [], [], [], []
+        out_of_range = []
         for asset_id, asset in records:
             features = asset.features
             occupancy = features.get(OCCUPANCY_KEY)
             units = stated_number(features.get(UNITS_KEY))
-            is_accessory = features.get(ACCESSORY_BUILDING_KEY)
-            if isinstance(is_accessory, (bool, np.bool_)) and is_accessory:
-                accessory.append(asset_id)
             if occupancy not in HOUSING_CLASSES or units is None:
                 continue
-            if units < 1:
-                below_one.append(asset_id)
-            elif occupancy == 'RES2':
-                if units > 1:
-                    multi_unit_res2.append(asset_id)
-            else:
-                least, greatest = unit_range(occupancy)
-                flag = features.get(UNITS_IS_MINIMUM_KEY)
-                flagged = isinstance(flag, (bool, np.bool_)) and flag
-                if (greatest is not None and units > greatest) or (
-                    units < least and not flagged
-                ):
-                    out_of_range.append(f'{asset_id} ({occupancy}, {units:.15g})')
-        counts = (
-            (len(accessory), 'record(s) with AccessoryBuilding true'),
-            (len(multi_unit_res2), 'RES2 record(s) with more than one unit'),
-            (
-                len(below_one),
-                'record(s) of a housing occupancy class with a unit count below 1',
-            ),
-        )
-        clauses = [f'{n} {text}' for n, text in counts if n]
-        if clauses:
-            examples = sorted({*accessory, *multi_unit_res2, *below_one})[:10]
-            kinds = (
-                f'{", ".join(clauses[:-1])} and {clauses[-1]}'
-                if len(clauses) > 1
-                else clauses[0]
-            )
-            msg = (
-                'The local inventory holds records this version of BRAILS++ does '
-                f'not read: {kinds}, such as {examples!r}. Leave accessory '
-                'footprints out, give each RES2 footprint one unit, and give no '
-                'housing occupancy class a unit count below 1.'
-            )
-            raise ValueError(msg)
+            least, greatest = unit_range(occupancy)
+            flag = features.get(UNITS_IS_MINIMUM_KEY)
+            flagged = isinstance(flag, (bool, np.bool_)) and flag
+            if (
+                units < 1
+                or (greatest is not None and units > greatest)
+                or (units < least and not flagged)
+            ):
+                out_of_range.append(f'{asset_id} ({occupancy}, {units:.15g})')
         if out_of_range:
             msg = (
                 f'{len(out_of_range)} local record(s) hold a unit count outside the '
                 'range of their occupancy class: '
-                f'{", ".join(out_of_range[:10])}. A unit count on RES1 is 1, a unit '
-                'count on RES3A to RES3F lies in the band of its occupancy class, '
-                'a unit count on a bare RES3 is at least 2, and a unit count '
-                'flagged by NumberOfUnitsIsMinimum is not above the top of the '
-                'band of its occupancy class. Give each record the occupancy class '
-                'whose band holds the unit count, or leave the unit count out '
-                'where the occupancy class is the better value.'
+                f'{", ".join(out_of_range[:10])}. A unit count on RES1 or RES2 '
+                'is 1, a unit count on RES3A to RES3F lies in the band of its '
+                'occupancy class, and a unit count on a bare RES3 is at least 2. A '
+                'unit count flagged by NumberOfUnitsIsMinimum may lie below that '
+                'range, down to 1, but not above it.'
             )
             raise ValueError(msg)
 

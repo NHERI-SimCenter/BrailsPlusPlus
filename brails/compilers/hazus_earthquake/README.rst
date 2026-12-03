@@ -804,21 +804,16 @@ argument.
 Local inputs
 ------------
 
-A local inventory holds values known locally, keyed by the ids of the
-footprints, in one possible world. ``compile`` refuses a local inventory that is not
-an ``AssetInventory`` or holds more than one possible world. It also refuses one that
-holds an asset id that is not a string, a record whose id no footprint holds, or a
-feature of ``RESERVED_LOCAL_FEATURES``, which the compiler reserves for values of its
-own. In each merged inventory the sources take precedence in the
-order of ``PRECEDENCE``: local values first, then the footprints, NSI, the
-derived values (the NSI join's sums and the values later steps compute from a
-building's other features), the imputed values and the drawn values. A local
-value therefore stays in every merged inventory, and no step replaces one
-with a value of its own. There are two exceptions. From ``s11`` on, the
-merged inventory leaves a local ``GrossArea`` out, the output's
-``GrossArea`` is the area of ``s12``, and the local one is kept as
-``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in
-every world, over a local one.
+A local inventory holds values known locally, keyed by the ids of the footprints, in
+one possible world. In each merged inventory the sources take precedence in the order
+of ``PRECEDENCE``: local values first, then the footprints, NSI, the derived values
+(the NSI join's sums and the values later steps compute from a building's other
+features), the imputed values and the drawn values. A local value therefore stays in
+every merged inventory, and no step replaces one with a value of its own. There are
+two exceptions. From ``s11`` on, the merged inventory leaves a local ``GrossArea``
+out, the output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
+``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
+world, over a local one.
 
 ``OccupancyClass`` holds an occupancy class of the Hazus tables, a bare ``RES3``
 included, and ``compile`` refuses a local ``RES`` or ``NONRES`` there. Where a
@@ -829,15 +824,20 @@ building's occupancy class is unknown, ``OccupancyFamily`` can state its use:
 A unit count on a housing occupancy class (``RES1``, ``RES2``, ``RES3`` and ``RES3A``
 to ``RES3F``) lies in the range of that occupancy class: one unit on ``RES1`` and
 ``RES2``, the band of the occupancy class on ``RES3A`` to ``RES3F``, and at least two
-units on a bare ``RES3``. A unit count flagged by ``NumberOfUnitsIsMinimum`` may lie
-below the range, not above it. The compiler refuses a local inventory that holds a
-unit count outside these bounds. A unit count on ``RES4``, ``RES5`` or ``RES6`` is a
-count of rooms or beds and has no range.
+units on a bare ``RES3``. A unit count flagged by ``NumberOfUnitsIsMinimum`` is a
+lower bound, so it may lie below that range but not above it: at least three units
+agrees with ``RES3C``, whose band is 5 to 9 units, while at least two units
+contradicts ``RES1``. A unit count on ``RES4``, ``RES5`` or ``RES6`` is a count of
+rooms or beds and has no range, nor has a unit count on any other occupancy class or
+on a record without one.
 
-The compiler also refuses a local inventory that holds a record with
-``AccessoryBuilding`` true, a ``RES2`` record with more than one unit, or a unit
-count below 1 on a housing occupancy class. A unit count of 0 on a record
-without an occupancy class is accepted.
+``compile`` checks a local inventory before any step runs. It refuses one that is
+not an ``AssetInventory``, holds more than one possible world, an asset id that is
+not a string, a record whose id no footprint holds, or a feature of
+``RESERVED_LOCAL_FEATURES``, which the compiler reserves for values of its own. On a
+record of a housing occupancy class, it also refuses a unit count below 1 or outside
+the range of that occupancy class. Each message says why the local inventory is
+refused.
 
 Some local values act on more than their own feature:
 

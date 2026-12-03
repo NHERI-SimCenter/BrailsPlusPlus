@@ -47,7 +47,6 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     HazusEQInventoryCompiler,
 )
 from brails.constants import (
-    ACCESSORY_BUILDING_KEY,
     OCCUPANCY_FAMILY_KEY,
     OCCUPANCY_KEY,
     STORIES_KEY,
@@ -192,40 +191,6 @@ def test_family_refused() -> None:
         COMPILER._check_inputs(inputs)
 
 
-def test_records_of_the_files_of_2026_11_20() -> None:
-    """Records of the three kinds are refused in one error naming them."""
-    inputs = with_local(
-        {
-            'h01': {ACCESSORY_BUILDING_KEY: True, OCCUPANCY_KEY: 'RES1'},
-            'h02': {OCCUPANCY_KEY: 'RES2', UNITS_KEY: 2},
-            'h03': {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 0},
-            'h05': {OCCUPANCY_KEY: 'RES3', UNITS_KEY: 0},
-            # h04's unit count is outside its range, but the refusal of the records
-            # of the three kinds comes first.
-            'h04': {OCCUPANCY_KEY: 'RES3B', UNITS_KEY: 6},
-        }
-    )
-    message = (
-        'The local inventory holds records this version of BRAILS++ does not read: '
-        '1 record(s) with AccessoryBuilding true, 1 RES2 record(s) with more than '
-        'one unit and 2 record(s) of a housing occupancy class with a unit count '
-        "below 1, such as ['h01', 'h02', 'h03', 'h05']. The local inventory files "
-        'released on 2026-11-20 hold such records.'
-    )
-    with pytest.raises(ValueError, match=re.escape(message)):
-        COMPILER._check_inputs(inputs)
-
-
-def test_records_of_one_kind() -> None:
-    """A kind of record the inventory does not hold has no clause in the message."""
-    inputs = with_local({'h01': {ACCESSORY_BUILDING_KEY: np.True_}, 'h02': {}})
-    message = (
-        "does not read: 1 record(s) with AccessoryBuilding true, such as ['h01']."
-    )
-    with pytest.raises(ValueError, match=re.escape(message)):
-        COMPILER._check_inputs(inputs)
-
-
 def test_zero_units_without_class() -> None:
     """A zero unit count on a record without an occupancy class passes."""
     inputs = with_local(
@@ -237,6 +202,7 @@ def test_zero_units_without_class() -> None:
 @pytest.mark.parametrize(
     'features',
     [
+        {OCCUPANCY_KEY: 'RES2', UNITS_KEY: 1},
         {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 7},
         {OCCUPANCY_KEY: 'RES3F', UNITS_KEY: 400},
         {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: True},
@@ -252,41 +218,39 @@ def test_unit_count_in_range(features: dict[str, Any]) -> None:
     COMPILER._check_inputs(with_local({'h01': features}))
 
 
-def test_unit_count_outside_range() -> None:
+@pytest.mark.parametrize(
+    ('features', 'case'),
+    [
+        ({OCCUPANCY_KEY: 'RES1', UNITS_KEY: 2}, 'RES1, 2'),
+        ({OCCUPANCY_KEY: 'RES2', UNITS_KEY: 2}, 'RES2, 2'),
+        (
+            {OCCUPANCY_KEY: 'RES2', UNITS_KEY: 2, UNITS_IS_MINIMUM_KEY: True},
+            'RES2, 2',
+        ),
+        ({OCCUPANCY_KEY: 'RES3B', UNITS_KEY: 6}, 'RES3B, 6'),
+        ({OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 4}, 'RES3C, 4'),
+        ({OCCUPANCY_KEY: 'RES3', UNITS_KEY: 1}, 'RES3, 1'),
+        (
+            {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 2, UNITS_IS_MINIMUM_KEY: True},
+            'RES1, 2',
+        ),
+        (
+            {OCCUPANCY_KEY: 'RES3A', UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: True},
+            'RES3A, 3',
+        ),
+        ({OCCUPANCY_KEY: 'RES3A', UNITS_KEY: 1234567}, 'RES3A, 1234567'),
+        ({OCCUPANCY_KEY: 'RES1', UNITS_KEY: 0}, 'RES1, 0'),
+        (
+            {OCCUPANCY_KEY: 'RES3', UNITS_KEY: 0, UNITS_IS_MINIMUM_KEY: True},
+            'RES3, 0',
+        ),
+    ],
+)
+def test_unit_count_outside_range(features: dict[str, Any], case: str) -> None:
     """A unit count outside the range of its occupancy class is refused and named."""
-    inputs = with_local(
-        {
-            'h01': {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 2},
-            'h02': {OCCUPANCY_KEY: 'RES3B', UNITS_KEY: 6},
-            'h03': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 4},
-            'h04': {OCCUPANCY_KEY: 'RES3', UNITS_KEY: 1},
-            'h05': {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 2, UNITS_IS_MINIMUM_KEY: True},
-            'h06': {
-                OCCUPANCY_KEY: 'RES3A',
-                UNITS_KEY: 3,
-                UNITS_IS_MINIMUM_KEY: True,
-            },
-            'h07': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 7},
-            'h08': {OCCUPANCY_KEY: 'RES3A', UNITS_KEY: 1234567},
-        }
-    )
-    message = (
-        '7 local record(s) hold a unit count outside the range of their occupancy '
-        'class: h01 (RES1, 2), h02 (RES3B, 6), h03 (RES3C, 4), h04 (RES3, 1), '
-        'h05 (RES1, 2), h06 (RES3A, 3), h08 (RES3A, 1234567). A unit count on RES1 '
-        'is 1'
-    )
-    with pytest.raises(ValueError, match=re.escape(message)) as refusal:
-        COMPILER._check_inputs(inputs)
-    assert 'Give each record the occupancy class' in str(refusal.value)
-
-
-@pytest.mark.parametrize('flag', ['True', 1, np.nan])
-def test_accessory_flag_not_a_bool(flag: Any) -> None:
-    """An AccessoryBuilding value that is not a bool reads as false."""
-    COMPILER._check_inputs(
-        with_local({'h01': {ACCESSORY_BUILDING_KEY: flag, OCCUPANCY_KEY: 'RES1'}})
-    )
+    message = f'outside the range of their occupancy class: h01 ({case})'
+    with pytest.raises(ValueError, match=re.escape(message)):
+        COMPILER._check_inputs(with_local({'h01': features, 'h02': {}}))
 
 
 @pytest.mark.parametrize('flag', ['True', 1, np.nan])
