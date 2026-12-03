@@ -2626,11 +2626,7 @@ class HazusEQInventoryCompiler:
                 merged.id_log,
                 columns=['position', 'geohash', 'area_m2', 'rank', 'id', 'reason'],
             )
-            # The rows of stacked_floors: for a merged footprint whose parts give
-            # two or more floor counts (num_floors, or else the story count of the
-            # part's height), the plan area of the parts that reach each count
-            # (README.rst, s01). The inferer is built as s03 builds its own, so that
-            # a part's height gives the story count s03 would give it.
+            # The same inferer as s03's, so a part's height gives s03's story count.
             inferer = StoriesFromHeightInferer(length_unit=inputs.height_unit)
             floor_rows = []
             stacked = merged.parts[merged.parts['rule'] == RULE_STACKED]
@@ -4451,9 +4447,9 @@ class HazusEQInventoryCompiler:
         for asset_id, asset in view.get_world_realization(world).inventory.items():
             area, area_source = footprint_gross_area(asset_id, asset)
             if area_source == AREA_FROM_STORIES and asset_id in floors:
-                # Each row's area times the floors from the previous row's count to
-                # its own, both capped at the story count. The last row's area runs
-                # up to the story count.
+                # Each row's area times its floors above the row below. The story
+                # count caps every row and is the top of the last, whatever the
+                # parts' floor counts.
                 stories = asset.features[STORIES_KEY]
                 levels = [min(c, stories) for c, _ in floors[asset_id][:-1]]
                 levels.append(stories)

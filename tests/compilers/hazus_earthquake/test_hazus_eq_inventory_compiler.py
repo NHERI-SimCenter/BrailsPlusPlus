@@ -2942,11 +2942,10 @@ class TestLastSteps:
             )
         if podium_floors is not None:
             footprints.inventory['p01'].features[NUM_FLOORS_KEY] = podium_floors
-        # Two towers on the podium p01, whose height gives 4 stories: t01, whose
-        # height gives 9, and t02, whose height gives no story count without sources.
-        # t01c, a second drawing of t01 half a meter east without a height, is
-        # dropped as a copy and is no part. So is c01b, a second drawing of c01 whose
-        # height gives 2 stories where c01's gives 1.
+        # The heights give the podium p01 4 stories, its tower t01 9 and its tower
+        # t02 none, since t02 has no sources. t01c and c01b, second drawings of t01
+        # and c01, are dropped as copies, so c01 keeps the 1 story of its height
+        # where c01b's height would give 2.
         x, y, side, height, sources = FOOTPRINTS['p01']
         for asset_id, ring, part_height, part_sources in (
             ('t01', square(x + side - 9.5, y, 10), height + 68.0, sources),
