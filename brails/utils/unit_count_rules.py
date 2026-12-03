@@ -47,6 +47,7 @@ Housing unit counts, occupancy classes, occupancy groups and occupancy tiers.
 from __future__ import annotations
 
 import math
+import sys
 
 import numpy as np
 
@@ -130,13 +131,13 @@ def stated_number(value: object) -> float | int | None:
 
     Returns:
         float or int or None:
-            The value itself where it is a finite int or float (a bool is not),
-            otherwise None.
+            The value itself where it is an int or float within the finite range
+            of a float (a bool is not), otherwise None.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float, np.number)):
         return None
     number = value.item() if isinstance(value, np.number) else value
-    return number if math.isfinite(number) else None
+    return number if abs(number) <= sys.float_info.max else None
 
 
 def count_band(units: float) -> str:

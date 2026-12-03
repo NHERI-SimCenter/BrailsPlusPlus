@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -203,15 +204,54 @@ def test_group_agrees_with_class(features: dict[str, Any]) -> None:
     COMPILER._check_inputs(with_local({'h01': features}))
 
 
-def test_zero_units_without_class() -> None:
-    """A zero unit count on a record without an occupancy class passes."""
-    inputs = with_local(
-        {
-            'h01': {UNITS_KEY: 0},
-            'h02': {UNITS_KEY: 0, OCCUPANCY_GROUP_KEY: 'HOUSING'},
-        }
-    )
-    COMPILER._check_inputs(inputs)
+@pytest.mark.parametrize('key', [STORIES_KEY, UNITS_KEY])
+@pytest.mark.parametrize(
+    'value', [1, 2, 2.0, np.int64(3), np.float64(4.0), None, math.nan, '', 'NA']
+)
+def test_whole_count(key: str, value: Any) -> None:
+    """A whole story or unit count of 1 or more, or a missing one, passes."""
+    COMPILER._check_inputs(with_local({'h01': {key: value}, 'h02': {}}))
+
+
+@pytest.mark.parametrize(
+    ('key', 'noun'), [(STORIES_KEY, 'story count'), (UNITS_KEY, 'unit count')]
+)
+@pytest.mark.parametrize(
+    'value',
+    [
+        0,
+        -1,
+        0.5,
+        1.5,
+        math.inf,
+        pytest.param(2**1024, id='2**1024'),
+        'x',
+        '2',
+        'nan',
+        True,
+        np.True_,
+    ],
+)
+def test_count_not_whole(key: str, noun: str, value: Any) -> None:
+    """A story or unit count that is not a whole number of 1 or more is refused."""
+    with pytest.raises(ValueError, match=f'{noun} that is not a whole number.*h01'):
+        COMPILER._check_inputs(with_local({'h01': {key: value}, 'h02': {}}))
+
+
+@pytest.mark.parametrize(
+    'features',
+    [
+        {UNITS_KEY: 0},
+        {OCCUPANCY_KEY: 'COM1', UNITS_KEY: 0},
+        {OCCUPANCY_GROUP_KEY: 'NONRESIDENTIAL', UNITS_KEY: 0},
+        {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 0},
+        {OCCUPANCY_KEY: 'RES3', UNITS_KEY: 0, UNITS_IS_MINIMUM_KEY: True},
+    ],
+)
+def test_zero_units_on_any_record(features: dict[str, Any]) -> None:
+    """A unit count below 1 is refused whatever the occupancy class or group."""
+    with pytest.raises(ValueError, match='not a whole number of 1 or more: h01'):
+        COMPILER._check_inputs(with_local({'h01': features}))
 
 
 @pytest.mark.parametrize(
@@ -255,11 +295,6 @@ def test_unit_count_in_range(features: dict[str, Any]) -> None:
             'RES3A, 3',
         ),
         ({OCCUPANCY_KEY: 'RES3A', UNITS_KEY: 1234567}, 'RES3A, 1234567'),
-        ({OCCUPANCY_KEY: 'RES1', UNITS_KEY: 0}, 'RES1, 0'),
-        (
-            {OCCUPANCY_KEY: 'RES3', UNITS_KEY: 0, UNITS_IS_MINIMUM_KEY: True},
-            'RES3, 0',
-        ),
     ],
 )
 def test_unit_count_outside_range(features: dict[str, Any], case: str) -> None:
@@ -269,13 +304,23 @@ def test_unit_count_outside_range(features: dict[str, Any], case: str) -> None:
         COMPILER._check_inputs(with_local({'h01': features, 'h02': {}}))
 
 
-@pytest.mark.parametrize('flag', ['True', 1, np.nan])
+@pytest.mark.parametrize('flag', ['True', 'false', 1, 0])
 def test_minimum_flag_not_a_bool(flag: Any) -> None:
-    """A NumberOfUnitsIsMinimum value that is not a bool reads as false."""
+    """A NumberOfUnitsIsMinimum that is present and not a bool is refused."""
+    inputs = with_local(
+        {'h01': {UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: flag}, 'h02': {}}
+    )
+    with pytest.raises(ValueError, match='neither true nor false: h01'):
+        COMPILER._check_inputs(inputs)
+
+
+@pytest.mark.parametrize('flag', [None, np.nan, '', False, np.False_])
+def test_minimum_flag_missing_or_false(flag: Any) -> None:
+    """A missing or false NumberOfUnitsIsMinimum leaves the whole range to check."""
     inputs = with_local(
         {'h01': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: flag}}
     )
-    with pytest.raises(ValueError, match=re.escape('h01 (RES3C, 3)')):
+    with pytest.raises(ValueError, match=re.escape('outside the range')):
         COMPILER._check_inputs(inputs)
 
 

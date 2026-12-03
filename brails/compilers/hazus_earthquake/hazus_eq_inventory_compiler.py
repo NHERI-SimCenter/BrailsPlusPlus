@@ -581,9 +581,9 @@ class CompilerInputs(NamedTuple):
             possible world. They take precedence over every other source and are
             never changed. They may hold no feature of
             :data:`RESERVED_LOCAL_FEATURES`, and the occupancy classes, occupancy
-            groups and unit counts they hold must pass the checks that the
-            README's section "Local inputs" lists. Not accepted when the compiler
-            merges stacked footprints.
+            groups, story counts, unit counts and ``NumberOfUnitsIsMinimum`` values
+            they hold must pass the checks that the README's section "Local inputs"
+            lists. Not accepted when the compiler merges stacked footprints.
         study_area (str):
             A label of the study area for the report, such as a FIPS code.
         height_unit (str):
@@ -2256,8 +2256,10 @@ class HazusEQInventoryCompiler:
                 :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` of ``RES``,
                 ``NONRES``, ``HOUSING`` or ``NONRESIDENTIAL``, an ``OccupancyGroup``
                 outside :data:`OCCUPANCY_GROUPS` or one that contradicts the
-                record's ``OccupancyClass``, a unit count outside the range of its
-                housing occupancy class, or a record whose id no footprint holds.
+                record's ``OccupancyClass``, a story count or unit count that is not
+                a whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is not
+                a bool, a unit count outside the range of its housing occupancy
+                class, or a record whose id no footprint holds.
         """
         local = inputs.local
         if not isinstance(local, AssetInventory):
@@ -2342,6 +2344,32 @@ class HazusEQInventoryCompiler:
                 f'{", ".join(contradictions[:10])}.'
             )
             raise ValueError(msg)
+        for key, noun in ((STORIES_KEY, 'story count'), (UNITS_KEY, 'unit count')):
+            not_whole = []
+            for asset_id, asset in records:
+                value = asset.features.get(key)
+                if is_missing_value(value):
+                    continue
+                number = stated_number(value)
+                if number is None or number < 1 or number % 1:
+                    not_whole.append(f'{asset_id} ({value!r})')
+            if not_whole:
+                msg = (
+                    f'{len(not_whole)} local record(s) hold a {noun} that is not a '
+                    f'whole number of 1 or more: {", ".join(not_whole[:10])}.'
+                )
+                raise ValueError(msg)
+        not_bools = []
+        for asset_id, asset in records:
+            flag = asset.features.get(UNITS_IS_MINIMUM_KEY)
+            if not is_missing_value(flag) and not isinstance(flag, (bool, np.bool_)):
+                not_bools.append(f'{asset_id} ({flag!r})')
+        if not_bools:
+            msg = (
+                f'{len(not_bools)} local record(s) hold a NumberOfUnitsIsMinimum '
+                f'that is neither true nor false: {", ".join(not_bools[:10])}.'
+            )
+            raise ValueError(msg)
 
         # Records whose unit count lies outside the range of their housing
         # occupancy class.
@@ -2355,10 +2383,8 @@ class HazusEQInventoryCompiler:
             least, greatest = unit_range(occupancy)
             flag = features.get(UNITS_IS_MINIMUM_KEY)
             flagged = isinstance(flag, (bool, np.bool_)) and flag
-            if (
-                units < 1
-                or (greatest is not None and units > greatest)
-                or (units < least and not flagged)
+            if (greatest is not None and units > greatest) or (
+                units < least and not flagged
             ):
                 out_of_range.append(f'{asset_id} ({occupancy}, {units:.15g})')
         if out_of_range:
@@ -2369,7 +2395,7 @@ class HazusEQInventoryCompiler:
                 'is 1, a unit count on RES3A to RES3F lies in the band of its '
                 'occupancy class, and a unit count on a bare RES3 is at least 2. A '
                 'unit count flagged by NumberOfUnitsIsMinimum may lie below that '
-                'range, down to 1, but not above it.'
+                'range, not above it.'
             )
             raise ValueError(msg)
 
