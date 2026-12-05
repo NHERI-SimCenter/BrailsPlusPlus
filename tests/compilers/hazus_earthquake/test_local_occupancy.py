@@ -398,8 +398,6 @@ def test_targets(compiled: CompilationResult) -> None:
             assert outcome(compiled, asset_id, world)[0] not in UNIT_COUNT_CLASSES
     # Lodging and group quarters are reached through their occupancy class.
     assert not {'u10', 'u13'} & set(log.index)
-    dropped = set(compiled.freeze.read('s04_dropped').inventory)
-    assert not dropped & set(RECORDS)
 
 
 def test_nonresidential_target(compiled: CompilationResult) -> None:

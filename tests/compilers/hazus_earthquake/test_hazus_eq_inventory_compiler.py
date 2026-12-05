@@ -72,7 +72,6 @@ from brails.constants import (
     BLOCK_GROUP_KEY,
     BUILDING_TYPE_KEY,
     DESIGN_LEVEL_KEY,
-    DROPPED_KEY,
     EXCLUDED_KEY,
     FOOTPRINT_DATASETS_KEY,
     FOOTPRINT_PROVENANCE_FEATURES,
@@ -173,7 +172,6 @@ FREEZE_ORDER = (
     's02_withheld',
     's03_story_counts',
     's03_withheld',
-    's04_dropped',
     's04_withheld',
     's04_withheld_join',
     's04_unit_budget',
@@ -375,6 +373,12 @@ class TestConstructor:
             ({'budget_options': {'imputer': None}}, TypeError, 'imputer'),
             ({'budget_options': {'radius': 1}}, TypeError, 'radius'),
             ({'budget_options': {'warn_gaps': True}}, TypeError, 'warn_gaps'),
+            ({'budget_options': {'threshold_sqft': 900.0}}, TypeError, 'threshold'),
+            (
+                {'budget_options': {'drop_without_acs': True}},
+                TypeError,
+                'drop_without',
+            ),
             ({'sampler_options': {'world': 1}}, TypeError, 'world'),
             (
                 {'sampler_options': {'block_group_key': 'x'}},
@@ -394,12 +398,12 @@ class TestConstructor:
         compiler = HazusEQInventoryCompiler(
             seismic_zone='4',
             imputer_options={'k': 7},
-            budget_options={'threshold_sqft': 900.0},
+            budget_options={'moe_factor': 1.0},
             sampler_options={'smoothing': 5.0},
         )
         assert isinstance(compiler.seed, int)
         assert dict(compiler.imputer_options) == {**DEFAULT_IMPUTER_OPTIONS, 'k': 7}
-        assert dict(compiler.budget_options) == {'threshold_sqft': 900.0}
+        assert dict(compiler.budget_options) == {'moe_factor': 1.0}
         assert dict(compiler.sampler_options) == {'smoothing': 5.0}
         assert dict(
             HazusEQInventoryCompiler(seismic_zone='4').imputer_options
@@ -1312,7 +1316,7 @@ class TestStoriesUnitsAndImputation:
             n_worlds=1,
             projected_crs=METRIC_CRS,
             imputer_options={'k': 7},
-            budget_options={'threshold_sqft': 900.0},
+            budget_options={'moe_factor': 1.0},
         )
         imputer = mock.Mock(wraps=hc.ObservedDonorImputer)
         budget = mock.Mock(wraps=hc.ACSUnitBudget)
@@ -1325,7 +1329,8 @@ class TestStoriesUnitsAndImputation:
             'seed': 5,
         }
         assert budget.call_args.kwargs['seed'] == 5
-        assert budget.call_args.kwargs['threshold_sqft'] == 900.0
+        assert budget.call_args.kwargs['moe_factor'] == 1.0
+        assert budget.call_args.kwargs['threshold_sqft'] == 0
 
     def test_stories(self, compiled: object) -> None:
         """The height count fills a missing count and replaces NSI's off RES1."""
@@ -1527,39 +1532,37 @@ class TestStoriesUnitsAndImputation:
         assert not validate('a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 4})
         assert validate('a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1})
 
-    def test_every_footprint_dropped(
-        self, study_area: CompilerInputs, tmp_path: Path
+    def test_a_budget_drop_raises(
+        self, study_area: CompilerInputs, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A run that drops every footprint writes the report rows of every world."""
-        # d01 alone: a small footprint far from the mobile-home park, which the
-        # budget drops.
-        footprints = AssetInventory()
-        footprints.add_asset('d01', study_area.footprints.inventory['d01'])
-        result = HazusEQInventoryCompiler(
-            seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
-        ).compile(study_area._replace(footprints=footprints, local=None))
-        assert not result.inventory.inventory
-        result.write(tmp_path / 'empty.geojson')
-        summary = json.loads(
-            (tmp_path / 'empty_report_summary.json').read_text(encoding='utf-8')
+        """A footprint the unit budget drops stops the run."""
+        real = hc.ACSUnitBudget.allocate
+        monkeypatch.setattr(
+            hc.ACSUnitBudget,
+            'allocate',
+            lambda budget, *args, **kwargs: real(budget, *args, **kwargs)._replace(
+                dropped=('d01',)
+            ),
         )
-        assert summary['worlds'] == {'computed': 3, 'written': [0, 1, 2]}
-        exclusions = pd.read_parquet(tmp_path / 'empty_report_exclusions.parquet')
-        assert sorted(exclusions['world']) == [0, 1, 2]
-        assert set(exclusions['category']) == {'dropped'}
-        assert written(tmp_path / 'empty.geojson') == {}
+        compiler = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+        )
+        with pytest.raises(RuntimeError, match='dropped 1 footprint'):
+            compiler.compile(study_area)
 
-    def test_dropped(self, compiled: object) -> None:
-        """A small footprint far from the mobile-home park, with no occupancy class, is dropped."""
+    def test_small_footprint_kept(self, compiled: object) -> None:
+        """A small footprint without a dwelling takes an occupancy class outside RES1 to RES3F."""
         result = compiled(n_worlds=3)
-        assert 'd01' not in result.inventory.inventory
+        log = result.logs['budget']
+        # d01 lies under the budget's default threshold of 1,000 sq ft.
+        assert (log.loc[log['asset_id'] == 'd01', 'plan_area_sqft'] < 1000).all()
+        assert 'd01' in set(result.logs['budget_nonresidential']['asset_id'])
+        for world in range(3):
+            features = features_in(result.inventory, world)['d01']
+            assert features[OCCUPANCY_KEY] not in UNIT_COUNT_CLASSES
         rows = result.report.exclusions
-        rows = rows[rows['asset_id'] == 'd01']
-        # It is dropped in every world.
-        assert sorted(rows['world']) == [0, 1, 2]
-        assert set(rows['category']) == {'dropped'}
-        assert set(rows['stage']) == {'s04_unit_budget'}
-        assert set(rows['diagnosis']) == {'not_selected'}
+        assert 's04_unit_budget' not in set(rows['stage'])
+        assert 'dropped' not in set(rows['category'])
 
     def test_local_values_unchanged(self, compiled: object) -> None:
         """No local value is withheld or replaced, the mobile-home rule's included."""
@@ -1600,11 +1603,6 @@ class TestStoriesUnitsAndImputation:
         result = compiled(n_worlds=3)
         read = result.freeze.read
         kept = set(result.inventory.inventory)
-        assert set(read('s04_dropped').inventory) == {'d01'}
-        assert all(
-            a.features == {DROPPED_KEY: True}
-            for a in read('s04_dropped').inventory.values()
-        )
         assert {
             (key, value)
             for asset in read('s03_withheld').inventory.values()
@@ -1643,7 +1641,6 @@ class TestStoriesUnitsAndImputation:
         for stage in (
             's03_story_counts',
             's03_withheld',
-            's04_dropped',
             's04_withheld',
             's04_unit_budget',
             's05_imputation',

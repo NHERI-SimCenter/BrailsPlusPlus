@@ -202,13 +202,10 @@ From ``s06`` on, a step that cannot complete a building in a world, or finds it
 inconsistent, excludes it from that world. Steps ``s08``, ``s09``, ``s10`` and
 ``s11`` then skip the building in that world. The other steps compute their
 values for it as for any building, and ``s15`` leaves the computed gross area
-and replacement cost out of its output. Earlier, ``s04`` drops footprints from
-every world: a small footprint that becomes no dwelling, as the subsection
-``s04_unit_budget`` states. A dropped footprint is not in the compiled
-inventory. The report files each exclusion under one of the categories that the
-section "Exclusion categories" of ``brails/compilers/README.rst`` defines, with
-a diagnosis, as that section states. The subsections below name the diagnosis
-of each exclusion.
+and replacement cost out of its output. The report files each exclusion under
+one of the categories that the section "Exclusion categories" of
+``brails/compilers/README.rst`` defines, with a diagnosis, as that section
+states. The subsections below name the diagnosis of each exclusion.
 
 The run
 -------
@@ -453,36 +450,42 @@ already have an occupancy class, as ``brails/inferers/acs_unit_budget/README.rst
 states. Near a mobile-home park point, it makes some footprints mobile homes. It
 converts only targets and footprints whose single-family occupancy class came from
 NSI or the join, other than claims. It gives other targets a residential occupancy
-class and a unit count, and it drops the small targets that it does not make
+class and a unit count, and it passes on the targets that it does not make
 dwellings. With a local inventory, the step names two kinds of target: records that
 state no use and records of the group ``NONRESIDENTIAL``, each without an NSI
 occupancy class. The budget ranks the first ahead of every other target, and it never
-makes the second dwellings or drops them. To judge how many units a footprint can
-hold, the budget takes its gross area to be its ``GrossArea`` where that is a
-positive number, a local one included, otherwise its plan area times its story count
-where that is a positive number, and otherwise its plan area alone. A local gross
-area can therefore change the occupancy classes and unit counts this step gives and
-the draws of the steps after it.
+makes the second dwellings. To judge how many units a footprint can hold, the budget
+takes its gross area to be its ``GrossArea`` where that is a positive number, a local
+one included, otherwise its plan area times its story count where that is a positive
+number, and otherwise its plan area alone. A local gross area can therefore change
+the occupancy classes and unit counts this step gives and the draws of the steps
+after it.
 
-In a block group with B25024 counts, the same targets become dwellings, and
-the same targets are dropped, in every world. Which dwelling receives which
-occupancy class can still differ between worlds. In a block group without
-these counts, the budget decides no target's residential status. ``s05``
-decides it in each world, so it can differ between worlds. In such a block
-group the budget drops a target only under its option ``drop_without_acs``,
-and then only a small target whose residential probability is below
-``DROP_PROBABILITY``.
+The compiler gives the budget a ``threshold_sqft`` of 0, and ``budget_options`` may
+hold neither ``threshold_sqft`` nor ``drop_without_acs``, so the budget drops no
+footprint, whatever its plan area. In a block group with B25024 counts, a small
+footprint that the budget makes no dwelling is passed on like a larger one, and
+``s05_imputation`` gives it the occupancy class of a donor outside ``RES1`` to
+``RES3F``, with the story count it lacks. Small footprints without a dwelling
+therefore stay in the compiled inventory as buildings without housing units, of a
+lodging or nonresidential occupancy class. Many of them are accessory buildings,
+such as garages and sheds, which a compilation cannot tell apart from other small
+nonresidential buildings by their plan area alone.
 
-The step freezes three stages, and a fourth with a local inventory. ``s04_dropped``
-is the record of the dropped footprints, which leave every source and every world.
-``s04_withheld`` is the record of the occupancy classes the mobile-home rule replaces
-and of the local values that a claim replaces, each withheld from its source, and
+In a block group with B25024 counts, the same targets become dwellings in every
+world. Which dwelling receives which occupancy class can still differ between
+worlds. In a block group without these counts, the budget decides no target's
+residential status. ``s05`` decides it in each world, so it can differ between
+worlds.
+
+The step freezes two stages, and a third with a local inventory. ``s04_withheld`` is
+the record of the occupancy classes the mobile-home rule replaces and of the local
+values that a claim replaces, each withheld from its source, and
 ``s04_withheld_join`` the record of the join's values that a claim replaces.
 ``s04_unit_budget`` is a part of the ``imputed`` source and holds the budget's values
 in each world. The report holds a ``withheld`` row under ``s04_unit_budget`` for each
-replaced value, and a row in the category ``dropped``, with the diagnosis
-``not_selected``, for each dropped footprint, both in every world. The budget's logs
-are ``budget``, ``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``.
+replaced value, in every world. The budget's logs are ``budget``,
+``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``.
 Where the footprints of a block group cannot hold the housing units the census
 counts, or the buildings those units need, a notice in the report says how many
 housing units, mobile homes included, found no footprint and how many of the
@@ -504,11 +507,11 @@ story count, except a claim whose occupancy class the budget replaces, such as a
 ``RES3``, since that occupancy class is not known before the budget. A claim donates
 no unit count, since its unit count before the budget is missing or a minimum. Nor
 does a donor whose occupancy class is not a residential occupancy class, since its
-unit count counts rooms, beds or nothing the compiler reads. Every other footprint
-the budget kept is a target. ``ObservedDonorImputer``, with the settings of "The
-imputer's settings" above, copies each of those three features that a target lacks
-from one observed donor in each world, as the section "Donors" of
-``brails/compilers/README.rst`` describes. For a target whose residential status the
+unit count counts rooms, beds or nothing the compiler reads. Every other footprint is
+a target. ``ObservedDonorImputer``, with the settings of "The imputer's settings"
+above, copies each of those three features that a target lacks from one observed
+donor in each world, as the section "Donors" of ``brails/compilers/README.rst``
+describes. For a target whose residential status the
 budget decided, the imputer takes that status from the budget. For the other targets,
 the imputer's own status round decides it, in each world: a first draw from the
 donors within the cap that gives the target a residential status. The imputer checks
@@ -848,9 +851,9 @@ freezing" of ``brails/compilers/README.rst`` defines:
   ``s07_pair_redraw`` and ``s09_nonresidential_year`` (``imputed``), and
   ``s06_residential_year``, ``s08_structure`` and ``s10_nonresidential_structure``
   (``drawn``).
-- Records: ``s04_dropped``, the dropped footprints, and the records of
-  withheld values ``s02_withheld``, ``s03_withheld``, ``s04_withheld``,
-  ``s04_withheld_join``, ``s07_withheld`` and the six frozen right after ``s10``.
+- Records: the records of withheld values ``s02_withheld``, ``s03_withheld``,
+  ``s04_withheld``, ``s04_withheld_join``, ``s07_withheld`` and the six frozen right
+  after ``s10``.
 - Views: ``s05_view``, ``s08_view`` and ``s15_output``, the compiled
   inventory.
 - Computed stages, whose values no merge takes: ``s05_donors``, the donors
@@ -1073,8 +1076,8 @@ class.
      - that occupancy class. A unit count is kept and not read.
    * - ``NONRESIDENTIAL``
      - the occupancy class of its nonresidential NSI records, or, without one, a
-       target that the budget never makes a dwelling and never drops. A unit count
-       is kept and not read.
+       target that the budget never makes a dwelling. A unit count is kept and not
+       read.
    * - **Without an occupancy class, of the group** ``HOUSING`` **or of no
        group.** The unit count is the record's own.
      -
@@ -1429,7 +1432,11 @@ the W1 carve-out of ``s08`` applies only in ``CARVE_OUT_STATE`` under
 ``merge_stacked`` merges Overture footprints only; the section ``s01_footprints``
 states which local polygons and remainders it passes through. A local inventory
 holds one possible world. The implausible pairs of occupancy class and story count
-are those of the West Coast tables, as the section "Pair re-draw" states.
+are those of the West Coast tables, as the section "Pair re-draw" states. Small
+footprints without a dwelling, many of them garages and sheds, stay in the compiled
+inventory and take the occupancy class of a lodging or nonresidential donor, with a
+story count they lack, and that donor's replacement cost per square foot, as the
+subsections ``s04_unit_budget`` and ``s13_replacement_cost`` state.
 
 Pair re-draw
 ------------

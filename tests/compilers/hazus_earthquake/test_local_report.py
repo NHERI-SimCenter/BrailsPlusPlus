@@ -109,7 +109,7 @@ def by_id() -> CompilationResult:
 
 
 def test_records_read_by_id(by_id: CompilationResult) -> None:
-    """Every record is counted, and the small one without a use is dropped."""
+    """Every record is counted, the small one without a use included."""
     local = by_id.report.summary()['local']
     count = len(build_inputs().local.inventory | ADDED)
     assert local['records'] == count
@@ -118,16 +118,13 @@ def test_records_read_by_id(by_id: CompilationResult) -> None:
     assert local['states_no_use'] == 6
     assert local['footprints'] == {}
     assert 'kept_apart' not in local
-    assert local['dropped']['total'] == 1
-    assert local['dropped']['states_use'] == 0
-    (detail,) = local['dropped']['by_detail']
-    assert 'not chosen as a dwelling' in detail
-    assert local['values'][YEAR_BUILT_KEY]['dropped'] == 1
+    assert 'dropped' not in local
+    assert local['values'][YEAR_BUILT_KEY]['dropped'] == 0
     (notice,) = [
         n for n in by_id.report.summary()['notices'] if n.startswith('Local records')
     ]
     assert f'{count} in the area compiled' in notice
-    assert '1 dropped' in notice
+    assert 'dropped' not in notice
 
 
 def test_claims_and_withheld_values(by_id: CompilationResult) -> None:

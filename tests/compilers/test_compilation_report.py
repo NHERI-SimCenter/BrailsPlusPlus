@@ -880,7 +880,6 @@ def test_the_local_section_counts_the_local_records(
         'claims': 1,
         'masked_nsi': 1,
         'states_no_use': 2,
-        'dropped': {'total': 1, 'states_use': 0, 'by_detail': {'small': 1}},
         'excluded': {
             'every': 1,
             'some': 1,

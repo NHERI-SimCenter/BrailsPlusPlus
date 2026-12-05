@@ -353,12 +353,10 @@ the Hazus earthquake compiler gives ``invalid`` to a building its schema check
 refuses, and to the replacement cost imputer's outcomes it gives ``no_donor``
 or ``invalid``. Where no component refused the asset, the compiler gives the
 verdict or label that describes what happened: the Hazus earthquake compiler
-gives ``DIAGNOSIS_NOT_SELECTED`` of ``compilation_report.py``,
-``'not_selected'``, to a footprint the unit budget drops, and ``infeasible`` to
-a building whose local building type contradicts its structure type, with
-``BuildingType`` in ``resolvable_by``, since without the local building type the
-step writes that of the structure type. An asset excluded from several worlds
-has one row in each.
+gives ``infeasible`` to a building whose local building type contradicts its
+structure type, with ``BuildingType`` in ``resolvable_by``, since without the local
+building type the step writes that of the structure type. An asset excluded from
+several worlds has one row in each.
 
 A report accepts the report stages and categories its compiler gives it when
 the report is created, and refuses a row that names any other. The Hazus
@@ -429,12 +427,11 @@ examples from the Hazus earthquake compiler.
     with a design level the schema does not accept for that structure type.
 
 ``dropped``
-    A step's rule removes the footprint from every world. Example: a small
-    footprint to which the unit budget gives no housing units. Every report
-    accepts this category, ``DROPPED_CATEGORY``, besides those of its
-    compiler. The report counts these footprints in a group of their own,
-    apart from both the buildings excluded in every world and those
-    excluded in some.
+    A step's rule removes the footprint from every world. The Hazus earthquake
+    compiler files no exclusion under it. Every report accepts this category,
+    ``DROPPED_CATEGORY``, besides those of its compiler. The report counts
+    these footprints in a group of their own, apart from both the buildings
+    excluded in every world and those excluded in some.
 
 The summary
 ~~~~~~~~~~~
@@ -494,8 +491,6 @@ rows. Its keys are these:
   - ``masked_nsi``: the records whose footprint had an NSI point masked
   - ``states_no_use``: the records that state no use
   - ``match``: the records by how they found their footprint
-  - ``dropped``: the records dropped, by the ``detail`` of their exclusion row, and
-    those of them that state a use
   - ``excluded``: the records excluded in every world and in some, by stage and
     category
   - ``by_group``: for the records without an occupancy class, by their occupancy

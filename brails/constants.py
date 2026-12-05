@@ -153,8 +153,7 @@ LOCAL_ASSET_ID_KEY = 'LocalAssetId'
 LOCAL_HEIGHT_KEY = 'LocalHeight'
 LOCAL_HEIGHT_SOURCE_KEY = 'LocalHeightSource'
 
-# Feature of HazusEQInventoryCompiler's record of the footprints its unit budget
-# dropped.
+# Feature of a record of dropped footprints, which compose_source_parts reads.
 DROPPED_KEY = 'Dropped'
 
 # SimCenter source string that captures data provenance

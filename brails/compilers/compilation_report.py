@@ -68,10 +68,8 @@ ACTIONS = ('withheld', 'restored', 'redrawn', 'derived')
 DROPPED_CATEGORY = 'dropped'
 
 # The diagnosis of an exclusion that no component refused, where a step that keeps
-# some assets and drops others did not keep the asset, as the unit budget of the
-# Hazus earthquake compiler drops a footprint it makes no dwelling. No check returns
-# it, so it is not one of the verdicts of
-# :mod:`~brails.inferers.inference_diagnosis`.
+# some assets and drops others did not keep the asset. No check returns it, so it is
+# not one of the verdicts of :mod:`~brails.inferers.inference_diagnosis`.
 DIAGNOSIS_NOT_SELECTED = 'not_selected'
 
 # The exclusion categories the Hazus earthquake compiler and its resolution loop file
@@ -1275,19 +1273,6 @@ class CompilationReport:
             'claims': int(counted['claim'].sum()),
             'masked_nsi': int(counted['masked_nsi'].sum()),
             'states_no_use': int((~counted['states_use']).sum()),
-            'dropped': {
-                'total': int(dropped['local_id'].nunique()),
-                'states_use': int(
-                    dropped.loc[dropped['states_use'], 'local_id'].nunique()
-                ),
-                'by_detail': dict(
-                    sorted(
-                        Counter(
-                            dropped.drop_duplicates(['local_id', 'detail'])['detail']
-                        ).items()
-                    )
-                ),
-            },
             'excluded': {'every': every, 'some': some, 'by_stage': by_stage},
             'by_group': by_group,
             'units': units,

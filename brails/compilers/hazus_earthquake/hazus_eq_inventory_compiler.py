@@ -79,8 +79,6 @@ from brails.aggregators.stacked_footprints.stacked_footprints import (
 )
 from brails.compilers.compilation_report import (
     CONFLICT_CATEGORY,
-    DIAGNOSIS_NOT_SELECTED,
-    DROPPED_CATEGORY,
     FAILS_SCHEMA_CATEGORY,
     LOCAL_HEIGHT_COLUMNS,
     LOCAL_NSI_COLUMNS,
@@ -124,7 +122,6 @@ from brails.constants import (
     DEFAULT_TIGER_VINTAGE,
     DEFAULT_UNITS,
     DESIGN_LEVEL_KEY,
-    DROPPED_KEY,
     EXCLUDED_KEY,
     FOOTPRINT_DATASETS_KEY,
     FOOTPRINT_EDIT_KEY,
@@ -173,11 +170,9 @@ from brails.imputers.residential_neighbor_year_sampler.residential_neighbor_year
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
     BIN_CLASSES,
     DEFAULT_MH_PARK_RADIUS_M,
-    DROP_PROBABILITY,
     GAP_BIN_WITHOUT_BUILDING,
     GAP_CANDIDATE_SHORTFALL,
     GAP_MOBILE_HOME_SHORTFALL,
-    GAP_NO_ACS,
     GAP_UNITS_BEYOND_CENSUS,
     GAP_UNITS_CLIPPED,
     GAP_UNITS_OVER_CAPACITY,
@@ -478,7 +473,6 @@ STAGE_S02_WITHHELD = 's02_withheld'
 STAGE_S03_STORY_COUNTS = 's03_story_counts'
 STAGE_S03_WITHHELD = 's03_withheld'
 STAGE_S04_UNIT_BUDGET = 's04_unit_budget'
-STAGE_S04_DROPPED = 's04_dropped'
 STAGE_S04_WITHHELD = 's04_withheld'
 STAGE_S04_WITHHELD_JOIN = 's04_withheld_join'
 STAGE_S05_IMPUTATION = 's05_imputation'
@@ -530,9 +524,8 @@ REPORT_STAGES = (
     's14_building_type',
 )
 
-# The categories the run files an exclusion under, besides the report's
-# DROPPED_CATEGORY. The section "Exclusion categories" of the compilers' README
-# defines each.
+# The categories the run files an exclusion under. The section "Exclusion
+# categories" of the compilers' README defines each.
 EXCLUSION_CATEGORIES = (
     MISSING_INPUT_CATEGORY,
     UNSUPPORTED_CATEGORY,
@@ -612,8 +605,18 @@ DEFAULT_IMPUTER_OPTIONS: Mapping[str, object] = MappingProxyType(
 _RESERVED_OPTIONS = {
     # The budget and the pair re-draw need the imputer's default status.
     'imputer_options': ('seed', 'status_key', 'status_values', 'status_name'),
-    # The compiler passes these itself; it sets warn_gaps since it reports the gaps.
-    'budget_options': ('b25024', 'mh_park_points', 'imputer', 'seed', 'warn_gaps'),
+    # The compiler passes these itself; it sets warn_gaps since it reports the gaps,
+    # and threshold_sqft to 0 so that the budget drops no footprint, which leaves
+    # drop_without_acs nothing to do.
+    'budget_options': (
+        'b25024',
+        'mh_park_points',
+        'imputer',
+        'seed',
+        'threshold_sqft',
+        'drop_without_acs',
+        'warn_gaps',
+    ),
     # The compiler reads the features under their default names.
     'sampler_options': (
         'b25034_block_groups',
@@ -1220,8 +1223,8 @@ class CompilationResult(NamedTuple):
             inventory's assets, not copies. Without a boundary it is
             :attr:`inventory`.
         boundary_assets (frozenset[str] | None):
-            The ids of the footprints of ``s01_footprints`` inside the boundary,
-            those the run kept and those it dropped. ``None`` without a boundary.
+            The ids of the footprints of ``s01_footprints`` inside the boundary.
+            ``None`` without a boundary.
     """
 
     inventory: AssetInventory
@@ -1567,9 +1570,8 @@ class _WorldSources:
     The frozen parts of each source, and the records that act on them.
 
     A part is registered under the label of the source it belongs to. A withheld
-    record names, per asset and feature, the source a value is withheld from. The
-    dropped record, named by :attr:`dropped`, holds the footprints removed from every
-    source. :meth:`merge_world` builds one world's merged inventory from them.
+    record names, per asset and feature, the source a value is withheld from.
+    :meth:`merge_world` builds one world's merged inventory from them.
     """
 
     def __init__(self, freeze: StageFreeze) -> None:
@@ -1583,7 +1585,6 @@ class _WorldSources:
         self.freeze = freeze
         self.parts: dict[str, list[str]] = {label: [] for label in PRECEDENCE}
         self.withheld: list[str] = []
-        self.dropped: str | None = None
 
     def add_part(self, label: str, stage: str, inventory: AssetInventory) -> None:
         """
@@ -1636,7 +1637,6 @@ class _WorldSources:
                 world=world,
                 withheld=self.withheld,
                 label=label,
-                dropped=self.dropped,
             )
             for label, stages in self.parts.items()
             if stages
@@ -1745,7 +1745,7 @@ def _build_local_record_rows(
             The logs of the run.
         outcomes (Mapping[tuple[str, int], tuple[object, object]]):
             The occupancy class and unit count of each building a local record
-            reached, by asset and world, which a building the budget dropped lacks.
+            reached, by asset and world.
         n_computed (int):
             The number of worlds computed.
 
@@ -3053,8 +3053,8 @@ class HazusEQInventoryCompiler:
                 refused.
             budget_options (Mapping[str, object], optional):
                 Keyword arguments of :class:`ACSUnitBudget` other than its table,
-                mobile-home park points, imputer, seed and ``warn_gaps``, which the
-                compiler passes.
+                mobile-home park points, imputer, seed, ``threshold_sqft``,
+                ``drop_without_acs`` and ``warn_gaps``, which the compiler sets.
             sampler_options (Mapping[str, object], optional):
                 Keyword arguments of :class:`ACSYearBuiltSampler` other than its
                 tables, seed and world, which the compiler passes.
@@ -4474,9 +4474,7 @@ class HazusEQInventoryCompiler:
                 if inputs.boundary is not None
                 else ' in the area compiled'
             )
-            + f', {counts["dropped"]["total"]} dropped by the unit budget '
-            f'({counts["dropped"]["states_use"]} of them stating a use), '
-            f'{counts["excluded"]["every"]} excluded in every world and '
+            + f', {counts["excluded"]["every"]} excluded in every world and '
             f'{counts["excluded"]["some"]} in some.'
         )
         masked = counts['nsi']['masked']
@@ -5558,7 +5556,7 @@ class HazusEQInventoryCompiler:
         boundary_assets: frozenset[str] | None,
     ) -> tuple[UnitBudgetResult, _LocalClaims]:
         """
-        Run s04: the unit budget, which drops footprints left without units.
+        Run s04: the unit budget.
 
         The section "The run" of the README beside this module states the procedure,
         and the section "Local inputs" states which local records the step passes as
@@ -5570,9 +5568,8 @@ class HazusEQInventoryCompiler:
                 the budget reads.
             sources (_WorldSources):
                 The sources, to which the budget's values are added as the part
-                :data:`STAGE_S04_UNIT_BUDGET`, the dropped footprints as the record
-                :data:`STAGE_S04_DROPPED`, the occupancy classes it relabels and the
-                local values its claims replace as the record
+                :data:`STAGE_S04_UNIT_BUDGET`, the occupancy classes it relabels and
+                the local values its claims replace as the record
                 :data:`STAGE_S04_WITHHELD`, and, with a local inventory, the join's
                 values its claims replace as the record
                 :data:`STAGE_S04_WITHHELD_JOIN`.
@@ -5583,8 +5580,8 @@ class HazusEQInventoryCompiler:
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             report (CompilationReport):
-                The report, which receives the replaced values and the dropped
-                footprints of every world, and notices of the budget's gaps.
+                The report, which receives the replaced values of every world and
+                notices of the budget's gaps.
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
@@ -5645,6 +5642,7 @@ class HazusEQInventoryCompiler:
             parks,
             imputer=imputer,
             seed=self.seed,
+            threshold_sqft=0,
             warn_gaps=False,
             **self.budget_options,
         )
@@ -5657,6 +5655,12 @@ class HazusEQInventoryCompiler:
             priority=priority,
             nonresidential=nonresidential,
         )
+        if allocation.dropped:
+            msg = (
+                f'The unit budget dropped {len(allocation.dropped)} footprint(s) at '
+                'a threshold_sqft of 0, which the compiler does not handle.'
+            )
+            raise RuntimeError(msg)
         logs['budget'] = allocation.log
         logs['budget_diagnostic'] = allocation.diagnostic
         logs['budget_gaps'] = allocation.gaps
@@ -5686,21 +5690,7 @@ class HazusEQInventoryCompiler:
                 else withheld
             )
             record.setdefault(asset_id, {})[feature] = source
-        dropped_ids = set(allocation.dropped)
-        no_acs = set(
-            allocation.gaps.loc[allocation.gaps['kind'] == GAP_NO_ACS, 'block_group']
-        )
-        kept = sorted((a for a in merged.inventory if a not in dropped_ids), key=str)
-
-        sources.freeze.freeze(
-            STAGE_S04_DROPPED,
-            _build_inventory(
-                sorted(dropped_ids, key=str),
-                centroids,
-                {asset_id: {DROPPED_KEY: True} for asset_id in dropped_ids},
-            ),
-        )
-        sources.dropped = STAGE_S04_DROPPED
+        kept = sorted(merged.inventory, key=str)
         sources.add_withheld(
             STAGE_S04_WITHHELD,
             _build_inventory(sorted(withheld, key=str), centroids, withheld),
@@ -5740,29 +5730,6 @@ class HazusEQInventoryCompiler:
                     new=new[world] if isinstance(new, list) else new,
                     source=source,
                     reason=reason,
-                )
-            for asset_id in sorted(dropped_ids, key=str):
-                block_group = merged.inventory[asset_id].features.get(
-                    BLOCK_GROUP_KEY
-                )
-                detail = (
-                    f'plan area under {budget.threshold_sqft:g} sq ft and '
-                    f'beyond {budget.mh_park_radius_m:g} m of every mobile-home '
-                    'park point, '
-                    + (
-                        'in a block group without B25024 counts, with a '
-                        f'residential probability under {DROP_PROBABILITY:g}'
-                        if block_group in no_acs
-                        else 'not chosen as a dwelling'
-                    )
-                )
-                report.record_exclusion(
-                    asset_id,
-                    world=world,
-                    stage='s04_unit_budget',
-                    category=DROPPED_CATEGORY,
-                    diagnosis=DIAGNOSIS_NOT_SELECTED,
-                    detail=detail,
                 )
         return allocation, local_claims
 
@@ -5931,12 +5898,11 @@ class HazusEQInventoryCompiler:
                     asset.coordinates,
                     {k: v for k, v in asset.features.items() if k != UNITS_KEY},
                 )
-        dropped_ids = set(allocation.dropped)
         # Each target holds a copy of its merged features, updated with the features
         # the unit budget allocated.
         target_features = {}
         for asset_id, asset in merged.inventory.items():
-            if asset_id in dropped_ids or asset_id in donors.inventory:
+            if asset_id in donors.inventory:
                 continue
             features = dict(asset.features)
             budgeted = allocation.imputed.inventory.get(asset_id)
@@ -6035,7 +6001,7 @@ class HazusEQInventoryCompiler:
                     [old if new is None else new for new, old in zip(filled, given)]
                 ),
             }
-        kept = sorted((a for a in merged.inventory if a not in dropped_ids), key=str)
+        kept = sorted(merged.inventory, key=str)
         sources.add_part(
             'imputed',
             STAGE_S05_IMPUTATION,
