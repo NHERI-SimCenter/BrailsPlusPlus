@@ -430,7 +430,7 @@ def test_notices(compiled: CompilationResult) -> None:
     (lodging,) = [n for n in notices if 'lodging or group quarters' in n]
     assert lodging.startswith('2 local records')
     assert 'rooms or beds' in lodging
-    (other,) = [n for n in notices if 'nonresidential use' in n]
+    (other,) = [n for n in notices if 'of a nonresidential use' in n]
     assert other.startswith('1 local record of a nonresidential use holds')
     (beyond,) = [n for n in notices if 'more than the census' in n]
     gaps = compiled.logs['budget_gaps']

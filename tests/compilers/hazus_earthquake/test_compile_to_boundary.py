@@ -96,6 +96,7 @@ SUMMARY_KEYS = [
     'coverage',
     'schema_check',
     'story_counts',
+    'local',
 ]
 SETTINGS_KEYS = [
     'study_area',

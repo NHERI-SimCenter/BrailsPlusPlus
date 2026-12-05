@@ -82,6 +82,19 @@ from brails.compilers.compilation_report import (
     DIAGNOSIS_NOT_SELECTED,
     DROPPED_CATEGORY,
     FAILS_SCHEMA_CATEGORY,
+    LOCAL_HEIGHT_COLUMNS,
+    LOCAL_NSI_COLUMNS,
+    LOCAL_NSI_DIFFERS,
+    LOCAL_NSI_EQUAL,
+    LOCAL_PLACEMENT_COMPATIBLE,
+    LOCAL_PLACEMENT_MASKED,
+    LOCAL_PLACEMENT_UNLINKED,
+    LOCAL_RECORD_COLUMNS,
+    LOCAL_REMOVED_BY,
+    LOCAL_TIER_HOUSING,
+    LOCAL_TIER_LODGING,
+    LOCAL_TIER_NONRESIDENTIAL,
+    LOCAL_VALUE_COLUMNS,
     MISSING_INPUT_CATEGORY,
     NO_PLAUSIBLE_VALUE_CATEGORY,
     STORY_COUNT_RES1_COLUMNS,
@@ -170,6 +183,7 @@ from brails.inferers.acs_unit_budget.acs_unit_budget import (
     GAP_UNITS_OVER_CAPACITY,
     GEOID_COLUMN,
     MOBILE_HOME_CLASS,
+    OUTCOME_CLAIM,
     ACSUnitBudget,
     UnitBudgetResult,
     UnitClaim,
@@ -283,6 +297,7 @@ from brails.utils.unit_count_rules import (
     count_band,
     occupancy_tier,
     stated_number,
+    unit_contribution,
     unit_range,
 )
 from brails.utils.world_values import collapse_realizations
@@ -348,6 +363,14 @@ DEFAULT_PROPERTIES = (
     GROSS_AREA_KEY,
     BUILDING_TYPE_KEY,
     SOURCE_STRING_KEY,
+)
+
+# The features whose local values the report's section local counts: the default
+# properties but the two the compiler writes for itself.
+LOCAL_REPORT_FEATURES = tuple(
+    key
+    for key in DEFAULT_PROPERTIES
+    if key not in (BLOCK_GROUP_KEY, SOURCE_STRING_KEY)
 )
 
 # The value of write's extra_properties that writes every feature the compiled
@@ -1692,6 +1715,262 @@ def _read_local_use_tier(features: Mapping[str, Any]) -> int | None:
     occupancy, group, units, _ = _read_local_occupancy(features)
     use = occupancy or group or (HOUSING_GROUP if units is not None else None)
     return None if use is None else occupancy_tier(use)
+
+
+def _build_local_record_rows(
+    inputs: CompilerInputs,
+    logs: Mapping[str, pd.DataFrame],
+    outcomes: Mapping[tuple[str, int], tuple[object, object]],
+    n_computed: int,
+) -> pd.DataFrame:
+    """
+    Build the frame of the local records that the report's ``set_local`` takes.
+
+    Args:
+        inputs (CompilerInputs):
+            The study area's data, with the local inventory keyed by the joined
+            footprints.
+        logs (Mapping[str, pandas.DataFrame]):
+            The logs of the run.
+        outcomes (Mapping[tuple[str, int], tuple[object, object]]):
+            The occupancy class and unit count of each building a local record
+            reached, by asset and world, which a building the budget dropped lacks.
+        n_computed (int):
+            The number of worlds computed.
+
+    Returns:
+        pandas.DataFrame:
+            One row per local record and world, with the columns of
+            ``LOCAL_RECORD_COLUMNS``.
+    """
+    records = logs['local_records'].set_index('joined_asset_id')
+    budget = logs['budget']
+    claims = set(budget.loc[budget['outcome'] == OUTCOME_CLAIM, 'asset_id'])
+    masked_on = set(logs['join_masked']['asset_id'])
+    tiers = {
+        TIER_HOUSING: LOCAL_TIER_HOUSING,
+        TIER_LODGING: LOCAL_TIER_LODGING,
+        TIER_NONRESIDENTIAL: LOCAL_TIER_NONRESIDENTIAL,
+    }
+    rows = []
+    for key, asset in inputs.local.inventory.items():
+        record = records.loc[key]
+        asset_id = record['asset_id']
+        occupancy, group, _, _ = _read_local_occupancy(asset.features)
+        for world in range(n_computed):
+            held, units = outcomes.get((asset_id, world), (None, None))
+            rows.append(
+                (
+                    asset_id,
+                    record['local_id'],
+                    world,
+                    'id'
+                    if record['reading'] == 'id'
+                    else record['matched_by'] or 'none',
+                    bool(record['rekeyed']),
+                    group if occupancy is None else None,
+                    _read_local_use_tier(asset.features) is not None,
+                    asset_id in claims,
+                    asset_id in masked_on,
+                    None if held is None else tiers[occupancy_tier(held)],
+                    units,
+                )
+            )
+    return pd.DataFrame(rows, columns=list(LOCAL_RECORD_COLUMNS), dtype=object)
+
+
+def _read_nsi_values(
+    inputs: CompilerInputs,
+    sources: _WorldSources,
+    logs: Mapping[str, pd.DataFrame],
+    asset_ids: Collection[str],
+) -> dict[str, dict[str, object]]:
+    """
+    Read NSI's values of the buildings that local records reached.
+
+    Args:
+        inputs (CompilerInputs):
+            The study area's data, whose NSI points are read.
+        sources (_WorldSources):
+            The sources of the run, whose NSI join parts are read.
+        logs (Mapping[str, pandas.DataFrame]):
+            The logs of the run, whose ``join_links`` and ``join_masked`` are read.
+        asset_ids (Collection[str]):
+            The buildings to read.
+
+    Returns:
+        dict[str, dict[str, object]]:
+            By asset id, NSI's occupancy class, unit count, story count and building
+            type where NSI gives them. A building with no NSI point that is not
+            masked is absent. A story count of a ``RES1`` above
+            :data:`NSI_STORIES_MAX` is left out.
+    """
+    points = inputs.nsi_points.inventory
+    links = logs['join_links']
+    masked = set(logs['join_masked']['fd_id'])
+    unmasked: dict[str, list] = {}
+    for fd_id, asset_id in zip(links['fd_id'], links['asset_id']):
+        if fd_id not in masked:
+            unmasked.setdefault(asset_id, []).append(fd_id)
+    observed = sources.freeze.read(STAGE_S02_NSI_JOIN).inventory
+    derived = sources.freeze.read(STAGE_S02_DERIVED).inventory
+    values: dict[str, dict[str, object]] = {}
+    for asset_id in set(asset_ids) & unmasked.keys():
+        held = {}
+        for part in (derived, observed):
+            if asset_id in part:
+                held.update(
+                    {
+                        key: part[asset_id].features[key]
+                        for key in (STORIES_KEY, BUILDING_TYPE_KEY)
+                        if not is_missing_value(part[asset_id].features.get(key))
+                    }
+                )
+        if asset_id in observed:
+            held[OCCUPANCY_KEY] = observed[asset_id].features.get(
+                'NSIOccupancyClass'
+            )
+        # The story count above the limit that the compilation does not use.
+        if (
+            held.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS
+            and held.get(STORIES_KEY, 0) > NSI_STORIES_MAX
+        ):
+            del held[STORIES_KEY]
+        housing = [
+            contribution
+            for contribution in (
+                unit_contribution(
+                    points[fd_id].features.get(OCCUPANCY_KEY),
+                    points[fd_id].features.get(UNITS_KEY),
+                )
+                for fd_id in unmasked[asset_id]
+            )
+            if contribution[0] is not None
+        ]
+        if housing and not any(midpoint for _, midpoint in housing):
+            held[UNITS_KEY] = sum(units for units, _ in housing)
+        values[asset_id] = held
+    return values
+
+
+def _build_local_value_rows(
+    inputs: CompilerInputs,
+    sources: _WorldSources,
+    logs: Mapping[str, pd.DataFrame],
+) -> pd.DataFrame:
+    """
+    Build the frame of the local values that the report's ``set_local`` takes.
+
+    Args:
+        inputs (CompilerInputs):
+            The study area's data, with the local inventory keyed by the joined
+            footprints.
+        sources (_WorldSources):
+            The sources of the run, whose withheld records and NSI join parts are
+            read.
+        logs (Mapping[str, pandas.DataFrame]):
+            The logs of the run.
+
+    Returns:
+        pandas.DataFrame:
+            One row per local record and feature of ``LOCAL_REPORT_FEATURES`` it
+            holds, with the columns of ``LOCAL_VALUE_COLUMNS``.
+    """
+    records = logs['local_records'].set_index('joined_asset_id')
+    nsi = _read_nsi_values(inputs, sources, logs, set(records['asset_id']))
+    fold = logs.get('stacked_local_fold')
+    set_aside = (
+        set()
+        if fold is None
+        else set(
+            zip(
+                fold.loc[fold['action'] != 'capped', 'input_asset_id'],
+                fold.loc[fold['action'] != 'capped', 'feature'],
+            )
+        )
+    )
+    withheld: set[tuple[str, str]] = set()
+    for stage in sources.withheld:
+        for asset_id, asset in sources.freeze.read(stage).inventory.items():
+            withheld.update(
+                (asset_id, key)
+                for key, value in asset.features.items()
+                if value == 'local' or (isinstance(value, list) and 'local' in value)
+            )
+    rows = []
+    for key, asset in inputs.local.inventory.items():
+        asset_id = records.loc[key, 'asset_id']
+        for feature in LOCAL_REPORT_FEATURES:
+            given = asset.features.get(feature)
+            if is_missing_value(given):
+                continue
+            theirs = nsi.get(asset_id, {}).get(feature)
+            if theirs is None or is_missing_value(theirs):
+                compared = None
+            elif feature in (OCCUPANCY_KEY, BUILDING_TYPE_KEY):
+                compared = str(given) == str(theirs)
+            else:
+                compared = float(given) == float(theirs)
+            aside = (key, feature) in set_aside
+            rows.append(
+                (
+                    records.loc[key, 'local_id'],
+                    asset_id,
+                    feature,
+                    aside,
+                    not aside and (asset_id, feature) in withheld,
+                    None
+                    if compared is None
+                    else LOCAL_NSI_EQUAL
+                    if compared
+                    else LOCAL_NSI_DIFFERS,
+                )
+            )
+    return pd.DataFrame(rows, columns=list(LOCAL_VALUE_COLUMNS), dtype=object)
+
+
+def _build_nsi_point_rows(
+    inputs: CompilerInputs, logs: Mapping[str, pd.DataFrame]
+) -> pd.DataFrame:
+    """
+    Build the frame of the NSI points that the report's ``set_local`` takes.
+
+    Args:
+        inputs (CompilerInputs):
+            The study area's data, whose NSI points are read.
+        logs (Mapping[str, pandas.DataFrame]):
+            The logs of the run, whose ``local_records``, ``join_links`` and
+            ``join_masked`` are read.
+
+    Returns:
+        pandas.DataFrame:
+            One row per NSI point, with the columns of ``LOCAL_NSI_COLUMNS``.
+    """
+    masked = logs['join_masked']
+    links = logs['join_links']
+    fd_asset = dict(zip(links['fd_id'], links['asset_id']))
+    fd_asset.update(zip(masked['fd_id'], masked['asset_id']))
+    masked_points = set(masked['fd_id'])
+    local_assets = set(logs['local_records']['asset_id'])
+    rows = []
+    for fd_id, point in inputs.nsi_points.inventory.items():
+        asset_id = fd_asset.get(fd_id)
+        rows.append(
+            (
+                fd_id,
+                asset_id,
+                LOCAL_PLACEMENT_MASKED
+                if fd_id in masked_points
+                else LOCAL_PLACEMENT_UNLINKED
+                if asset_id is None
+                else LOCAL_PLACEMENT_COMPATIBLE,
+                asset_id in local_assets,
+                unit_contribution(
+                    point.features.get(OCCUPANCY_KEY), point.features.get(UNITS_KEY)
+                )[0],
+            )
+        )
+    return pd.DataFrame(rows, columns=list(LOCAL_NSI_COLUMNS), dtype=object)
 
 
 def _build_local_height_rows(
@@ -3254,6 +3533,12 @@ class HazusEQInventoryCompiler:
             AssetInventory(),
         )
         violations, area_rows, value_logs, lacking = [], [], [], []
+        # The occupancy class and unit count of each building a local record reached,
+        # by asset and world, for the report.
+        reached = (
+            set() if inputs.local is None else set(logs['local_records']['asset_id'])
+        )
+        outcomes: dict[tuple[str, int], tuple[object, object]] = {}
         floors = (
             {
                 asset_id: list(zip(rows['floors'], rows['area_sqft']))
@@ -3294,6 +3579,12 @@ class HazusEQInventoryCompiler:
                     report,
                 )
             )
+            for asset_id in reached & merged.inventory.keys():
+                features = merged.inventory[asset_id].features
+                outcomes[asset_id, world] = (
+                    features.get(OCCUPANCY_KEY),
+                    features.get(UNITS_KEY),
+                )
             areas.add_world(world_areas)
             costs.add_world(world_costs)
             building_types.add_world(world_building_types)
@@ -3364,6 +3655,8 @@ class HazusEQInventoryCompiler:
             started = time.perf_counter()
             freeze.freeze(stage, assembled)
             report.set_timing(f'{stage}_freeze', time.perf_counter() - started)
+        if inputs.local is not None:
+            self._report_local(inputs, sources, logs, report, outcomes, n_computed)
 
         started = time.perf_counter()
         manifest = freeze.manifest()
@@ -4111,6 +4404,79 @@ class HazusEQInventoryCompiler:
             )
             raise RuntimeError(msg)
         return folded
+
+    @staticmethod
+    def _report_local(
+        inputs: CompilerInputs,
+        sources: _WorldSources,
+        logs: dict[str, pd.DataFrame],
+        report: CompilationReport,
+        outcomes: Mapping[tuple[str, int], tuple[object, object]],
+        n_computed: int,
+    ) -> None:
+        """
+        Hand the report what became of the local records, and note its main counts.
+
+        Args:
+            inputs (CompilerInputs):
+                The study area's data, with the local inventory keyed by the joined
+                footprints.
+            sources (_WorldSources):
+                The sources of the run, whose withheld records and NSI join parts
+                are read.
+            logs (dict[str, pandas.DataFrame]):
+                The logs of the run.
+            report (CompilationReport):
+                The report, which receives :meth:`CompilationReport.set_local` and a
+                notice.
+            outcomes (Mapping[tuple[str, int], tuple[object, object]]):
+                The occupancy class and unit count of each building a local record
+                reached, by asset and world.
+            n_computed (int):
+                The number of worlds computed.
+        """
+        overlaps = logs.get('local_overlaps')
+        report.set_local(
+            _build_local_record_rows(inputs, logs, outcomes, n_computed),
+            _build_local_value_rows(inputs, sources, logs),
+            sources=inputs.local_sources or (),
+            footprints=None
+            if overlaps is None
+            else {
+                'kept': int(overlaps['removed_by'].isna().sum()),
+                **{
+                    way: int((overlaps['removed_by'] == way).sum())
+                    for way in LOCAL_REMOVED_BY
+                },
+                'remainders': sum(
+                    len(ids.split(';')) for ids in overlaps['remainder_ids'].dropna()
+                ),
+            },
+            nsi=_build_nsi_point_rows(inputs, logs),
+            heights=logs['local_heights'][list(LOCAL_HEIGHT_COLUMNS)],
+        )
+        counts = report.summary()['local']
+        notice = (
+            f'Local records: {counts["records"]}'
+            + (
+                ' inside the boundary'
+                if inputs.boundary is not None
+                else ' in the area compiled'
+            )
+            + f', {counts["dropped"]["total"]} dropped by the unit budget '
+            f'({counts["dropped"]["states_use"]} of them stating a use), '
+            f'{counts["excluded"]["every"]} excluded in every world and '
+            f'{counts["excluded"]["some"]} in some.'
+        )
+        masked = counts['nsi']['masked']
+        if masked['points']:
+            notice += (
+                f' {masked["points"]} NSI point(s) with {masked["units"]:g} housing '
+                'unit(s) lie in local footprints of another tier and give them no '
+                'value; the unit budget can place their units only through the '
+                'census counts.'
+            )
+        report.note(notice)
 
     def _prepare_footprints(  # noqa: C901
         self,

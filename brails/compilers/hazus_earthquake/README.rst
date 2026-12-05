@@ -345,10 +345,11 @@ quarters, and nonresidential uses. On a footprint it names, the join *masks* the
 records of a tier other than the record's: a commercial NSI record inside a local
 house, for one. A masked record gives the footprint no occupancy class, unit count,
 story count, area or value, though ``NSIOccupancyClass`` and ``NSIRecords`` can still
-name it, and the log ``join_masked`` lists the masked records. Their housing units
-reach no building. The census counts of the block group still include them, so
-``s04_unit_budget`` can place them on other footprints, and they are lost where no
-footprint can take them.
+name it, and the log ``join_masked`` lists the masked records, which the report's
+section ``local`` and its notice count as masked NSI points with their housing units.
+Their housing units reach no building. The census counts of the block group still
+include them, so ``s04_unit_budget`` can place them on other footprints, and they are
+lost where no footprint can take them.
 
 The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
@@ -1165,6 +1166,22 @@ Some local values act on more than their own feature:
   class and story band, such a ``RES1`` of building type ``S`` or ``C`` draws from
   ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building types without weight on
   RES1" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
+
+The report's summary holds a section ``local`` that counts what became of the local
+records (the section "The summary" of ``brails/compilers/README.rst``), and a notice
+gives its main counts. The section counts, record by record, the local values of the
+default properties other than ``BLOCKGROUP_GEOID`` and ``SourceString``
+(``LOCAL_REPORT_FEATURES``), so a record folded by the stacked merge counts its own
+values. It compares the occupancy class, the unit count, the story count and the
+general building type with NSI's values of the same building: the occupancy class of
+the NSI point that governs the footprint, the sum of the unit counts that its housing
+points state, where every one of them states one, and the story count and building
+type the NSI join gives. NSI's year is a tract median and is not compared, nor is a
+story count above ``NSI_STORIES_MAX`` that NSI gives a ``RES1``, which the
+compilation does not use, nor any value of a footprint whose NSI points are all
+masked. The section and the notice count the masked points and their housing units.
+The section's unit counts keep the rooms and beds of lodging apart from housing
+units, so that statistics on housing read ``RES1`` to ``RES3`` only.
 
 These limits hold:
 
