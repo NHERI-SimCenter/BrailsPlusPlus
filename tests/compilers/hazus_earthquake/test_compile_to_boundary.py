@@ -520,7 +520,7 @@ def test_merge_stacked_of_compiler_applies(
         merge_stacked=merge_stacked,
     )
     if merge_stacked:
-        with pytest.raises(ValueError, match='cannot be given with merge_stacked'):
+        with pytest.raises(ValueError, match='not an Overture footprint'):
             compiler.compile(study_area)
         return
     result = compiler.compile(study_area)

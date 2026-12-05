@@ -410,14 +410,14 @@ class TestCompileArguments:
     """`compile` checks its inputs and leaves them alone."""
 
     def test_inputs_refused(self, study_area: object) -> None:
-        """Footprint ids must be strings, and merge_stacked takes no local values."""
+        """Footprint ids are strings, and the merge takes Overture footprints."""
         footprints = build_inputs().footprints
         footprints.inventory[7] = footprints.inventory.pop('h01')
         with pytest.raises(TypeError, match='must be strings'):
             HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(
                 study_area._replace(footprints=footprints)
             )
-        with pytest.raises(ValueError, match='merge_stacked'):
+        with pytest.raises(ValueError, match='not an Overture footprint'):
             HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, merge_stacked=True
             ).compile(study_area)

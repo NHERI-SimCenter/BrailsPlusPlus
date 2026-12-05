@@ -694,7 +694,7 @@ class TestFromPlace:
 
         assert set(inputs.local.inventory) == {'h01', 'h02'}
         assert inputs.local_polygons
-        assert not inputs.merge_stacked
+        assert inputs.merge_stacked
         assert inputs.area.covers(shapely.Point(lonlat(15, 15)))
         assert not inputs.area.covers(shapely.Point(lonlat(5005, -995)))
         assert inputs.local_sources == (
@@ -709,7 +709,6 @@ class TestFromPlace:
         assert '1 local record(s) of the area compiled lie in no block group' in (
             notices
         )
-        assert 'stacked footprints are not merged' in notices
 
     def test_without_local(self, services: Services) -> None:
         """Without local, the inputs hold the area compiled and no local records."""
@@ -1007,7 +1006,7 @@ class TestCompilePlace:
     def test_compile_of_from_place_inputs_with_local(
         self, services: Services
     ) -> None:
-        """A compilation of from_place's local records joins them by polygon."""
+        """from_place's local records join by polygon, and the merge runs."""
         given = build_inputs()
         inputs = gather(
             services, polygon(PLACE), local=local_inventory({'h01': (10, 10)})
@@ -1028,7 +1027,8 @@ class TestCompilePlace:
         ).compile(inputs)
 
         settings = result.report.summary()['settings']
-        assert settings['merge_stacked'] is False
+        assert settings['merge_stacked'] is True
+        assert 'stacked_local_fold' in result.logs
         assert settings['local_sources'] == [
             {'source': 'the inventory', 'kept': 1, 'outside': 0}
         ]

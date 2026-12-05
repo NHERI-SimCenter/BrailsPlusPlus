@@ -275,6 +275,7 @@ from brails.utils.unit_count_rules import (
     NONRESIDENTIAL_GROUP,
     OCCUPANCY_GROUPS,
     RES3_CLASSES,
+    TIER_HOUSING,
     TIER_LODGING,
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
@@ -292,6 +293,9 @@ if TYPE_CHECKING:
 
     from shapely.geometry.base import BaseGeometry
 
+    from brails.aggregators.stacked_footprints.stacked_footprints import (
+        StackedMergeResult,
+    )
     from brails.types.region_boundary import RegionBoundary
 
 # The number of possible worlds compiled by default.
@@ -375,10 +379,24 @@ _LOCAL_HEIGHT_NAMES = {
 _LOCAL_RECORDS_COLUMNS = (
     'local_id',
     'asset_id',
+    'joined_asset_id',
     'reading',
     'footprint_id',
     'matched_by',
     'rekeyed',
+)
+
+# The features of a local record that state its use, which the stacked merge folds by
+# the tier of that use, and the columns of the log stacked_local_fold.
+_USE_FEATURES = (OCCUPANCY_KEY, OCCUPANCY_GROUP_KEY, UNITS_KEY, UNITS_IS_MINIMUM_KEY)
+_FOLD_COLUMNS = (
+    'action',
+    'asset_id',
+    'input_asset_id',
+    'local_id',
+    'feature',
+    'value',
+    'kept',
 )
 
 # The log naming each default property a compiled building lacks where it applies, as
@@ -387,15 +405,17 @@ MISSING_DEFAULTS_LOG = 'missing_defaults'
 
 # Every log a run can hold, in the order of the labels of the steps that write
 # them. A run holds local_records and join_masked only with a local inventory,
-# local_overlaps only with local_polygons, and stacked_parts, stacked_asset_ids and
-# stacked_floors only with merge_stacked. write without detailed removes a file at
-# the stem under any of these names.
+# local_overlaps only with local_polygons, stacked_parts, stacked_asset_ids and
+# stacked_floors only with merge_stacked, and stacked_local_fold only with both a
+# local inventory and merge_stacked. write without detailed removes a file at the
+# stem under any of these names.
 LOG_NAMES = (
     'local_records',
     'local_overlaps',
     'stacked_parts',
     'stacked_asset_ids',
     'stacked_floors',
+    'stacked_local_fold',
     'footprint_ties',
     'story_count_corrections',
     'join_links',
@@ -635,8 +655,10 @@ class CompilerInputs(NamedTuple):
             with one possible world. Each holds ``footprint_provider``, for an
             Overture footprint ``sources``, and ``type`` where the file is written
             with ``integer_ids``. The ids are taken as given, unless the compiler
-            merges stacked footprints, which re-keys them. With ``local_polygons``,
-            ``compile`` joins the local polygons with them first.
+            merges stacked footprints, which gives the merged footprints new
+            geohash ids and, without a local inventory, every other footprint too.
+            With ``local_polygons``, ``compile`` joins the local polygons with them
+            first.
         nsi_points (AssetInventory):
             The NSI points keyed by ``fd_id``, under the SimCenter names, as
             :class:`~brails.scrapers.NSIFileReader` reads them with
@@ -678,7 +700,7 @@ class CompilerInputs(NamedTuple):
             :data:`RESERVED_LOCAL_FEATURES`, and the occupancy classes, occupancy
             groups, story counts, unit counts and ``NumberOfUnitsIsMinimum`` values
             they hold must pass the checks that the README's section "Local inputs"
-            lists. Not accepted when the compiler merges stacked footprints.
+            lists.
         study_area (str):
             A label of the study area for the report, such as a FIPS code.
         height_unit (str):
@@ -783,7 +805,7 @@ class CompilerInputs(NamedTuple):
         census tables and the park points as ``None`` for the compiler to read unless
         ``read_census`` reads them, and ask it to merge stacked footprints. Given
         ``local``, they also hold the local records of the area compiled, read by
-        polygon, and ask for no merge. The NSI points are under the SimCenter names.
+        polygon. The NSI points are under the SimCenter names.
 
         Args:
             place (str | RegionBoundary | Polygon | MultiPolygon):
@@ -838,9 +860,8 @@ class CompilerInputs(NamedTuple):
                 ``boundary_record``, the state, the Overture release, the area
                 compiled, ``merge_stacked`` set on, and the notices for the report.
                 Given ``local``, the local records of the area compiled that lie in
-                a block group, ``local_polygons`` and ``local_sources`` set, and
-                ``merge_stacked`` set off. With ``read_census``, the park points and
-                the census tables.
+                a block group, with ``local_polygons`` and ``local_sources`` set.
+                With ``read_census``, the park points and the census tables.
 
         Raises:
             TypeError:
@@ -1061,11 +1082,6 @@ class CompilerInputs(NamedTuple):
                 f'{no_block_group} local record(s) of the area compiled lie in no '
                 'block group and were left out.'
             )
-        if local is not None:
-            notices.append(
-                'The stacked footprints are not merged, since the merge would '
-                're-key the footprints after the local records are keyed to them.'
-            )
 
         nsi_points = NSI_Parser().get_raw_data(
             GeometryRegion(_widen(area, DEFAULT_JOIN_CAP_M), name),
@@ -1134,7 +1150,7 @@ class CompilerInputs(NamedTuple):
             buffer_m=buffer_m,
             boundary_record=record,
             state=state,
-            merge_stacked=local is None,
+            merge_stacked=True,
             notices=tuple(notices),
             local=None if local is None else records,
             local_polygons=local is not None,
@@ -1649,6 +1665,181 @@ def _read_local_occupancy(
     flag = features.get(UNITS_IS_MINIMUM_KEY)
     flagged = units is not None and isinstance(flag, (bool, np.bool_)) and bool(flag)
     return occupancy, group, None if units is None else int(units), flagged
+
+
+def _read_local_use_tier(features: Mapping[str, Any]) -> int | None:
+    """
+    Return the tier of the use a local record states, or None.
+
+    Args:
+        features (Mapping[str, Any]):
+            The features of a record that the checks of the local inventory passed.
+
+    Returns:
+        int or None:
+            The tier of ``occupancy_tier`` of the record's occupancy class, else of
+            its occupancy group, else housing where it states a unit count, and None
+            where it states no use.
+    """
+    occupancy, group, units, _ = _read_local_occupancy(features)
+    use = occupancy or group or (HOUSING_GROUP if units is not None else None)
+    return None if use is None else occupancy_tier(use)
+
+
+def _fold_local_records(  # noqa: C901
+    asset_id: str,
+    records: Sequence[tuple[str, str, Mapping[str, Any]]],
+    head: str | None,
+    rows: list[tuple],
+) -> dict[str, Any]:
+    """
+    Fold the local records of the parts of one merged footprint into one record.
+
+    The section "Local inputs" of the README beside this module states the rules.
+
+    Args:
+        asset_id (str):
+            The merged footprint's asset id.
+        records (Sequence[tuple[str, str, Mapping[str, Any]]]):
+            The key of each part that holds a local record, the record's id and its
+            features, in the order of decreasing plan area of the part, then key.
+        head (str | None):
+            The key of the part that heads the merged footprint.
+        rows (list[tuple]):
+            The rows of the log ``stacked_local_fold``, which receive one row per
+            local value that the folded record does not keep.
+
+    Returns:
+        dict[str, Any]:
+            The folded record's features.
+    """
+    keys = [key for key, _, _ in records]
+    local_ids = {key: local_id for key, local_id, _ in records}
+    held = {
+        key: {f: v for f, v in features.items() if not is_missing_value(v)}
+        for key, _, features in records
+    }
+    lead = head if head in held else keys[0]
+    uses = {key: _read_local_occupancy(held[key]) for key in keys}
+    tiers = {
+        key: tier
+        for key in keys
+        if (tier := _read_local_use_tier(held[key])) is not None
+    }
+    winning = min(tiers.values(), default=None)
+    tier_keys = [key for key in keys if key in tiers and tiers[key] == winning]
+    tier_lead = lead if lead in tier_keys else next(iter(tier_keys), None)
+
+    def pick(feature: str) -> str | None:
+        holding = [key for key in tier_keys if feature in held[key]]
+        return tier_lead if tier_lead in holding else next(iter(holding), None)
+
+    # A RES2 without a unit count counts as one unit in a sum.
+    counts = {
+        key: 1
+        if uses[key][2] is None
+        and uses[key][0] == MOBILE_HOME_CLASS
+        and winning == TIER_HOUSING
+        else uses[key][2]
+        for key in tier_keys
+    }
+    everyone = all(count is not None for count in counts.values())
+    classes = {uses[key][0] for key in tier_keys} - {None}
+    differ = winning == TIER_HOUSING and len(classes) > 1
+    source: dict[str, str] = {}
+    summed: list[str] = []
+    if len(tier_keys) == 1 or (differ and not everyone):
+        source = {f: tier_lead for f in _USE_FEATURES if f in held[tier_lead]}
+    elif tier_keys:
+        if not differ and pick(OCCUPANCY_KEY) is not None:
+            source[OCCUPANCY_KEY] = pick(OCCUPANCY_KEY)
+        if winning == TIER_NONRESIDENTIAL:
+            source.update(
+                {
+                    f: tier_lead
+                    for f in (UNITS_KEY, UNITS_IS_MINIMUM_KEY)
+                    if f in held[tier_lead]
+                }
+            )
+        elif everyone:
+            summed = tier_keys
+    total = sum(counts[key] for key in summed)
+    flagged = any(uses[key][3] for key in summed)
+    from_count = False
+    if summed and winning == TIER_HOUSING and OCCUPANCY_KEY in source:
+        lowest, highest = unit_range(held[source[OCCUPANCY_KEY]][OCCUPANCY_KEY])
+        if (highest is not None and total > highest) or (
+            not flagged and total < lowest
+        ):
+            del source[OCCUPANCY_KEY]
+            from_count = True
+    source.pop(OCCUPANCY_GROUP_KEY, None)
+    if OCCUPANCY_KEY not in source and pick(OCCUPANCY_GROUP_KEY) is not None:
+        source[OCCUPANCY_GROUP_KEY] = pick(OCCUPANCY_GROUP_KEY)
+    if UNITS_KEY not in source:
+        source.pop(UNITS_IS_MINIMUM_KEY, None)
+
+    folded = {f: held[key][f] for f, key in source.items()}
+    if summed:
+        folded[UNITS_KEY] = total
+        if flagged or any(UNITS_IS_MINIMUM_KEY in held[key] for key in summed):
+            folded[UNITS_IS_MINIMUM_KEY] = flagged
+    stories = [key for key in keys if STORIES_KEY in held[key]]
+    if stories:
+        top = max(held[key][STORIES_KEY] for key in stories)
+        source[STORIES_KEY] = next(
+            key for key in (lead, *stories) if held[key].get(STORIES_KEY) == top
+        )
+        folded[STORIES_KEY] = top
+
+    # A feature such as YearBuiltStatus states the status of the feature it names,
+    # and is kept from the record whose value of that feature is kept.
+    every = {f for features in held.values() for f in features}
+
+    def stem(feature: str) -> str:
+        base = feature.removesuffix('Status')
+        return base if base != feature and base in every else feature
+
+    for key in (lead, *keys):
+        for f, value in held[key].items():
+            if f not in _USE_FEATURES and stem(f) == f and f not in source:
+                source[f] = key
+                folded[f] = value
+    for f in list(folded):
+        status = f'{f}Status'
+        if f in (UNITS_KEY, UNITS_IS_MINIMUM_KEY) and summed:
+            given = {held[key].get(status) for key in summed}
+            if given != {None}:
+                folded[status] = given.pop() if len(given) == 1 else 'derived'
+        elif status in held[source[f]]:
+            folded[status] = held[source[f]][status]
+
+    for key in keys:
+        for f, value in held[key].items():
+            named = stem(f)
+            if named in _USE_FEATURES and tiers.get(key, winning) != winning:
+                action = 'lower_tier'
+            elif named in (UNITS_KEY, UNITS_IS_MINIMUM_KEY) and key in summed:
+                continue
+            elif named == OCCUPANCY_KEY and from_count and key in tier_keys:
+                action = 'class_from_count'
+            elif source.get(named) == key or folded.get(f) == value:
+                continue
+            else:
+                action = 'set_aside'
+            kept = folded.get(f)
+            rows.append(
+                (
+                    action,
+                    asset_id,
+                    key,
+                    local_ids[key],
+                    f,
+                    str(value),
+                    None if kept is None else str(kept),
+                )
+            )
+    return folded
 
 
 def _read_local_record(  # noqa: C901, PLR0911
@@ -2496,10 +2687,12 @@ class HazusEQInventoryCompiler:
             merge_stacked (bool, optional):
                 Whether s01 first merges the stacked footprints of one building with
                 :class:`StackedFootprintMerge`, in the footprints' height unit, which
-                re-keys them by geohash. The footprints must then all be Overture
-                footprints with an ``overture_id``, and no local inventory is
-                accepted. ``None``, the default, applies the ``merge_stacked`` of
-                :class:`CompilerInputs`.
+                gives the merged footprints new geohash ids and, without a local
+                inventory, every other footprint too. The footprints must then be
+                Overture footprints with an ``overture_id``, except the local
+                polygons and remainders that the merge passes through, as the
+                README's section ``s01_footprints`` states. ``None``, the default,
+                applies the ``merge_stacked`` of :class:`CompilerInputs`.
             acs_vintage (int, optional):
                 The last year of the ACS five-year release from which :meth:`compile`
                 reads each census table that :class:`CompilerInputs` gives as
@@ -3183,38 +3376,33 @@ class HazusEQInventoryCompiler:
             else self.merge_stacked
         )
         if inputs.local is not None:
-            self._check_local(inputs, merge_stacked=merge_stacked)
+            self._check_local(inputs)
         return state, seismic_zone, merge_stacked, list(inputs.notices)
 
     @staticmethod
-    def _check_local(  # noqa: C901
-        inputs: CompilerInputs, *, merge_stacked: bool
-    ) -> None:
+    def _check_local(inputs: CompilerInputs) -> None:  # noqa: C901
         """
         Refuse a local inventory the compiler cannot take.
 
         Args:
             inputs (CompilerInputs):
                 The study area's data, with a local inventory.
-            merge_stacked (bool):
-                Whether the compilation merges stacked footprints.
 
         Raises:
             TypeError:
                 If the local inventory is not an ``AssetInventory`` or holds an
                 asset id that is not a string.
             ValueError:
-                If the local inventory is given with ``merge_stacked``, or if it
-                holds more than one possible world, a feature of
-                :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` that the
+                If the local inventory holds more than one possible world, a feature
+                of :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` that the
                 Hazus tables do not hold, an ``OccupancyGroup`` outside
                 :data:`OCCUPANCY_GROUPS` or one that contradicts the record's
-                ``OccupancyClass``, a story count or unit count that is not
-                a whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is not
-                a bool, or a unit count outside the range of its housing occupancy
-                class; if, read by the ids of the footprints, it holds a record whose
-                id no footprint holds; or if, read by polygon, it holds a record
-                with vertices outside longitude and latitude, without a polygon that
+                ``OccupancyClass``, a story count or unit count that is not a whole
+                number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is not a bool,
+                or a unit count outside the range of its housing occupancy class; if,
+                read by the ids of the footprints, it holds a record whose id no
+                footprint holds; or if, read by polygon, it holds a record with
+                vertices outside longitude and latitude, without a polygon that
                 encloses an area, or with a polygon that is not valid.
         """
         local = inputs.local
@@ -3224,13 +3412,6 @@ class HazusEQInventoryCompiler:
                 f'{type(local).__name__}.'
             )
             raise TypeError(msg)
-        if merge_stacked:
-            msg = (
-                'A local inventory cannot be given with merge_stacked: the merge '
-                'would re-key the footprints after the local records are keyed to '
-                'them.'
-            )
-            raise ValueError(msg)
         not_strings = [a for a in local.inventory if not isinstance(a, str)]
         if not_strings:
             msg = f'Local asset ids must be strings, not {not_strings[:10]!r}.'
@@ -3441,7 +3622,7 @@ class HazusEQInventoryCompiler:
         local = inputs.local.inventory
         if not inputs.local_polygons:
             logs['local_records'] = pd.DataFrame(
-                [(a, a, 'id', a, None, False) for a in local],
+                [(a, a, a, 'id', a, None, False) for a in local],
                 columns=_LOCAL_RECORDS_COLUMNS,
                 dtype=object,
             ).astype({'rekeyed': bool})
@@ -3672,6 +3853,7 @@ class HazusEQInventoryCompiler:
                 (
                     record_id,
                     key,
+                    key,
                     'polygon',
                     None if match is None else source_ids[match],
                     rule,
@@ -3757,6 +3939,91 @@ class HazusEQInventoryCompiler:
             )
         return inputs._replace(footprints=joined, local=keyed)
 
+    @staticmethod
+    def _fold_local_inventory(
+        inputs: CompilerInputs,
+        merged: StackedMergeResult,
+        logs: dict[str, pd.DataFrame],
+        rows: list[tuple],
+    ) -> AssetInventory:
+        """
+        Key the local records by the stacked merge's assets, one record per asset.
+
+        Args:
+            inputs (CompilerInputs):
+                The study area's data, with a local inventory keyed as the footprints
+                the merge read.
+            merged (StackedMergeResult):
+                The stacked merge of those footprints. A merged footprint receives
+                ``LocalAssetId`` where the records are read by polygon.
+            logs (dict[str, pandas.DataFrame]):
+                The logs, whose ``local_records`` take the asset id each record
+                reaches.
+            rows (list[tuple]):
+                The rows of the log ``stacked_local_fold``, which receive the local
+                values the folded records do not keep.
+
+        Returns:
+            AssetInventory:
+                The local inventory keyed by the merged footprints, the records of
+                the parts of a merged footprint folded into one.
+
+        Raises:
+            RuntimeError:
+                If a folded record is keyed by no footprint of the merge.
+        """
+        parts = merged.parts
+        reached = dict(zip(parts['input_asset_id'], parts['asset_id']))
+        area = dict(zip(parts['input_asset_id'], parts['plan_area_m2']))
+        # A merged footprint's head is that of its stack, or the copy kept.
+        heads = {}
+        for asset_id, rule, key, is_head in zip(
+            parts['asset_id'],
+            parts['rule'],
+            parts['input_asset_id'],
+            parts['is_head'],
+        ):
+            if is_head and (rule == RULE_STACKED or asset_id not in heads):
+                heads[asset_id] = key
+        records = logs['local_records']
+        local_ids = dict(zip(records['joined_asset_id'], records['local_id']))
+        groups: dict[str, list[str]] = {}
+        for key in inputs.local.inventory:
+            groups.setdefault(reached.get(key, key), []).append(key)
+
+        folded = AssetInventory(vector_features=inputs.local.vector_features)
+        for asset_id, keys in groups.items():
+            record = deepcopy(inputs.local.inventory[keys[0]])
+            if len(keys) > 1:
+                keys.sort(key=lambda key: (-area[key], key))
+                record.features = _fold_local_records(
+                    asset_id,
+                    [
+                        (key, local_ids[key], inputs.local.inventory[key].features)
+                        for key in keys
+                    ],
+                    heads[asset_id],
+                    rows,
+                )
+            folded.add_asset(asset_id, record)
+            if inputs.local_polygons and asset_id in merged.inventory.inventory:
+                merged.inventory.inventory[asset_id].features[LOCAL_ASSET_ID_KEY] = (
+                    ';'.join(sorted(local_ids[key] for key in keys))
+                )
+        records['asset_id'] = pd.Series(
+            [reached.get(key, key) for key in records['joined_asset_id']],
+            index=records.index,
+            dtype=object,
+        )
+        missing = sorted(set(folded.inventory) - set(merged.inventory.inventory))
+        if missing:
+            msg = (
+                f'The stacked merge left {len(missing)} local record(s) without a '
+                f'footprint: {", ".join(missing[:10])}.'
+            )
+            raise RuntimeError(msg)
+        return folded
+
     def _prepare_footprints(  # noqa: C901
         self,
         inputs: CompilerInputs,
@@ -3770,9 +4037,10 @@ class HazusEQInventoryCompiler:
         """
         Run s01: freeze the footprints with their block groups and plan areas.
 
-        With ``merge_stacked``, the stacked footprints are merged first, and the rest
-        of the step reads the merged set. A story count of the footprints is read as
-        a whole number of one or more, or removed.
+        With ``merge_stacked``, the stacked footprints are merged first, the local
+        records of a merged footprint's parts are folded into one, and the rest of
+        the step reads the merged set. A story count of the footprints is read as a
+        whole number of one or more, or removed.
 
         Args:
             inputs (CompilerInputs):
@@ -3781,12 +4049,15 @@ class HazusEQInventoryCompiler:
                 The sources, to which the footprints and a local inventory are added
                 as :data:`STAGE_S01_FOOTPRINTS` and :data:`STAGE_S01_LOCAL`.
             logs (dict[str, pandas.DataFrame]):
-                The logs, which receive ``footprint_ties``, the story counts and the
-                parts' floor counts changed as ``story_count_corrections`` and, with
-                ``merge_stacked``, the merge's parts table as ``stacked_parts``, its
-                id log as ``stacked_asset_ids`` and, as ``stacked_floors``, the plan
-                area reaching each floor count of a merged footprint whose parts
-                differ. Its ``local_records`` names the local polygons.
+                The logs, which receive ``footprint_ties`` and, as
+                ``story_count_corrections``, the story counts and the parts' floor
+                counts changed. With ``merge_stacked`` they receive the merge's parts
+                table as ``stacked_parts``, its id log as ``stacked_asset_ids`` and,
+                as ``stacked_floors``, the plan area reaching each floor count of a
+                merged footprint whose parts differ. With a local inventory as well,
+                ``stacked_local_fold`` receives the local values that the merged
+                record does not keep and the capped floor counts of parts, and the
+                ``asset_id`` of ``local_records`` becomes the merged footprint's.
             report (CompilationReport):
                 The report, whose notices count the merges and the local unit counts
                 that the unit budget does not read.
@@ -3807,13 +4078,42 @@ class HazusEQInventoryCompiler:
             ValueError:
                 If a footprint lies outside every block group or encloses no area, or
                 as :meth:`StackedFootprintMerge.merge` raises.
+            RuntimeError:
+                As :meth:`_fold_local_inventory` raises.
         """
         footprints = inputs.footprints
+        records = {} if inputs.local is None else inputs.local.inventory
+        local = None if inputs.local is None else deepcopy(inputs.local)
         # (source, id, feature, value given, count written or None) per change.
         corrections: list[tuple] = []
         if merge_stacked:
+            polygons = records if inputs.local_polygons else {}
+            # A local polygon or a remainder that the merge must not join passes
+            # through it.
+            through = [
+                key
+                for key, asset in footprints.inventory.items()
+                if local is not None
+                and (
+                    key in polygons
+                    or asset.features.get(FOOTPRINT_EDIT_KEY) == REMAINDER_EDIT
+                )
+                and (
+                    asset.features.get(FOOTPRINT_PROVIDER_KEY) != OVERTURE_PROVIDER
+                    or is_missing_value(asset.features.get(OVERTURE_ID_KEY))
+                    or not is_missing_value(asset.features.get(FOOTPRINT_EDIT_KEY))
+                    or (
+                        key in polygons
+                        and not is_missing_value(
+                            polygons[key].features.get(LOCAL_HEIGHT_KEY)
+                        )
+                    )
+                )
+            ]
             merge = StackedFootprintMerge(length_unit=inputs.height_unit)
-            merged = merge.merge(footprints)
+            merged = merge.merge(
+                footprints, pass_through=through, keep_keys=local is not None
+            )
             footprints = merged.inventory
             logs['stacked_parts'] = merged.parts
             # The keys of an assign_asset_ids log entry, so that the log keeps its
@@ -3822,25 +4122,64 @@ class HazusEQInventoryCompiler:
                 merged.id_log,
                 columns=['position', 'geohash', 'area_m2', 'rank', 'id', 'reason'],
             )
+            fold_rows: list[tuple] = []
+            if local is not None:
+                local = self._fold_local_inventory(inputs, merged, logs, fold_rows)
             # The same inferer as s03's, so a part's height gives s03's story count.
             floor_rows = []
             stacked = merged.parts[merged.parts['rule'] == RULE_STACKED]
             for asset_id, rows in stacked.groupby('asset_id', sort=False):
                 floors = {}
+                folded = (
+                    None
+                    if local is None or asset_id not in local.inventory
+                    else _whole_story_count(
+                        local.inventory[asset_id].features.get(STORIES_KEY)
+                    )
+                )
                 for key in rows['input_asset_id']:
                     features = inputs.footprints.inventory[key].features
-                    stated = features.get(NUM_FLOORS_KEY)
-                    count = _whole_story_count(stated)
-                    number = _story_number(stated)
-                    # A value that is no positive number states no floor count, so
-                    # the part takes its height's count and the log omits it.
-                    if number is not None and number > 0 and count != number:
-                        corrections.append(
-                            (SPINE_LABEL, key, NUM_FLOORS_KEY, str(stated), count)
-                        )
+                    stated = (
+                        records[key].features.get(STORIES_KEY)
+                        if key in records
+                        else None
+                    )
+                    own = not is_missing_value(stated)
+                    if not own:
+                        stated = features.get(NUM_FLOORS_KEY)
+                        count = _whole_story_count(stated)
+                        number = _story_number(stated)
+                        # A value that is no positive number states no floor count,
+                        # so the part takes its height's count and the log omits it.
+                        if number is not None and number > 0 and count != number:
+                            corrections.append(
+                                (
+                                    SPINE_LABEL,
+                                    key,
+                                    NUM_FLOORS_KEY,
+                                    str(stated),
+                                    count,
+                                )
+                            )
                     floors[key] = _read_stated_or_height_stories(
                         stated, features, stories_inferer
                     )
+                    if (
+                        not own
+                        and folded is not None
+                        and (floors[key] or 0) > folded
+                    ):
+                        fold_rows.append(
+                            (
+                                'capped',
+                                asset_id,
+                                key,
+                                None,
+                                STORIES_KEY,
+                                str(floors[key]),
+                                str(folded),
+                            )
+                        )
                 counts = sorted({c for c in floors.values() if c is not None})
                 if len(counts) > 1:
                     for count in counts:
@@ -3862,13 +4201,35 @@ class HazusEQInventoryCompiler:
             # tells it from the head of a stack.
             rule = merged.parts['rule']
             head = merged.parts['is_head']
-            report.note(
+            notice = (
                 'Stacked footprints: '
                 f'{int(((rule == RULE_STACKED) & ~head).sum())} footprint(s) '
                 f'merged into {int(((rule == RULE_STACKED) & head).sum())} '
                 f'asset(s); {int(((rule == RULE_COPY) & ~head).sum())} '
                 'duplicate drawing(s) dropped.'
             )
+            if local is not None:
+                fold = pd.DataFrame(fold_rows, columns=_FOLD_COLUMNS, dtype=object)
+                logs['stacked_local_fold'] = fold
+                reached = logs['local_records']['asset_id']
+                reached = reached[reached.isin(set(merged.parts['asset_id']))]
+                not_kept = int((fold['action'] != 'capped').sum())
+                lower = int((fold['action'] == 'lower_tier').sum())
+                if len(reached):
+                    notice += (
+                        f' {len(reached)} local record(s) on {reached.nunique()} '
+                        f'asset(s) of the merge; {not_kept} local value(s) not '
+                        'kept, '
+                        + (
+                            f'{lower} of them values of a record whose use ranks '
+                            "below the building's (housing, then lodging, then "
+                            'nonresidential), '
+                            if lower
+                            else ''
+                        )
+                        + 'as the log stacked_local_fold names them.'
+                    )
+            report.note(notice)
         spine, ties = CensusTractScraper().get_census_geographies(
             footprints,
             levels=(LEVEL_BLOCK_GROUP,),
@@ -3919,8 +4280,7 @@ class HazusEQInventoryCompiler:
             dtype=object,
         )
         sources.add_part(SPINE_LABEL, STAGE_S01_FOOTPRINTS, spine)
-        if inputs.local is not None:
-            local = deepcopy(inputs.local)
+        if local is not None:
             for asset_id, asset in local.inventory.items():
                 asset.coordinates = centroids[asset_id]
                 # The local GrossArea also under a name of its own, which the output
@@ -3931,12 +4291,9 @@ class HazusEQInventoryCompiler:
                     ]
             sources.add_part('local', STAGE_S01_LOCAL, local)
             tiers = Counter(
-                occupancy_tier(occupancy or group)
-                for occupancy, group, units, _ in (
-                    _read_local_occupancy(asset.features)
-                    for asset in local.inventory.values()
-                )
-                if units is not None and (occupancy or group) is not None
+                _read_local_use_tier(asset.features)
+                for asset in local.inventory.values()
+                if _read_local_occupancy(asset.features)[2] is not None
             )
             lodging, other = tiers[TIER_LODGING], tiers[TIER_NONRESIDENTIAL]
             if lodging == 1:

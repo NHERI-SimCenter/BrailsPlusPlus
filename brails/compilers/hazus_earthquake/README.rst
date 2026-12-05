@@ -264,25 +264,36 @@ count under the footprints, and the report's summary holds the same counts under
 With ``merge_stacked``, which is off by default, ``StackedFootprintMerge``
 first merges the stacked Overture footprints of one building, such as a podium
 and the towers drawn on it, into one footprint, as the section "The method" of
-``brails/aggregators/stacked_footprints/README.rst`` states. Every later step
-reads the merged footprints under their new geohash ids. A merged footprint
-takes the height of the tallest of the footprints it merges, over the union
-of their outlines, so a story count from that height is the tallest part's.
-``s12_gross_area`` then adds the area of each floor once, from the parts that reach
-it. The merge's table of the footprints it merged, its log of ids and, for a merged
-footprint whose parts give different floor counts, the plan area that reaches each
-floor count are written as the logs ``stacked_parts``, ``stacked_asset_ids`` and
-``stacked_floors``, and a notice in the report counts the merges. Without the option
-the footprints are taken as given, keyed by the caller's asset ids.
+``brails/aggregators/stacked_footprints/README.rst`` states. A footprint takes part
+where its ``footprint_provider`` is ``overture``, it holds an ``overture_id`` and no
+``FootprintEdit``, and, for a local polygon, no ``LocalHeight``. Every other local
+polygon and every remainder of a cut outline passes through the merge as it is, and
+the merge refuses any other footprint. Every later step reads the merged footprints
+under their new geohash ids. With a local inventory, a footprint that the merge does
+not join keeps its id, a local polygon's own id included, and only a merged footprint
+takes a new one. The local records of a merged footprint's parts become one record,
+as the section "Local inputs" states. A merged footprint takes the height of the
+tallest of the footprints it merges, over the union of their outlines, so a story
+count from that height is the tallest part's. ``s12_gross_area`` then adds the area
+of each floor once, from the parts that reach it. The merge's table of the footprints
+it merged, its log of ids and, for a merged footprint whose parts give different
+floor counts, the plan area that reaches each floor count are written as the logs
+``stacked_parts``, ``stacked_asset_ids`` and ``stacked_floors``, and a notice in the
+report counts the merges. Without the option the footprints are taken as given, keyed
+by the caller's asset ids.
 
 The log ``stacked_floors`` holds rows for a merged footprint whose parts give at
-least two different floor counts. A part's floor count is its ``num_floors``, read
-by the rule above for a story count of the footprints, or else the story count its
-height gives by the rule of ``s03``; a part without either has no known floor
-count. For each floor count among the parts, in ascending order, one row holds the
-merged footprint's ``asset_id``, the count as ``floors`` and, as ``area_sqft``, the
-plan area in square feet of the union of the parts that reach that count or have no
-known one. The first row's area is the merged footprint's plan area.
+least two different floor counts. A part's floor count is its local
+``NumberOfStories``, or else its ``num_floors``, read by the rule above for a story
+count of the footprints, or else the story count its height gives by the rule of
+``s03``; a part without any has no known floor count. For each floor count among the
+parts, in ascending order, one row holds the merged footprint's ``asset_id``, the
+count as ``floors`` and, as ``area_sqft``, the plan area in square feet of the union
+of the parts that reach that count or have no known one. The first row's area is the
+merged footprint's plan area. Where a part's floor count from its ``num_floors`` or
+its height exceeds the story count of the merged footprint's local record, the
+building is compiled at the local story count, and the log ``stacked_local_fold``
+holds a row of action ``capped`` for the part.
 
 Where a census table of ``CompilerInputs`` is ``None``, ``ACSTableScraper`` reads it
 from the Census Data API, from the ACS five-year release that the compiler's
@@ -880,14 +891,16 @@ source. In each merged inventory the sources take precedence in the order of
 ``PRECEDENCE``: local values first, then the footprints, NSI, the derived values (the
 NSI join's sums and the values later steps compute from a building's other features),
 the imputed values and the drawn values. A local value therefore stays in every
-merged inventory, and no step replaces one with a value of its own. There are four
-exceptions. A bare ``RES3`` takes a ``RES3`` subclass, and a unit count flagged as a
-minimum on ``RES1``, ``RES3A`` to ``RES3F``, a bare ``RES3`` or a record of the group
-``HOUSING`` or of no group is replaced by the unit budget's unit count, which is at
-least as large, as the table below states. From ``s11`` on, the merged inventory
-leaves a local ``GrossArea`` out, the output's ``GrossArea`` is the area of ``s12``,
-and the local one is kept as ``LocalGrossArea``. And ``s15`` writes ``Excluded`` for
-every building in every world, over a local one.
+merged inventory, and no step replaces one with a value of its own. There are five
+exceptions. The records of the parts that the stacked merge joins become one record,
+which keeps only some of their values, as stated below. A bare ``RES3`` takes a
+``RES3`` subclass, and a unit count flagged as a minimum on ``RES1``, ``RES3A`` to
+``RES3F``, a bare ``RES3`` or a record of the group ``HOUSING`` or of no group is
+replaced by the unit budget's unit count, which is at least as large, as the table
+below states. From ``s11`` on, the merged inventory leaves a local ``GrossArea`` out,
+the output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
+``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
+world, over a local one.
 
 With ``local_polygons``, ``compile`` joins the local polygons with the footprints
 before ``s01_footprints``. A footprint is left out where its outline equals a local
@@ -919,15 +932,17 @@ footprint's. A polygon for which neither names a provider takes ``LOCAL_PROVIDER
 ``local``, and one for which neither gives a ``type`` takes ``building``. A local
 polygon keeps the id of its record unless a footprint kept holds that id, and
 ``LocalAssetId`` holds the record's id either way. The log ``local_records``, written
-in either reading, holds one row per record: its id (``local_id``), its asset id
-(``asset_id``), how it was read (``reading``, ``id`` or ``polygon``), the footprint
-it is matched to (``footprint_id``), the rule that matched them (``matched_by``:
-``outline`` or ``overture_id``; both empty where no footprint matched a polygon, and
-``matched_by`` empty where the record is read by id) and whether it took an asset id
-other than its own (``rekeyed``). The log ``local_overlaps`` lists each footprint
-that the local polygons touch or name by Overture id, with the share of it they cover
-and the rule that removed it. The report's settings record ``local_overlap_share``
-with any local inventory, and the report times the join as ``s01_local_join``.
+in either reading, holds one row per record: its id (``local_id``), the asset id of
+the building it reaches (``asset_id``), the asset id the join gives it
+(``joined_asset_id``, the same but for a footprint the stacked merge joins), how it
+was read (``reading``, ``id`` or ``polygon``), the footprint it is matched to
+(``footprint_id``), the rule that matched them (``matched_by``: ``outline`` or
+``overture_id``; both empty where no footprint matched a polygon, and ``matched_by``
+empty where the record is read by id) and whether it took an asset id other than its
+own (``rekeyed``). The log ``local_overlaps`` lists each footprint that the local
+polygons touch or name by Overture id, with the share of it they cover and the rule
+that removed it. The report's settings record ``local_overlap_share`` with any local
+inventory, and the report times the join as ``s01_local_join``.
 
 With ``local_polygons``, a ``height`` a local record gives, in meters, is kept as
 ``LocalHeight``, and its ``height_source``, which names the source and method of the
@@ -1060,6 +1075,54 @@ Where a claim or a derived occupancy class replaces a local value or a value of 
 NSI join, the value is withheld from its source, with a ``withheld`` row in the
 report, as ``s02_nsi_join`` and ``s04_unit_budget`` state.
 
+With ``merge_stacked``, the records of the footprints that the stacked merge joins
+become one record of the merged footprint, which is one building whatever uses its
+records state. A record on a drawing that the merge drops as a copy goes to the
+drawing kept and folds with its record by the same rules. The occupancy class,
+occupancy group and unit count of the merged record come from the records of the
+highest tier they state: housing, then lodging (``RES4`` to ``RES6``), then
+nonresidential. The records of a lower tier lose their occupancy class, occupancy
+group and unit count, so that a hotel's rooms are not added to the units of the
+apartments stacked on it. The *head* of a merged footprint is the footprint that
+holds the others of its stack, or the drawing kept of a set of copies. The *lead
+record* is the head's record where it is of the highest tier, and otherwise the
+record of that tier on the largest part.
+
+A single record of the highest tier keeps its occupancy class and unit count as
+given. Where two or more housing records meet, their unit counts are summed where
+every one states one, a ``RES2`` without a unit count counting as one unit, and the
+sum is a lower bound where one of the counts is. Where these records give different
+occupancy classes, the merged record holds no occupancy class, and the compiler
+derives one from the summed unit count as for any unit count without an occupancy
+class: a ``RES1`` of 1 unit and a ``RES3A`` of 2 units give 3 units and ``RES3B``.
+Where they share an occupancy class and the sum lies outside its range, the occupancy
+class gives way to the unit count in the same way. Where a record states no unit
+count, the merged record keeps the occupancy class the records share, without a unit
+count, or, where their occupancy classes differ, takes the occupancy class and unit
+count of the lead record. Among lodging records, the occupancy class is the one the
+records share, or else the lead record's or the first one stated, and the counts of
+rooms or beds are summed where each record states one. Among nonresidential records,
+the occupancy class is the lead record's or else the first one stated, and the unit
+count is the lead record's. The merged record holds an occupancy group only where it
+holds no occupancy class. Its story count is the largest, and every other value is
+that of the head's record, or else of the largest part whose record holds one. A
+status such as ``YearBuiltStatus`` comes with the value it qualifies, and a summed
+unit count takes the status its records share, or ``derived``. Read by polygon, a
+merged footprint's ``LocalAssetId`` holds the ids of its records, sorted and joined
+by ``;``.
+
+The log ``stacked_local_fold`` has one row per local value that the merged record
+does not keep, with its ``action``, the merged footprint's ``asset_id``, the part's
+asset id before the merge as ``input_asset_id``, the record's ``local_id``, the
+``feature``, the ``value`` given and the value ``kept`` in its place, both as text.
+The actions are ``lower_tier`` for the occupancy class, occupancy group or unit count
+of a record of a lower tier, with the flag and the statuses of these values;
+``class_from_count`` for a shared occupancy class whose range the summed unit count
+leaves; and ``set_aside`` for any other value, differing housing occupancy classes
+included. A row of the action ``capped`` names a part whose floor count exceeds the
+local story count (see ``s01_footprints``). A notice counts the records on the assets
+of the merge and the local values not kept.
+
 Some local values act on more than their own feature:
 
 - A local ``GrossArea`` is read by the unit budget, which can change the
@@ -1104,10 +1167,6 @@ These limits hold:
   structure type, a local one or one its footprint carries, excludes the
   building as ``conflict`` under ``s14_building_type``, in each world from
   which no earlier step excluded it.
-- The compiler refuses a local inventory when the run merges stacked footprints,
-  since the stacked-footprint merge would re-key the footprints after the local
-  records are keyed to them. Given ``local``, ``from_place`` asks for no merge,
-  which a compiler built with ``merge_stacked=True`` overrides.
 - A local ``PlanArea`` is written as the output's ``PlanArea``, while ``s12``
   computes the gross area from the footprint's outline. A local ``Excluded``
   is overwritten by ``s15``.
@@ -1199,17 +1258,16 @@ first:
    and asks for them under the SimCenter names.
 
 The inputs carry the boundary, ``buffer_m``, the record of where the boundary comes
-from, the state, the area compiled as ``area``, ``merge_stacked`` set on unless
-``local`` is given, and the notices, which the report lists. The block groups are
-those of the area read. Without ``read_census``, the census tables and the park
-points are left for the compiler to read. With it, the inputs hold them, read around
-the footprints and the local records together, so that ``compile`` finds all it would
-read and a compilation of the same inputs, kept for example with ``pickle``, makes no
-request to the Census Data API or the HIFLD archive, unless a remainder of a cut
-outline lies in another county. The report of such a compilation names the release
-and the write read in its notices, not among its settings. A compiler built without a
-state or ``merge_stacked`` applies the inputs'. The docstring of ``compile_place``
-states what it adds to the two calls.
+from, the state, the area compiled as ``area``, ``merge_stacked`` set on, and the
+notices, which the report lists. The block groups are those of the area read. Without
+``read_census``, the census tables and the park points are left for the compiler to
+read. With it, the inputs hold them, read around the footprints and the local records
+together, so that ``compile`` finds all it would read and a compilation of the same
+inputs, kept for example with ``pickle``, makes no request to the Census Data API or
+the HIFLD archive, unless a remainder of a cut outline lies in another county. The
+report of such a compilation names the release and the write read in its notices, not
+among its settings. A compiler built without a state or ``merge_stacked`` applies the
+inputs'. The docstring of ``compile_place`` states what it adds to the two calls.
 
 The written file
 ----------------
@@ -1326,10 +1384,10 @@ its constructor accepts only states of that region with a RES1 distribution.
 It checks the buildings against the one input schema ``DLML_DATASET``, and
 the W1 carve-out of ``s08`` applies only in ``CARVE_OUT_STATE`` under
 ``CARVE_OUT_METHOD``.
-``merge_stacked`` takes Overture footprints only, and a compiler built with
-it takes no local inventory. A local inventory holds one possible world. The
-implausible pairs of occupancy class and story count are those of the West
-Coast tables, as the section "Pair re-draw" states.
+``merge_stacked`` merges Overture footprints only; the section ``s01_footprints``
+states which local polygons and remainders it passes through. A local inventory
+holds one possible world. The implausible pairs of occupancy class and story count
+are those of the West Coast tables, as the section "Pair re-draw" states.
 
 Pair re-draw
 ------------
