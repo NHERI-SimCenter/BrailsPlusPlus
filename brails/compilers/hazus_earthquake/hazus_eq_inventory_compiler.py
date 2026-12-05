@@ -1374,6 +1374,30 @@ def _correct_story_count(
         features[STORIES_KEY] = count
 
 
+def _read_stated_or_height_stories(
+    stated: object, features: Mapping[str, Any], inferer: StoriesFromHeightInferer
+) -> int | None:
+    """
+    Return a stated story count, or else the one a footprint's height gives.
+
+    Args:
+        stated (object):
+            A stated story count or floor count, read as a whole number of one or
+            more.
+        features (Mapping[str, Any]):
+            The footprint's features in one world, whose height the inferer reads.
+        inferer (StoriesFromHeightInferer):
+            The inferer of story counts from footprint heights.
+
+    Returns:
+        int or None:
+            The whole number that ``stated`` gives, otherwise the story count of the
+            height, None where the height gives none.
+    """
+    count = _whole_story_count(stated)
+    return count if count is not None else inferer.stories_of(features)
+
+
 def _is_plausible_pair(
     asset_id: object,  # noqa: ARG001
     world: int,  # noqa: ARG001
@@ -2672,8 +2696,8 @@ class HazusEQInventoryCompiler:
                         corrections.append(
                             (SPINE_LABEL, key, NUM_FLOORS_KEY, str(stated), count)
                         )
-                    floors[key] = (
-                        count if count is not None else inferer.stories_of(features)
+                    floors[key] = _read_stated_or_height_stories(
+                        stated, features, inferer
                     )
                 counts = sorted({c for c in floors.values() if c is not None})
                 if len(counts) > 1:
