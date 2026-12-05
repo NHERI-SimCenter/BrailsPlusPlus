@@ -59,7 +59,7 @@ from brails.constants import (
     UNITS_KEY,
     YEAR_BUILT_KEY,
 )
-from brails.imputers.observed_donor_imputer.donor_records import OUTCOME_EXHAUSTED
+from brails.imputers.observed_donor_imputer.donor_records import OUTCOME_NO_DONOR
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
     GAP_UNITS_BEYOND_CENSUS,
     OUTCOME_CLAIM,
@@ -74,7 +74,6 @@ from brails.utils.unit_count_rules import (
     HOUSING_GROUP,
     NONRESIDENTIAL_GROUP,
     RES3_CLASSES,
-    TIER_LODGING,
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
     WHOLE_UNIT_MIDPOINTS,
@@ -408,18 +407,33 @@ def test_nonresidential_target(compiled: CompilationResult) -> None:
         assert units is None
 
 
+def test_nonresidential_target_skips_a_nearer_lodging_donor() -> None:
+    """u12, named NONRESIDENTIAL, never draws its nearer lodging donors."""
+    # c01 and c02, near u12, become group quarters; c04 and l02 stay nonresidential.
+    lodging = {key: {OCCUPANCY_GROUP_KEY: 'RES5'} for key in ('c01', 'c02')}
+    result = compile_records({**RECORDS, **lodging})
+    log = result.logs['imputer']
+    rows = log[log['asset_id'] == 'u12']
+    assert not (rows['iteration'] > 0).any()
+    assert not {'c01', 'c02'} & set(rows['donor_id'])
+    for world in range(N_WORLDS):
+        occupancy, *_ = outcome(result, 'u12', world)
+        assert occupancy_tier(occupancy) == TIER_NONRESIDENTIAL
+
+
 def test_nonresidential_target_without_a_nonresidential_donor() -> None:
-    """With only lodging donors, a repair keeps the first lodging occupancy class."""
+    """With only lodging donors in reach, u12 takes no occupancy class and is excluded."""
     # Every donor near u12, named NONRESIDENTIAL, is lodging or group quarters.
     lodging = {
         key: {OCCUPANCY_GROUP_KEY: 'RES5'} for key in ('c01', 'c02', 'c04', 'l02')
     }
     result = compile_records({**RECORDS, **lodging}, n_worlds=1)
     log = result.logs['imputer']
-    repair = log[(log['asset_id'] == 'u12') & (log['iteration'] > 0)]
-    assert list(repair['outcome']) == [OUTCOME_EXHAUSTED]
+    assert list(log.loc[log['asset_id'] == 'u12', 'outcome']) == [OUTCOME_NO_DONOR]
     occupancy, *_ = outcome(result, 'u12', 0)
-    assert occupancy_tier(occupancy) == TIER_LODGING
+    assert occupancy is None
+    rows = result.report.exclusions
+    assert list(rows.loc[rows['asset_id'] == 'u12', 'category']) == ['missing_input']
 
 
 def test_notices(compiled: CompilationResult) -> None:

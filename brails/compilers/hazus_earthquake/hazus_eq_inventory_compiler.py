@@ -5868,8 +5868,9 @@ class HazusEQInventoryCompiler:
             local_claims (_LocalClaims):
                 The local records as s04 read them. A claim whose occupancy class s04
                 replaces is no donor, since its occupancy class is not known before
-                the budget, and the check of a copy to a target that a local record
-                names ``NONRESIDENTIAL`` refuses an occupancy class of another tier.
+                the budget, and a target that a local record names
+                ``NONRESIDENTIAL`` draws from the donors of the nonresidential tier
+                alone.
             report (CompilationReport):
                 The report, which receives a row for each unit count the step fills
                 or replaces, in the world it fills or replaces it.
@@ -5915,24 +5916,62 @@ class HazusEQInventoryCompiler:
             target_features,
             n_pw=n_computed,
         )
-        imputation = imputer.impute_stage(
-            targets,
-            donors,
-            n_worlds=n_computed,
-            status=allocation.residential,
-            # A copy passes when its occupancy class and story count are a plausible
-            # pair and, on a target that a local record names NONRESIDENTIAL, its
-            # occupancy class is missing or of the nonresidential tier.
-            validate=lambda asset_id, world, features: (
-                _is_plausible_pair(asset_id, world, features)
-                and (
-                    asset_id not in local_claims.nonresidential
-                    or is_missing_value(features.get(OCCUPANCY_KEY))
-                    or occupancy_tier(features[OCCUPANCY_KEY]) == TIER_NONRESIDENTIAL
+        # A target that a local record names NONRESIDENTIAL draws only from the donors
+        # whose occupancy class is of the nonresidential tier, which excludes lodging.
+        named = [a for a in targets.inventory if a in local_claims.nonresidential]
+        runs = [
+            (
+                [
+                    a
+                    for a in targets.inventory
+                    if a not in local_claims.nonresidential
+                ],
+                donors,
+            )
+        ]
+        if named:
+            runs.append(
+                (
+                    named,
+                    _select_assets(
+                        donors,
+                        [
+                            a
+                            for a, asset in donors.inventory.items()
+                            if occupancy_tier(asset.features[OCCUPANCY_KEY])
+                            == TIER_NONRESIDENTIAL
+                        ],
+                    ),
                 )
-            ),
-        )
-        imputer_log = imputation.log.copy()
+            )
+        imputations = [
+            imputer.impute_stage(
+                _select_assets(targets, ids, n_pw=n_computed),
+                pool,
+                n_worlds=n_computed,
+                status=allocation.residential,
+                # A copy passes when its occupancy class and story count are a
+                # plausible pair.
+                validate=_is_plausible_pair,
+            )
+            for ids, pool in runs
+        ]
+        imputed = {
+            asset_id: asset
+            for imputation in imputations
+            for asset_id, asset in imputation.imputed.inventory.items()
+        }
+        imputation_log = imputations[0].log
+        if len(imputations) > 1:
+            imputation_log = pd.concat(
+                [imputation.log for imputation in imputations], ignore_index=True
+            ).sort_values(
+                'asset_id',
+                key=lambda ids: ids.astype(str),
+                kind='stable',
+                ignore_index=True,
+            )
+        imputer_log = imputation_log.copy()
         imputer_log['values'] = [
             json.dumps(dict(values), default=str, sort_keys=True)
             for values in imputer_log['values']
@@ -5941,7 +5980,7 @@ class HazusEQInventoryCompiler:
         # A footprint with an observed occupancy class outside the residential
         # classes is a target for its story count only, since the join gives units
         # only to the NSI points of housing.
-        for asset_id, asset in imputation.imputed.inventory.items():
+        for asset_id, asset in imputed.items():
             class_of = merged.inventory[asset_id].features.get(OCCUPANCY_KEY)
             if (
                 occupancy_source[asset_id] in _OCCUPANCY_SOURCE_LABELS
@@ -5949,10 +5988,7 @@ class HazusEQInventoryCompiler:
             ):
                 asset.features.pop(UNITS_KEY, None)
 
-        values = {
-            asset_id: asset.features
-            for asset_id, asset in imputation.imputed.inventory.items()
-        }
+        values = {asset_id: asset.features for asset_id, asset in imputed.items()}
         # A target whose donor is a claim copies no unit count, a target whose
         # residential occupancy class comes from the footprints can hold none after
         # the budget, and a donor of another occupancy class can give it one outside
@@ -6010,7 +6046,7 @@ class HazusEQInventoryCompiler:
                 centroids,
                 values,
                 n_pw=n_computed,
-                vector_features=imputation.imputed.vector_features,
+                vector_features=imputations[0].imputed.vector_features,
             ),
         )
         for world in range(n_computed):
@@ -6026,7 +6062,7 @@ class HazusEQInventoryCompiler:
                         source='imputed',
                         reason=reasons[asset_id, world],
                     )
-        return _ImputationOutcome(imputer, targets, imputation.log)
+        return _ImputationOutcome(imputer, targets, imputation_log)
 
     def _draw_residential_years(
         self,
