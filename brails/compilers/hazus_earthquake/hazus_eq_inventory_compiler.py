@@ -55,6 +55,7 @@ import re
 import secrets
 import time
 import warnings
+from collections import Counter
 from collections.abc import Mapping
 from copy import copy, deepcopy
 from pathlib import Path
@@ -70,6 +71,7 @@ from shapely.geometry import MultiPolygon, Polygon, mapping
 
 from brails.aggregators.points_to_polygons.nsi_footprint_join import NSIFootprintJoin
 from brails.aggregators.stacked_footprints.stacked_footprints import (
+    COPY_IOU,
     RULE_COPY,
     RULE_STACKED,
     StackedFootprintMerge,
@@ -104,19 +106,24 @@ from brails.constants import (
     AREA_FROM_STORIES,
     BLOCK_GROUP_KEY,
     BUILDING_TYPE_KEY,
+    DEFAULT_MIN_AREA_SQFT,
     DEFAULT_TIGER_VINTAGE,
     DEFAULT_UNITS,
     DESIGN_LEVEL_KEY,
     DROPPED_KEY,
     EXCLUDED_KEY,
     FOOTPRINT_DATASETS_KEY,
+    FOOTPRINT_EDIT_KEY,
     FOOTPRINT_PROVIDER_KEY,
     FOOTPRINT_RELEASE_KEY,
     GEOGRAPHIC_CRS,
     GEOID_LENGTH,
     GROSS_AREA_KEY,
     HEIGHT_CLASS_KEY,
+    LOCAL_ASSET_ID_KEY,
     LOCAL_GROSS_AREA_KEY,
+    LOCAL_HEIGHT_KEY,
+    LOCAL_HEIGHT_SOURCE_KEY,
     NSI_GROSS_AREA_KEY,
     OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
@@ -207,7 +214,9 @@ from brails.scrapers.overture_maps_scraper.overture_maps_footprint_scraper impor
     OvertureMapsFootprintScraper,
 )
 from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
+    HEIGHT_KEY,
     NUM_FLOORS_KEY,
+    OVERTURE_ID_KEY,
     OVERTURE_PROVIDER,
     SOURCES_KEY,
 )
@@ -230,12 +239,19 @@ from brails.types.asset_inventory import (
     HAZUS_EQ_SOURCE_FEATURES,
     SOURCE_CODES,
     SOURCE_LABELS,
+    Asset,
     AssetInventory,
     is_missing_value,
     read_source_string,
 )
 from brails.types.census_boundary import STATES, CensusBoundary
 from brails.types.geometry_region import GeometryRegion
+from brails.utils.asset_id import (
+    LATITUDE_RANGE,
+    LONGITUDE_RANGE,
+    assign_asset_ids,
+    assign_free_ranked_id,
+)
 from brails.utils.region_filter import (
     find_inside,
     read_boundary,
@@ -258,7 +274,7 @@ from brails.validators.schema_validator import SchemaValidator
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Sequence
+    from collections.abc import Hashable, Sequence
 
     from shapely.geometry.base import BaseGeometry
 
@@ -281,7 +297,22 @@ RESERVED_LOCAL_FEATURES = (
     NSI_GROSS_AREA_KEY,
     SOURCE_STRING_KEY,
     LOCAL_GROSS_AREA_KEY,
+    LOCAL_ASSET_ID_KEY,
+    LOCAL_HEIGHT_KEY,
+    LOCAL_HEIGHT_SOURCE_KEY,
 )
+
+# The share of a footprint's area above which the local polygons that cover it remove
+# it. The README's "Local inputs" provides more details.
+DEFAULT_LOCAL_OVERLAP_SHARE = 0.5
+
+# The footprint provider of a local polygon for which neither its record nor the
+# footprint whose features it takes names one.
+LOCAL_PROVIDER = 'local'
+
+# The FootprintEdit of a part of a footprint removed for its Overture id that no
+# local polygon covers, which returns as a footprint of its own.
+REMAINDER_EDIT = 'remainder_of_cut_outline'
 
 # The properties a written building holds besides its id and its geometry, unless
 # write is asked for more. Their choice is described in README.rst.
@@ -308,15 +339,46 @@ ALL_PROPERTIES = 'all'
 # The property the integer-id form of the file numbers its features within.
 _TYPE_KEY = 'type'
 
+# The provenance features of a local polygon, which its record gives over its
+# footprint's; the height features a record's own height replaces; and the names
+# under which a record's height and the source of that height are kept.
+_LOCAL_PROVENANCE = (
+    FOOTPRINT_PROVIDER_KEY,
+    OVERTURE_ID_KEY,
+    FOOTPRINT_RELEASE_KEY,
+    FOOTPRINT_DATASETS_KEY,
+    FOOTPRINT_EDIT_KEY,
+    SOURCES_KEY,
+    _TYPE_KEY,
+)
+_HEIGHT_FEATURES = (HEIGHT_KEY, NUM_FLOORS_KEY, 'min_height', SOURCES_KEY)
+_LOCAL_HEIGHT_NAMES = {
+    HEIGHT_KEY: LOCAL_HEIGHT_KEY,
+    'height_source': LOCAL_HEIGHT_SOURCE_KEY,
+}
+
+# The columns of the log local_records.
+_LOCAL_RECORDS_COLUMNS = (
+    'local_id',
+    'asset_id',
+    'reading',
+    'footprint_id',
+    'matched_by',
+    'rekeyed',
+)
+
 # The log naming each default property a compiled building lacks where it applies, as
 # (asset id, world, property); write refuses a file it names.
 MISSING_DEFAULTS_LOG = 'missing_defaults'
 
 # Every log a run can hold, in the order of the labels of the steps that write
-# them. A run holds stacked_parts, stacked_asset_ids and stacked_floors only with
-# merge_stacked. write without detailed removes a file at the stem under any of
+# them. A run holds local_records only with a local inventory, local_overlaps only
+# with local_polygons, and stacked_parts, stacked_asset_ids and stacked_floors only
+# with merge_stacked. write without detailed removes a file at the stem under any of
 # these names.
 LOG_NAMES = (
+    'local_records',
+    'local_overlaps',
     'stacked_parts',
     'stacked_asset_ids',
     'stacked_floors',
@@ -554,7 +616,8 @@ class CompilerInputs(NamedTuple):
             with one possible world. Each holds ``footprint_provider``, for an
             Overture footprint ``sources``, and ``type`` where the file is written
             with ``integer_ids``. The ids are taken as given, unless the compiler
-            merges stacked footprints, which re-keys them.
+            merges stacked footprints, which re-keys them. With ``local_polygons``,
+            ``compile`` joins the local polygons with them first.
         nsi_points (AssetInventory):
             The NSI points keyed by ``fd_id``, under the SimCenter names, as
             :class:`~brails.scrapers.NSIFileReader` reads them with
@@ -590,9 +653,9 @@ class CompilerInputs(NamedTuple):
             The Overture release the footprints come from, written to every Overture
             footprint as ``overture_<release>``. ``None`` writes no release.
         local (AssetInventory | None):
-            Values known locally, keyed by asset ids of ``footprints``, with one
-            possible world. They take precedence over every other source and are
-            never changed. They may hold no feature of
+            Values known locally, with one possible world, read as
+            ``local_polygons`` says. They take precedence over every other source,
+            and no step replaces one of their values. They may hold no feature of
             :data:`RESERVED_LOCAL_FEATURES`, and the occupancy classes, occupancy
             groups, story counts, unit counts and ``NumberOfUnitsIsMinimum`` values
             they hold must pass the checks that the README's section "Local inputs"
@@ -630,6 +693,12 @@ class CompilerInputs(NamedTuple):
         notices (tuple[str, ...]):
             Notices about the inputs, which the report lists first, such as those
             :meth:`from_place` writes. Defaults to an empty tuple.
+        local_polygons (bool):
+            How ``local`` is read. ``False``, the default, keys its records by asset
+            ids of ``footprints`` and does not read their geometry. ``True`` reads
+            each record as a building with its own polygon, a Polygon or
+            MultiPolygon in longitude and latitude, which ``compile`` joins with
+            ``footprints``.
     """
 
     footprints: AssetInventory
@@ -650,6 +719,7 @@ class CompilerInputs(NamedTuple):
     state: str | None = None
     merge_stacked: bool = False
     notices: tuple[str, ...] = ()
+    local_polygons: bool = False
 
     @classmethod
     def from_place(
@@ -1594,6 +1664,108 @@ def _find_state(
     return state
 
 
+def _check_local_polygons(records: Mapping[Hashable, Asset]) -> None:  # noqa: C901
+    """
+    Refuse local records that are not buildings with a valid polygon.
+
+    Args:
+        records (Mapping[Hashable, Asset]):
+            The local records, by id.
+
+    Raises:
+        ValueError:
+            If a record has vertices that are not lists of two finite
+            floating-point numbers,
+            vertices outside longitude and latitude, no polygon that encloses an
+            area, or a polygon that is not valid as the compiler reads it, without
+            interior rings.
+    """
+    ids = list(records)
+    rings_of, faults, geometries = [], [], []
+    for asset_id in ids:
+        coordinates = records[asset_id].coordinates
+        try:
+            rings = (
+                coordinates if isinstance(coordinates[0][0], list) else [coordinates]
+            )
+        except (IndexError, TypeError):
+            rings = []
+        # Vertices as get_geometry reads them: lists of two floats.
+        pairs = all(
+            isinstance(vertex, list)
+            and len(vertex) == 2  # noqa: PLR2004, a pair
+            and all(isinstance(c, float) and math.isfinite(c) for c in vertex)
+            for ring in rings
+            for vertex in ring
+        )
+        fault, geometry = None if pairs else 'vertices', None
+        if pairs and rings:
+            try:
+                parts = [Polygon(ring) for ring in rings]
+            except ValueError:
+                fault = 'a ring Shapely cannot build'
+            else:
+                # A ring that does not end where it starts is no polygon, as
+                # get_geometry reads it.
+                if all(ring[0] == ring[-1] for ring in rings):
+                    geometry = parts[0] if len(parts) == 1 else MultiPolygon(parts)
+                else:
+                    fault = 'an outline that is not closed'
+        rings_of.append(rings)
+        faults.append(fault)
+        geometries.append(geometry)
+    polygons = np.array(geometries, dtype=object)
+    west, south, east, north = shapely.bounds(polygons).T
+    passed = (
+        shapely.is_valid(polygons)
+        & (shapely.area(polygons) > 0)
+        & (LONGITUDE_RANGE[0] <= west)
+        & (east <= LONGITUDE_RANGE[1])
+        & (LATITUDE_RANGE[0] <= south)
+        & (north <= LATITUDE_RANGE[1])
+    )
+    not_pairs, outside, no_polygon, not_valid = [], [], [], []
+    for k in np.flatnonzero(~passed):
+        asset_id, fault, geometry = ids[k], faults[k], polygons[k]
+        if fault == 'vertices':
+            not_pairs.append(repr(asset_id))
+            continue
+        if not rings_of[k]:
+            no_polygon.append(repr(asset_id))
+            continue
+        vertices = np.array([v for ring in rings_of[k] for v in ring], dtype=float)
+        reason = fault or shapely.is_valid_reason(geometry)
+        if not (
+            LONGITUDE_RANGE[0] <= vertices[:, 0].min()
+            and vertices[:, 0].max() <= LONGITUDE_RANGE[1]
+            and LATITUDE_RANGE[0] <= vertices[:, 1].min()
+            and vertices[:, 1].max() <= LATITUDE_RANGE[1]
+        ):
+            outside.append(repr(asset_id))
+        elif not reason.startswith('Self-intersection') and not (
+            AssetInventory.has_area(rings_of[k])
+        ):
+            no_polygon.append(repr(asset_id))
+        else:
+            not_valid.append(f'{asset_id!r} ({reason})')
+    for refused, why in (
+        (
+            not_pairs,
+            'have vertices that are not lists of two finite floating-point numbers',
+        ),
+        (outside, 'have vertices outside longitude and latitude in WGS84'),
+        (no_polygon, 'have no polygon that encloses an area'),
+        (
+            not_valid,
+            'have a polygon that is not valid as the compiler reads it, without '
+            'interior rings',
+        ),
+    ):
+        if refused:
+            msg = f'{len(refused)} local record(s) {why}: {", ".join(refused[:10])}.'
+            raise ValueError(msg)
+
+
 def _widen(geometry: BaseGeometry, meters: float) -> BaseGeometry:
     """
     Return a geometry in EPSG:4326 widened by a distance, in its UTM zone.
@@ -1752,6 +1924,7 @@ class HazusEQInventoryCompiler:
         merge_stacked: bool | None = None,
         acs_vintage: int = DEFAULT_ACS_VINTAGE,
         block_group_vintage: int = DEFAULT_TIGER_VINTAGE,
+        local_overlap_share: float = DEFAULT_LOCAL_OVERLAP_SHARE,
     ) -> None:
         """
         Store the compiler's settings and refuse any that a component would refuse.
@@ -1818,15 +1991,22 @@ class HazusEQInventoryCompiler:
                 census tables are read too, it must be of the decade of
                 ``acs_vintage``. Defaults to
                 :data:`~brails.constants.DEFAULT_TIGER_VINTAGE`.
+            local_overlap_share (float, optional):
+                The share of a footprint's area above which the local polygons that
+                cover it remove it, used only where ``CompilerInputs.local_polygons``
+                is true. It must lie below the stacked merge's ``COPY_IOU``. Defaults
+                to :data:`DEFAULT_LOCAL_OVERLAP_SHARE`.
 
         Raises:
             TypeError:
                 If ``seed``, ``n_worlds``, ``acs_vintage`` or ``block_group_vintage``
                 is not an integer, ``merge_stacked`` is neither a boolean nor
-                ``None``, an options argument is not a mapping, or an options mapping
-                names an argument its class does not take or that the compiler sets.
+                ``None``, ``local_overlap_share`` is not a real number, an options
+                argument is not a mapping, or an options mapping names an argument
+                its class does not take or that the compiler sets.
             ValueError:
-                If ``n_worlds`` is below 1; if :class:`HazusEQStructureTypeInferer`
+                If ``n_worlds`` is below 1; if ``local_overlap_share`` is below 0 or
+                not below ``COPY_IOU``; if :class:`HazusEQStructureTypeInferer`
                 refuses the state with its completed tables (a state outside the West
                 Coast region, or one without a RES1 distribution); if the zone or the
                 method is refused by :class:`HazusEQDesignLevelInferer`; if
@@ -1852,6 +2032,21 @@ class HazusEQInventoryCompiler:
             msg = f'merge_stacked must be a boolean or None, not {merge_stacked!r}.'
             raise TypeError(msg)
         self.merge_stacked = merge_stacked
+        if isinstance(local_overlap_share, bool) or not isinstance(
+            local_overlap_share, numbers.Real
+        ):
+            msg = (
+                f'local_overlap_share must be a number, not {local_overlap_share!r}.'
+            )
+            raise TypeError(msg)
+        if not 0 <= local_overlap_share < COPY_IOU:
+            msg = (
+                'local_overlap_share must be at least 0 and below '
+                f'{COPY_IOU:g}, the share at which the stacked merge reads two '
+                f'outlines as copies, not {float(local_overlap_share):g}.'
+            )
+            raise ValueError(msg)
+        self.local_overlap_share = local_overlap_share
         for name, vintage in (
             ('acs_vintage', acs_vintage),
             ('block_group_vintage', block_group_vintage),
@@ -1975,7 +2170,7 @@ class HazusEQInventoryCompiler:
             )
         )
 
-    def compile(self, inputs: CompilerInputs) -> CompilationResult:
+    def compile(self, inputs: CompilerInputs) -> CompilationResult:  # noqa: C901
         """
         Compile the study area's building inventory over :attr:`n_worlds` worlds.
 
@@ -2058,6 +2253,8 @@ class HazusEQInventoryCompiler:
             'sampler_options': dict(self.sampler_options),
             'merge_stacked': merge_stacked,
         }
+        if inputs.local is not None:
+            settings['local_overlap_share'] = self.local_overlap_share
         report = CompilationReport(
             self.seed,
             stages=REPORT_STAGES,
@@ -2070,6 +2267,10 @@ class HazusEQInventoryCompiler:
         freeze = StageFreeze()
         sources = _WorldSources(freeze)
         logs: dict[str, pd.DataFrame] = {}
+        if inputs.local is not None:
+            started = time.perf_counter()
+            inputs = self._join_local(inputs, report, logs)
+            report.set_timing('s01_local_join', time.perf_counter() - started)
 
         block_groups_read = inputs.block_groups is None
         inputs, acs_scraper = self._read_inputs_before_s01(inputs, report)
@@ -2483,8 +2684,11 @@ class HazusEQInventoryCompiler:
                 outside :data:`OCCUPANCY_GROUPS` or one that contradicts the
                 record's ``OccupancyClass``, a story count or unit count that is not
                 a whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is not
-                a bool, a unit count outside the range of its housing occupancy
-                class, or a record whose id no footprint holds.
+                a bool, or a unit count outside the range of its housing occupancy
+                class; if, read by the ids of the footprints, it holds a record whose
+                id no footprint holds; or if, read by polygon, it holds a record
+                with vertices outside longitude and latitude, without a polygon that
+                encloses an area, or with a polygon that is not valid.
         """
         local = inputs.local
         if not isinstance(local, AssetInventory):
@@ -2495,8 +2699,9 @@ class HazusEQInventoryCompiler:
             raise TypeError(msg)
         if merge_stacked:
             msg = (
-                'A local inventory cannot be given with merge_stacked: its '
-                'ids are those of the footprints, which the merge re-keys.'
+                'A local inventory cannot be given with merge_stacked: the merge '
+                'would re-key the footprints after the local records are keyed to '
+                'them.'
             )
             raise ValueError(msg)
         not_strings = [a for a in local.inventory if not isinstance(a, str)]
@@ -2624,14 +2829,17 @@ class HazusEQInventoryCompiler:
             )
             raise ValueError(msg)
 
-        stray = sorted(set(local.inventory) - set(inputs.footprints.inventory))
-        if stray:
-            msg = (
-                f'The local inventory holds {len(stray)} record(s) whose ids no '
-                f'footprint holds: {stray[:10]!r}. Its records are read as values '
-                'of the footprints with those ids.'
-            )
-            raise ValueError(msg)
+        if not inputs.local_polygons:
+            stray = sorted(set(local.inventory) - set(inputs.footprints.inventory))
+            if stray:
+                msg = (
+                    f'The local inventory holds {len(stray)} record(s) whose ids no '
+                    f'footprint holds: {stray[:10]!r}. Its records are read as '
+                    'values of the footprints with those ids.'
+                )
+                raise ValueError(msg)
+            return
+        _check_local_polygons(dict(records))
 
     def check_state(self, named: str) -> tuple[str, str]:
         """
@@ -2671,6 +2879,355 @@ class HazusEQInventoryCompiler:
             )
         return named, self.seismic_zone
 
+    def _join_local(  # noqa: C901
+        self,
+        inputs: CompilerInputs,
+        report: CompilationReport,
+        logs: dict[str, pd.DataFrame],
+    ) -> CompilerInputs:
+        """
+        Join a local inventory read by polygon with the footprints, before s01.
+
+        A local inventory read by id is only logged.
+
+        Args:
+            inputs (CompilerInputs):
+                The study area's data, with a local inventory.
+            report (CompilationReport):
+                The report, which receives the join's notices.
+            logs (dict[str, pandas.DataFrame]):
+                The logs, which receive ``local_records`` and, with
+                ``local_polygons``, ``local_overlaps``.
+
+        Returns:
+            CompilerInputs:
+                With ``local_polygons``, a copy of the inputs whose footprints are
+                the joined set and whose local inventory is keyed by the joined asset
+                ids; otherwise the inputs.
+
+        Raises:
+            ValueError:
+                If two local polygons have equal outlines.
+        """
+        local = inputs.local.inventory
+        if not inputs.local_polygons:
+            logs['local_records'] = pd.DataFrame(
+                [(a, a, 'id', a, None, False) for a in local],
+                columns=_LOCAL_RECORDS_COLUMNS,
+                dtype=object,
+            ).astype({'rekeyed': bool})
+            return inputs
+
+        footprints = inputs.footprints.inventory
+        source_ids = list(footprints)
+        record_ids = list(local)
+        # As for the id ranks, a repeated vertex makes two outlines differ.
+        sources = shapely.normalize(
+            [footprints[a].get_geometry() or Polygon() for a in source_ids]
+        )
+        polygons = shapely.normalize([local[a].get_geometry() for a in record_ids])
+        same_outline: dict[bytes, list[str]] = {}
+        for record_id, polygon in zip(record_ids, polygons):
+            same_outline.setdefault(polygon.wkb, []).append(record_id)
+        shared = [sorted(ids) for ids in same_outline.values() if len(ids) > 1]
+        if shared:
+            msg = (
+                f'{sum(len(ids) for ids in shared)} local record(s) share their '
+                'outline with another, so the join cannot tell which of them is '
+                'the building: '
+                + ', '.join('(' + ', '.join(ids) + ')' for ids in shared[:10])
+                + '.'
+            )
+            raise ValueError(msg)
+
+        source_overture = [
+            None
+            if is_missing_value(footprints[a].features.get(OVERTURE_ID_KEY))
+            else footprints[a].features[OVERTURE_ID_KEY]
+            for a in source_ids
+        ]
+        record_overture = [
+            None
+            if is_missing_value(local[a].features.get(OVERTURE_ID_KEY))
+            else local[a].features[OVERTURE_ID_KEY]
+            for a in record_ids
+        ]
+        source_outline: dict[bytes, list[int]] = {}
+        named: dict[str, list[int]] = {}
+        for j, geometry in enumerate(sources):
+            source_outline.setdefault(geometry.wkb, []).append(j)
+            if source_overture[j] is not None:
+                named.setdefault(source_overture[j], []).append(j)
+        touching: dict[int, list[int]] = {}
+        touched: dict[int, list[int]] = {}
+        for i, j in zip(
+            *shapely.STRtree(sources).query(polygons, predicate='intersects')
+        ):
+            touching.setdefault(int(j), []).append(int(i))
+            touched.setdefault(int(i), []).append(int(j))
+
+        matches = []
+        not_touched = 0
+        for i, polygon in enumerate(polygons):
+            equal = source_outline.get(polygon.wkb, [])
+            by_overture = [
+                j
+                for j in touched.get(i, [])
+                if record_overture[i] is not None
+                and source_overture[j] == record_overture[i]
+            ]
+            if equal:
+                matches.append((min(equal, key=source_ids.__getitem__), 'outline'))
+            elif by_overture:
+                matches.append(
+                    (min(by_overture, key=source_ids.__getitem__), 'overture_id')
+                )
+            else:
+                matches.append((None, None))
+            if not by_overture and record_overture[i] in named:
+                not_touched += 1
+
+        share = self.local_overlap_share
+        local_outlines = set(same_outline)
+        rows = []
+        removed = {}
+        remainders = []
+        surrounding = 0
+        for j in sorted(
+            set(touching).union(*(named.get(o, []) for o in record_overture))
+        ):
+            near = touching.get(j, [])
+            union = shapely.union_all(polygons[near])
+            area = sources[j].area
+            covered = sources[j].intersection(union).area / area if area else 0.0
+            if sources[j].wkb in local_outlines:
+                removed[j] = 'outline'
+            elif source_overture[j] is not None and any(
+                record_overture[i] == source_overture[j] for i in near
+            ):
+                removed[j] = 'overture_id'
+            elif covered > share:
+                removed[j] = 'overlap'
+            pieces = []
+            if removed.get(j) == 'overture_id':
+                for part in shapely.get_parts(sources[j].difference(union)):
+                    if not isinstance(part, Polygon) or part.is_empty:
+                        continue
+                    ring = [[x, y] for x, y in part.exterior.coords]
+                    sqft = (
+                        AssetInventory.centroid_and_plan_area(ring)[2]
+                        - sum(
+                            AssetInventory.centroid_and_plan_area(list(hole.coords))[
+                                2
+                            ]
+                            for hole in part.interiors
+                        )
+                    ) / UNIT_TO_METER['ft'] ** 2
+                    # A footprint holds no interior ring, and this part's outline
+                    # would cover the local polygon inside it again.
+                    if sqft >= DEFAULT_MIN_AREA_SQFT and part.interiors:
+                        surrounding += 1
+                    elif sqft >= DEFAULT_MIN_AREA_SQFT:
+                        pieces.append(len(remainders))
+                        remainders.append(
+                            (
+                                ring,
+                                {
+                                    **deepcopy(footprints[source_ids[j]].features),
+                                    FOOTPRINT_EDIT_KEY: REMAINDER_EDIT,
+                                },
+                            )
+                        )
+            plan_sqft = (
+                AssetInventory.centroid_and_plan_area(
+                    footprints[source_ids[j]].coordinates
+                )[2]
+                / UNIT_TO_METER['ft'] ** 2
+            )
+            rows.append(
+                [
+                    source_ids[j],
+                    source_overture[j],
+                    covered,
+                    plan_sqft * (1 - covered),
+                    removed.get(j),
+                    pieces,
+                ]
+            )
+
+        spines = []
+        parts = []
+        for record_id, (match, _) in zip(record_ids, matches):
+            record = local[record_id].features
+            own_height = not is_missing_value(record.get(HEIGHT_KEY))
+            spine = (
+                {}
+                if match is None
+                else {
+                    key: deepcopy(value)
+                    for key, value in footprints[source_ids[match]].features.items()
+                    if not (own_height and key in _HEIGHT_FEATURES)
+                }
+            )
+            part = {}
+            for key, value in record.items():
+                if key not in _LOCAL_PROVENANCE and key not in _LOCAL_HEIGHT_NAMES:
+                    part[key] = deepcopy(value)
+                elif not is_missing_value(value):
+                    target = spine if key in _LOCAL_PROVENANCE else part
+                    target[_LOCAL_HEIGHT_NAMES.get(key, key)] = deepcopy(value)
+            for key, fallback in (
+                (FOOTPRINT_PROVIDER_KEY, LOCAL_PROVIDER),
+                (_TYPE_KEY, 'building'),
+            ):
+                if is_missing_value(spine.get(key)):
+                    spine[key] = fallback
+            spine[LOCAL_ASSET_ID_KEY] = record_id
+            spines.append(spine)
+            parts.append(part)
+
+        kept = [a for j, a in enumerate(source_ids) if j not in removed]
+        held = set(kept)
+        geometries = [
+            *(footprints[a].coordinates for a in kept),
+            *(local[a].coordinates for a in record_ids),
+            *(ring for ring, _ in remainders),
+        ]
+        keys = [
+            *kept,
+            *(None if a in held else a for a in record_ids),
+            *(None for _ in remainders),
+        ]
+        if None in keys:
+            features = [
+                *(footprints[a].features for a in kept),
+                *spines,
+                *(features for _, features in remainders),
+            ]
+            ids = assign_asset_ids(
+                geometries,
+                [
+                    None
+                    if is_missing_value(f.get(OVERTURE_ID_KEY))
+                    else str(f[OVERTURE_ID_KEY])
+                    for f in features
+                ],
+            ).ids
+            held.update(key for key in keys if key is not None)
+            for position, given in enumerate(keys):
+                if given is None:
+                    key = ids[position]
+                    if key in held:
+                        key = assign_free_ranked_id(geometries[position], held)['id']
+                    held.add(key)
+                    keys[position] = key
+        local_keys = keys[len(kept) : len(kept) + len(record_ids)]
+        remainder_keys = keys[len(kept) + len(record_ids) :]
+
+        joined = AssetInventory(vector_features=inputs.footprints.vector_features)
+        joined.inventory = {a: footprints[a] for a in kept}
+        for key, record_id, spine in zip(local_keys, record_ids, spines):
+            joined.inventory[key] = Asset(
+                key, deepcopy(local[record_id].coordinates), spine
+            )
+        for key, (ring, features) in zip(remainder_keys, remainders):
+            joined.inventory[key] = Asset(key, ring, features)
+        keyed = AssetInventory(vector_features=inputs.local.vector_features)
+        keyed.inventory = {
+            key: Asset(key, deepcopy(local[record_id].coordinates), part)
+            for key, record_id, part in zip(local_keys, record_ids, parts)
+        }
+
+        logs['local_records'] = pd.DataFrame(
+            [
+                (
+                    record_id,
+                    key,
+                    'polygon',
+                    None if match is None else source_ids[match],
+                    rule,
+                    key != record_id,
+                )
+                for record_id, key, (match, rule) in zip(
+                    record_ids, local_keys, matches
+                )
+            ],
+            columns=_LOCAL_RECORDS_COLUMNS,
+            dtype=object,
+        ).astype({'rekeyed': bool})
+        for row in rows:
+            row[5] = ';'.join(remainder_keys[k] for k in row[5]) or None
+        logs['local_overlaps'] = pd.DataFrame(
+            rows,
+            columns=[
+                'asset_id',
+                'overture_id',
+                'covered_share',
+                'uncovered_sqft',
+                'removed_by',
+                'remainder_ids',
+            ],
+        ).astype(
+            {
+                'asset_id': object,
+                'overture_id': object,
+                'covered_share': float,
+                'uncovered_sqft': float,
+                'removed_by': object,
+                'remainder_ids': object,
+            }
+        )
+
+        rules = Counter(removed.values())
+        if record_ids:
+            report.note(
+                f'Local polygons: {len(record_ids)} local record(s) join the '
+                f'footprints. {rules["outline"]} footprint(s) were removed by an '
+                f'equal outline, {rules["overture_id"]} by their Overture id and '
+                f'{rules["overlap"]} because local polygons cover more than '
+                f'{share:g} of their area, and '
+                f'{sum(j not in removed for j in touching)} that the local polygons '
+                f'touch were kept. {len(remainders)} part(s) of footprints removed '
+                'by their Overture id returned as footprints of their own.'
+                + (
+                    f' {surrounding} such part(s) of {DEFAULT_MIN_AREA_SQFT:g} sq '
+                    'ft or more surround a local polygon and did not return, since '
+                    'a footprint holds no interior ring.'
+                    if surrounding
+                    else ''
+                )
+            )
+        rekeyed = sum(key != a for key, a in zip(local_keys, record_ids))
+        if rekeyed:
+            report.note(
+                f'{rekeyed} local record(s) were given a new asset id because their '
+                'id was held by a footprint kept; the log local_records names them.'
+            )
+        releases = sorted(
+            {
+                str(local[a].features[FOOTPRINT_RELEASE_KEY])
+                for a in record_ids
+                if not is_missing_value(local[a].features.get(FOOTPRINT_RELEASE_KEY))
+            }
+        )
+        release = (
+            None
+            if inputs.footprint_release is None
+            else f'{OVERTURE_PROVIDER}_{inputs.footprint_release}'
+        )
+        if release is not None and set(releases) - {release}:
+            report.note(
+                f'The local polygons name the footprint release(s) '
+                f'{", ".join(releases)}, and the footprints of the run are of '
+                f'{release}.'
+            )
+        if not_touched:
+            report.note(
+                f'{not_touched} local record(s) name an Overture id whose footprint '
+                'they do not touch; the id was not used to join them.'
+            )
+        return inputs._replace(footprints=joined, local=keyed)
+
     def _prepare_footprints(  # noqa: C901
         self,
         inputs: CompilerInputs,
@@ -2700,7 +3257,7 @@ class HazusEQInventoryCompiler:
                 ``merge_stacked``, the merge's parts table as ``stacked_parts``, its
                 id log as ``stacked_asset_ids`` and, as ``stacked_floors``, the plan
                 area reaching each floor count of a merged footprint whose parts
-                differ.
+                differ. Its ``local_records`` names the local polygons.
             report (CompilationReport):
                 The report, whose notices count the merges.
             stories_inferer (StoriesFromHeightInferer):
@@ -2789,6 +3346,11 @@ class HazusEQInventoryCompiler:
         )
         logs['footprint_ties'] = ties
         release = inputs.footprint_release
+        joined = (
+            set(logs['local_records']['asset_id'])
+            if inputs.local is not None and inputs.local_polygons
+            else set()
+        )
         centroids = {}
         for asset_id, asset in spine.inventory.items():
             lon, lat, area_m2 = AssetInventory.centroid_and_plan_area(
@@ -2805,9 +3367,19 @@ class HazusEQInventoryCompiler:
                 }
             )
             overture = features.get(FOOTPRINT_PROVIDER_KEY) == OVERTURE_PROVIDER
-            if overture and release is not None:
+            # A local polygon keeps the release and the datasets it holds.
+            given = {
+                key
+                for key in (FOOTPRINT_RELEASE_KEY, FOOTPRINT_DATASETS_KEY)
+                if asset_id in joined and not is_missing_value(features.get(key))
+            }
+            if (
+                overture
+                and release is not None
+                and FOOTPRINT_RELEASE_KEY not in given
+            ):
                 features[FOOTPRINT_RELEASE_KEY] = f'{OVERTURE_PROVIDER}_{release}'
-            if datasets:
+            if datasets and FOOTPRINT_DATASETS_KEY not in given:
                 features[FOOTPRINT_DATASETS_KEY] = ';'.join(datasets)
             features[PLAN_AREA_KEY] = area_m2 / UNIT_TO_METER['ft'] ** 2
             _correct_story_count(SPINE_LABEL, asset_id, features, corrections)

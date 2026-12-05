@@ -112,6 +112,7 @@ SETTINGS_KEYS = [
     'budget_options',
     'sampler_options',
     'merge_stacked',
+    'local_overlap_share',
 ]
 
 

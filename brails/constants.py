@@ -96,6 +96,11 @@ FOOTPRINT_PROVENANCE_FEATURES: Tuple[str, ...] = (
     FOOTPRINT_DATASETS_KEY,
 )
 
+# The feature that states how a footprint's outline differs from the outline its
+# footprint source gives, such as a part of an outline that a local inventory cut
+# along parcel lines.
+FOOTPRINT_EDIT_KEY = 'FootprintEdit'
+
 # The features the census tract scraper writes, holding an asset's Census tract and
 # block group.
 TRACT_KEY = 'TRACT_GEOID'
@@ -141,6 +146,12 @@ LOCAL_GROSS_AREA_KEY = 'LocalGrossArea'
 # is unknown, and whether its unit count is a lower bound.
 OCCUPANCY_GROUP_KEY = 'OccupancyGroup'
 UNITS_IS_MINIMUM_KEY = 'NumberOfUnitsIsMinimum'
+
+# Features of a building joined from a local polygon: the id of its local record,
+# and the height that record gives and the source of that height.
+LOCAL_ASSET_ID_KEY = 'LocalAssetId'
+LOCAL_HEIGHT_KEY = 'LocalHeight'
+LOCAL_HEIGHT_SOURCE_KEY = 'LocalHeightSource'
 
 # Feature of HazusEQInventoryCompiler's record of the footprints its unit budget
 # dropped.

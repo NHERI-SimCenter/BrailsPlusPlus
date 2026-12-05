@@ -74,13 +74,14 @@ zone of the study area, which the user supplies) and the design level method tha
 Hazus inferers read, the distance cap of the NSI join and the projected coordinate
 system of its distances, the options of three components, whether to merge stacked
 footprints first, ``acs_vintage``, the ACS release of the census tables the run
-reads, and ``block_group_vintage``, the TIGER/Line release of the block groups it
-reads. Given no seed, the compiler draws one, which ``CompilationResult.seed`` and
-the report's summary hold, so that the run can be repeated with the same inputs (see
-``s01_footprints`` for those the compiler reads). The constructor checks the
-settings. It also builds four of the components, so that each can refuse its own
-settings and a bad setting raises an error in the constructor, before any data is
-read.
+reads, ``block_group_vintage``, the TIGER/Line release of the block groups it reads,
+and ``local_overlap_share``, the share of a footprint's area above which local
+polygons remove it (see "Local inputs"). Given no seed, the compiler draws one,
+which ``CompilationResult.seed`` and the report's summary hold, so that the run can
+be repeated with the same inputs (see ``s01_footprints`` for those the compiler
+reads). The constructor checks the settings. It also builds four of the components,
+so that each can refuse its own settings and a bad setting raises an error in the
+constructor, before any data is read.
 
 The seismic zone has no default: it is one of ``'4'``, ``'3'``, ``'2B'``, ``'2A'``,
 ``'1'`` and ``'0'``, and ``'3'`` or ``'4'`` in California, and the constructor
@@ -224,7 +225,8 @@ whose centroid lies on an edge or a corner shared by several block groups are
 listed in the log ``footprint_ties``. A footprint outside every block group, or
 one whose outline encloses no area, stops the run with ``ValueError``. Each
 footprint also receives its plan area in square feet as ``PlanArea``. An
-Overture footprint also receives the release and the datasets of its sources.
+Overture footprint also receives the release and the datasets of its sources. A
+local polygon keeps the ``footprint_release`` and ``footprint_datasets`` it gives.
 The release, the datasets and the caller's ``footprint_provider`` make up
 ``FOOTPRINT_PROVENANCE_FEATURES``.
 
@@ -802,27 +804,83 @@ argument.
 Local inputs
 ------------
 
-A local inventory holds values known locally, keyed by the ids of the footprints, in
-one possible world. Its records use the feature names of the compiled inventory, such
+A local inventory holds values known locally, in one possible world.
+``CompilerInputs.local_polygons`` selects how its records are read. By default they
+are read by id: each record is keyed by the id of a footprint, and its geometry is
+not read. With ``local_polygons=True`` they are read by polygon: each record is a
+building with its own polygon, the footprint of that building, and the inventory need
+not hold every building of the area, since ``CompilerInputs.footprints`` adds the
+buildings it lacks. The records use the feature names of the compiled inventory, such
 as ``OccupancyClass``, ``NumberOfUnits`` and ``NumberOfStories``, and a record holds
-a feature only where its value is known. The compiler reads a value that BRAILS++
-treats as missing (``None``, NaN, an empty string or ``NA``) as no value, and the
-building then takes the feature from the next source. In each merged inventory the
-sources take precedence in the order of ``PRECEDENCE``: local values first, then the
-footprints, NSI, the derived values (the NSI join's sums and the values later steps
-compute from a building's other features), the imputed values and the drawn values. A
-local value therefore stays in every merged inventory, and no step replaces one with
-a value of its own. There are two exceptions. From ``s11`` on, the merged inventory
-leaves a local ``GrossArea`` out, the output's ``GrossArea`` is the area of ``s12``,
-and the local one is kept as ``LocalGrossArea``. And ``s15`` writes ``Excluded`` for
-every building in every world, over a local one.
+a feature only where its value is known.
+
+The compiler reads a value that BRAILS++ treats as missing (``None``, NaN, an empty
+string or ``NA``) as no value, and the building then takes the feature from the next
+source. In each merged inventory the sources take precedence in the order of
+``PRECEDENCE``: local values first, then the footprints, NSI, the derived values (the
+NSI join's sums and the values later steps compute from a building's other features),
+the imputed values and the drawn values. A local value therefore stays in every
+merged inventory, and no step replaces one with a value of its own. There are two
+exceptions. From ``s11`` on, the merged inventory leaves a local ``GrossArea`` out,
+the output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
+``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
+world, over a local one.
+
+With ``local_polygons``, ``compile`` joins the local polygons with the footprints
+before ``s01_footprints``. A footprint is left out where its outline equals a local
+polygon's, where it carries the Overture id (``overture_id``) of a local polygon it
+touches, or where the local polygons that touch it cover more than
+``local_overlap_share`` of its area. That setting of the compiler defaults to
+``DEFAULT_LOCAL_OVERLAP_SHARE``, 0.5, and must lie below the stacked merge's
+``COPY_IOU``, 0.75. Outlines are compared vertex by vertex, so a polygon that repeats
+a vertex matches only by Overture id or by the share. A footprint without an Overture
+id that contains a local polygon covering no more than ``local_overlap_share`` of it
+stays, as a building beside the polygon. A local polygon is read by its outer ring:
+its interior rings are not read, so its plan area is that of its outline, and what
+lies inside the outline counts as covered. A polygon whose parts overlap once its
+interior rings are left out, such as an island drawn inside a courtyard, is therefore
+refused. Where a footprint is left out for its Overture id, as when the local
+inventory holds its outline in pieces cut along parcel lines, each part of it that no
+local polygon covers and that reaches ``DEFAULT_MIN_AREA_SQFT``, 450 sq ft, returns
+as a footprint of its own, with the footprint's features and ``FootprintEdit`` set to
+``remainder_of_cut_outline``. A part of that size that surrounds a local polygon does
+not return, since a footprint holds no interior ring, and the notice of the join
+counts it. The area of a part that does not return is counted in ``uncovered_sqft``
+of the log ``local_overlaps``.
+
+A local polygon takes the features of the footprint whose outline it repeats, or of
+the footprint it touches whose Overture id it carries, such as the height, Overture's
+building class and the sources. A footprint provider, Overture id, release, datasets,
+``FootprintEdit``, sources or ``type`` that the record gives replaces the
+footprint's. A polygon for which neither names a provider takes ``LOCAL_PROVIDER``,
+``local``, and one for which neither gives a ``type`` takes ``building``. A local
+polygon keeps the id of its record unless a footprint kept holds that id, and
+``LocalAssetId`` holds the record's id either way. The log ``local_records``, written
+in either reading, holds one row per record: its id (``local_id``), its asset id
+(``asset_id``), how it was read (``reading``, ``id`` or ``polygon``), the footprint
+it is matched to (``footprint_id``), the rule that matched them (``matched_by``:
+``outline`` or ``overture_id``; both empty where no footprint matched a polygon, and
+``matched_by`` empty where the record is read by id) and whether it took an asset id
+other than its own (``rekeyed``). The log ``local_overlaps`` lists each footprint
+that the local polygons touch or name by Overture id, with the share of it they cover
+and the rule that removed it. The report's settings record ``local_overlap_share``
+with any local inventory, and the report times the join as ``s01_local_join``.
+
+With ``local_polygons``, a ``height`` a local record gives, in meters, is kept as
+``LocalHeight``, and its ``height_source``, which names the source and method of the
+height, as ``LocalHeightSource``. The compiler renames them, since a feature named
+``height`` is read as a height the footprint source gives. The polygon then takes
+none of the footprint's ``height``, ``num_floors``, ``min_height`` and ``sources``.
 
 Beside the local values, the compiler writes a few features of its own, which a local
 inventory may not hold. They are listed in ``RESERVED_LOCAL_FEATURES``:
 ``BLOCKGROUP_GEOID``, the block group of the building; ``NSIGrossArea``, the gross
 area of its NSI records; ``SourceString``, the source of each of its values; and
-``LocalGrossArea``, the copy of a local ``GrossArea``. A local value under one of
-these names would take the place of the compiler's.
+``LocalGrossArea``, the copy of a local ``GrossArea``. With ``local_polygons``, it
+also writes ``LocalAssetId``, which keeps the record's id where the building takes
+another asset id, and ``LocalHeight`` and ``LocalHeightSource``, the record's
+``height`` and ``height_source``. A local value under one of these names would take
+the place of the compiler's.
 
 ``OccupancyClass`` holds an occupancy class of the Hazus tables, a bare ``RES3``
 included. The housing occupancy classes are ``RES1``, ``RES2``, ``RES3`` and
@@ -850,13 +908,20 @@ on a record without one.
 
 ``compile`` checks a local inventory before any step runs. It refuses one that is not
 an ``AssetInventory``, holds more than one possible world, an asset id that is not a
-string, a record whose id no footprint holds, or a feature of
-``RESERVED_LOCAL_FEATURES``. It also refuses one that holds an ``OccupancyClass`` of
-``RES``, ``NONRES``, ``HOUSING`` or ``NONRESIDENTIAL``, an ``OccupancyGroup`` outside
-its five values or one that contradicts the record's occupancy class, a story count
-or unit count that is not a whole number of 1 or more, a ``NumberOfUnitsIsMinimum``
-that is neither true nor false, or a unit count outside the range of its housing
-occupancy class. Each message says why the local inventory is refused.
+string, or a feature of ``RESERVED_LOCAL_FEATURES``. Where the local inventory is
+read by id, it refuses a record whose id no footprint holds. Where it is read by
+polygon, it refuses a record with vertices that are not lists of two finite
+floating-point numbers, with vertices outside longitude and latitude, without a
+polygon that encloses an area, or with a polygon that is not valid, such as one whose
+outline crosses itself or is not closed, and two records whose outlines are equal. A
+record built as an ``Asset`` with vertices outside longitude and latitude holds no
+coordinates and is refused as one without a polygon. In both readings it refuses a
+local inventory that holds an ``OccupancyClass`` of ``RES``, ``NONRES``, ``HOUSING``
+or ``NONRESIDENTIAL``, an ``OccupancyGroup`` outside its five values or one that
+contradicts the record's occupancy class, a story count or unit count that is not a
+whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is neither true nor
+false, or a unit count outside the range of its housing occupancy class. Each message
+says why the local inventory is refused. The compiler repairs no record.
 
 Some local values act on more than their own feature:
 
@@ -902,9 +967,9 @@ These limits hold:
   structure type, a local one or one its footprint carries, excludes the
   building as ``conflict`` under ``s14_building_type``, in each world from
   which no earlier step excluded it.
-- The compiler refuses a local inventory when it is built with
-  ``merge_stacked``: the local ids are those of the footprints, which the
-  stacked-footprint merge changes.
+- The compiler refuses a local inventory when the run merges stacked footprints,
+  since the stacked-footprint merge would re-key the footprints after the local
+  records are keyed to them.
 - A local ``PlanArea`` is written as the output's ``PlanArea``, while ``s12``
   computes the gross area from the footprint's outline. A local ``Excluded``
   is overwritten by ``s15``.
@@ -1060,10 +1125,12 @@ The path given (``<stem>.geojson`` in the example)
     and a refused call without it too.
 ``<stem>_<name>.parquet``
     The log ``<name>`` of the result's ``logs``, one file for each log the result
-    holds, such as ``<stem>_gross_area.parquet``. A log with a ``world`` column keeps
-    the rows of the written worlds, and a log without one is written whole. A call
-    writes the logs with ``detailed=True``, and a refused call without it too. The
-    result holds every log in memory either way.
+    holds, such as ``<stem>_gross_area.parquet``, ``<stem>_local_records.parquet``
+    of a local inventory and ``<stem>_local_overlaps.parquet`` of one read by polygon
+    (see "Local inputs" above). A log with a ``world`` column keeps the rows of the
+    written worlds, and a log without one is written whole. A call writes the logs
+    with ``detailed=True``, and a refused call without it too. The result holds every
+    log in memory either way.
 
 After a compilation with a boundary, the GeoJSON, the summary and the report rows
 hold the buildings inside it unless ``keep_outside`` is given, and the logs hold

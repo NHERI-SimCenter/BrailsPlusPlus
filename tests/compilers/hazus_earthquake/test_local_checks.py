@@ -58,7 +58,10 @@ from brails.types.asset_inventory import Asset, AssetInventory
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
     FOOTPRINTS,
     SEED,
+    X0,
+    Y0,
     build_inputs,
+    lonlat,
     square,
 )
 
@@ -67,7 +70,9 @@ pytestmark = pytest.mark.usefixtures('no_network')
 COMPILER = HazusEQInventoryCompiler(seismic_zone='4', seed=SEED)
 
 
-def with_local(records: dict[Any, dict[str, Any]]) -> CompilerInputs:
+def with_local(
+    records: dict[Any, dict[str, Any]], *, polygons: bool = False
+) -> CompilerInputs:
     """
     Return the study area with a local inventory of the records given.
 
@@ -76,6 +81,8 @@ def with_local(records: dict[Any, dict[str, Any]]) -> CompilerInputs:
             The features of each record, by asset id. A record whose id names a
             footprint takes the footprint's outline, and any other a square beside
             the footprints.
+        polygons (bool, optional):
+            The study area's ``local_polygons``. Defaults to ``False``.
 
     Returns:
         CompilerInputs:
@@ -85,12 +92,13 @@ def with_local(records: dict[Any, dict[str, Any]]) -> CompilerInputs:
     for asset_id, features in records.items():
         coordinates = square(*FOOTPRINTS.get(asset_id, (100, 10, 7.5))[:3])
         local.add_asset(asset_id, Asset(asset_id, coordinates, dict(features)))
-    return build_inputs()._replace(local=local)
+    return build_inputs()._replace(local=local, local_polygons=polygons)
 
 
-def test_fixture_passes() -> None:
-    """The fixture's local inventory passes every check."""
-    COMPILER._check_inputs(build_inputs())
+@pytest.mark.parametrize('polygons', [False, True])
+def test_fixture_passes(*, polygons: bool) -> None:
+    """The fixture's local inventory passes every check in either reading."""
+    COMPILER._check_inputs(build_inputs()._replace(local_polygons=polygons))
 
 
 def test_not_an_inventory() -> None:
@@ -123,34 +131,42 @@ def test_reserved_feature(key: str) -> None:
 
 
 def test_reserved_names() -> None:
-    """The reserved features are these four, in their order."""
+    """The reserved features are these seven, in their order."""
     assert hc.RESERVED_LOCAL_FEATURES == (
         'BLOCKGROUP_GEOID',
         'NSIGrossArea',
         'SourceString',
         'LocalGrossArea',
+        'LocalAssetId',
+        'LocalHeight',
+        'LocalHeightSource',
     )
 
 
-def test_group_as_class() -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_group_as_class(*, polygons: bool) -> None:
     """An occupancy group, RES or NONRES is refused as an OccupancyClass."""
     values = ['RES', 'NONRES', 'HOUSING', 'NONRESIDENTIAL']
     records = {f'h0{n}': {OCCUPANCY_KEY: value} for n, value in enumerate(values, 1)}
     records['h05'] = {OCCUPANCY_KEY: 'RES'}
     with pytest.raises(ValueError, match='not an occupancy class') as refusal:
-        COMPILER._check_inputs(with_local(records))
+        COMPILER._check_inputs(with_local(records, polygons=polygons))
     assert all(str(refusal.value).count(repr(value)) == 1 for value in values)
 
 
 @pytest.mark.parametrize(
     'group', ['HOUSING', 'RES4', 'RES5', 'RES6', 'NONRESIDENTIAL']
 )
-def test_group_accepted(group: str) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_group_accepted(group: str, *, polygons: bool) -> None:
     """Each of the five occupancy groups passes."""
-    COMPILER._check_inputs(with_local({'h01': {OCCUPANCY_GROUP_KEY: group}}))
+    COMPILER._check_inputs(
+        with_local({'h01': {OCCUPANCY_GROUP_KEY: group}}, polygons=polygons)
+    )
 
 
-def test_group_refused() -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_group_refused(*, polygons: bool) -> None:
     """An unknown OccupancyGroup is refused, and each value is named once."""
     values = ['RES', 'RES1', 'NONRES', 'LODGING', 'housing']
     records = {
@@ -158,7 +174,7 @@ def test_group_refused() -> None:
     }
     records['h06'] = {OCCUPANCY_GROUP_KEY: 'RES'}
     with pytest.raises(ValueError, match='OccupancyGroup other than') as refusal:
-        COMPILER._check_inputs(with_local(records))
+        COMPILER._check_inputs(with_local(records, polygons=polygons))
     assert all(str(refusal.value).count(repr(value)) == 1 for value in values)
 
 
@@ -174,10 +190,14 @@ def test_group_refused() -> None:
         ('COM1', 'RES5'),
     ],
 )
-def test_group_contradicts_class(occupancy: str, group: str) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_group_contradicts_class(
+    occupancy: str, group: str, *, polygons: bool
+) -> None:
     """An OccupancyGroup that contradicts the OccupancyClass is refused and named."""
     inputs = with_local(
-        {'h01': {OCCUPANCY_KEY: occupancy, OCCUPANCY_GROUP_KEY: group}, 'h02': {}}
+        {'h01': {OCCUPANCY_KEY: occupancy, OCCUPANCY_GROUP_KEY: group}, 'h02': {}},
+        polygons=polygons,
     )
     with pytest.raises(ValueError, match='contradicts their OccupancyClass: h01'):
         COMPILER._check_inputs(inputs)
@@ -193,18 +213,24 @@ def test_group_contradicts_class(occupancy: str, group: str) -> None:
         {OCCUPANCY_GROUP_KEY: 'HOUSING'},
     ],
 )
-def test_group_agrees_with_class(features: dict[str, Any]) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_group_agrees_with_class(
+    features: dict[str, Any], *, polygons: bool
+) -> None:
     """An OccupancyGroup that agrees with the OccupancyClass, or has none, passes."""
-    COMPILER._check_inputs(with_local({'h01': features}))
+    COMPILER._check_inputs(with_local({'h01': features}, polygons=polygons))
 
 
 @pytest.mark.parametrize('key', [STORIES_KEY, UNITS_KEY])
 @pytest.mark.parametrize(
     'value', [1, 2, 2.0, np.int64(3), np.float64(4.0), None, math.nan, '', 'NA']
 )
-def test_whole_count(key: str, value: Any) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_whole_count(key: str, value: Any, *, polygons: bool) -> None:
     """A whole story or unit count of 1 or more, or a missing one, passes."""
-    COMPILER._check_inputs(with_local({'h01': {key: value}, 'h02': {}}))
+    COMPILER._check_inputs(
+        with_local({'h01': {key: value}, 'h02': {}}, polygons=polygons)
+    )
 
 
 @pytest.mark.parametrize(
@@ -226,10 +252,13 @@ def test_whole_count(key: str, value: Any) -> None:
         np.True_,
     ],
 )
-def test_count_not_whole(key: str, noun: str, value: Any) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_count_not_whole(key: str, noun: str, value: Any, *, polygons: bool) -> None:
     """A story or unit count that is not a whole number of 1 or more is refused."""
     with pytest.raises(ValueError, match=f'{noun} that is not a whole number.*h01'):
-        COMPILER._check_inputs(with_local({'h01': {key: value}, 'h02': {}}))
+        COMPILER._check_inputs(
+            with_local({'h01': {key: value}, 'h02': {}}, polygons=polygons)
+        )
 
 
 @pytest.mark.parametrize(
@@ -242,10 +271,13 @@ def test_count_not_whole(key: str, noun: str, value: Any) -> None:
         {OCCUPANCY_KEY: 'RES3', UNITS_KEY: 0, UNITS_IS_MINIMUM_KEY: True},
     ],
 )
-def test_zero_units_on_any_record(features: dict[str, Any]) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_zero_units_on_any_record(
+    features: dict[str, Any], *, polygons: bool
+) -> None:
     """A unit count below 1 is refused whatever the occupancy class or group."""
     with pytest.raises(ValueError, match='not a whole number of 1 or more: h01'):
-        COMPILER._check_inputs(with_local({'h01': features}))
+        COMPILER._check_inputs(with_local({'h01': features}, polygons=polygons))
 
 
 @pytest.mark.parametrize(
@@ -263,9 +295,10 @@ def test_zero_units_on_any_record(features: dict[str, Any]) -> None:
         {OCCUPANCY_GROUP_KEY: 'HOUSING', UNITS_KEY: 1},
     ],
 )
-def test_unit_count_in_range(features: dict[str, Any]) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_unit_count_in_range(features: dict[str, Any], *, polygons: bool) -> None:
     """A unit count in its range, flagged below it, or without a range passes."""
-    COMPILER._check_inputs(with_local({'h01': features}))
+    COMPILER._check_inputs(with_local({'h01': features}, polygons=polygons))
 
 
 @pytest.mark.parametrize(
@@ -291,28 +324,37 @@ def test_unit_count_in_range(features: dict[str, Any]) -> None:
         ({OCCUPANCY_KEY: 'RES3A', UNITS_KEY: 1234567}, 'RES3A, 1234567'),
     ],
 )
-def test_unit_count_outside_range(features: dict[str, Any], case: str) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_unit_count_outside_range(
+    features: dict[str, Any], case: str, *, polygons: bool
+) -> None:
     """A unit count outside the range of its occupancy class is refused and named."""
     message = f'outside the range of their occupancy class: h01 ({case})'
     with pytest.raises(ValueError, match=re.escape(message)):
-        COMPILER._check_inputs(with_local({'h01': features, 'h02': {}}))
+        COMPILER._check_inputs(
+            with_local({'h01': features, 'h02': {}}, polygons=polygons)
+        )
 
 
 @pytest.mark.parametrize('flag', ['True', 'false', 1, 0])
-def test_minimum_flag_not_a_bool(flag: Any) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_minimum_flag_not_a_bool(flag: Any, *, polygons: bool) -> None:
     """A NumberOfUnitsIsMinimum that is present and not a bool is refused."""
     inputs = with_local(
-        {'h01': {UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: flag}, 'h02': {}}
+        {'h01': {UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: flag}, 'h02': {}},
+        polygons=polygons,
     )
     with pytest.raises(ValueError, match='neither true nor false: h01'):
         COMPILER._check_inputs(inputs)
 
 
 @pytest.mark.parametrize('flag', [None, np.nan, '', False, np.False_])
-def test_minimum_flag_missing_or_false(flag: Any) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_minimum_flag_missing_or_false(flag: Any, *, polygons: bool) -> None:
     """A missing or false NumberOfUnitsIsMinimum leaves the whole range to check."""
     inputs = with_local(
-        {'h01': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: flag}}
+        {'h01': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 3, UNITS_IS_MINIMUM_KEY: flag}},
+        polygons=polygons,
     )
     with pytest.raises(ValueError, match=re.escape('outside the range')):
         COMPILER._check_inputs(inputs)
@@ -325,13 +367,129 @@ def test_minimum_flag_missing_or_false(flag: Any) -> None:
         {OCCUPANCY_KEY: 'RES3', STORIES_KEY: 1},
     ],
 )
-def test_no_refusal_for_area(features: dict[str, Any]) -> None:
+@pytest.mark.parametrize('polygons', [False, True])
+def test_no_refusal_for_area(features: dict[str, Any], *, polygons: bool) -> None:
     """No check reads the area of a building."""
     # h01's footprint is about 1,300 sq ft, and its record states one story.
-    COMPILER._check_inputs(with_local({'h01': features}))
+    COMPILER._check_inputs(with_local({'h01': features}, polygons=polygons))
 
 
 def test_stray_id() -> None:
     """A record must name a footprint."""
     with pytest.raises(ValueError, match=re.escape("no footprint holds: ['z01']")):
         COMPILER._check_inputs(with_local({'h01': {}, 'z01': {}}))
+
+
+def test_polygon_ids_not_matched() -> None:
+    """Read by polygon, a record need not name a footprint."""
+    COMPILER._check_inputs(with_local({'h01': {}, 'z01': {}}, polygons=True))
+
+
+def test_multipolygon_passes() -> None:
+    """Read by polygon, a record may be a MultiPolygon."""
+    inputs = with_local({'h01': {}, 'z01': {}}, polygons=True)
+    inputs.local.inventory['z01'].coordinates = [
+        square(100, 10, 5),
+        square(110, 10, 5),
+    ]
+    COMPILER._check_inputs(inputs)
+
+
+def test_no_polygon() -> None:
+    """Read by polygon, every record holds a polygon with area."""
+    inputs = with_local({'h01': {}, 'h02': {}}, polygons=True)
+    inputs.local.inventory['h02'].coordinates = [square(30, 10, 11)[0]]
+    with pytest.raises(ValueError, match="encloses an area: 'h02'"):
+        COMPILER._check_inputs(inputs)
+    # Read by id, the record's geometry is not read.
+    COMPILER._check_inputs(inputs._replace(local_polygons=False))
+
+
+def test_polygon_not_in_longitude_and_latitude() -> None:
+    """Read by polygon, the polygons are in longitude and latitude."""
+    inputs = with_local({'h01': {}}, polygons=True)
+    inputs.local.inventory['h01'].coordinates = [
+        [X0, Y0],
+        [X0 + 10, Y0],
+        [X0 + 10, Y0 + 10],
+        [X0, Y0],
+    ]
+    with pytest.raises(
+        ValueError, match="outside longitude and latitude in WGS84: 'h01'"
+    ):
+        COMPILER._check_inputs(inputs)
+
+
+@pytest.mark.parametrize(
+    ('rings', 'reason'),
+    [
+        # a bowtie, whose outline crosses itself
+        ([[(10, 10), (21, 21), (21, 10), (10, 21), (10, 10)]], 'Self-intersection'),
+        # a bowtie of two equal lobes, whose signed area is zero
+        ([[(0, 0), (1, 1), (1, 0), (0, 1), (0, 0)]], 'Self-intersection'),
+        # an asymmetric bowtie, with lobes of unequal area
+        ([[(10, 10), (30, 20), (30, 10), (10, 13), (10, 10)]], 'Self-intersection'),
+        # an open ring, without its closing vertex
+        (
+            [[(10, 10), (21, 10), (21, 21), (10, 21)]],
+            'an outline that is not closed',
+        ),
+        # an island drawn inside a courtyard, whose interior ring is not read
+        (
+            [
+                [(10, 10), (30, 10), (30, 30), (10, 30), (10, 10)],
+                [(15, 15), (25, 15), (25, 25), (15, 25), (15, 15)],
+            ],
+            'Nested shells',
+        ),
+    ],
+    ids=[
+        'bowtie',
+        'symmetric bowtie',
+        'asymmetric bowtie',
+        'open ring',
+        'island in a courtyard',
+    ],
+)
+def test_polygon_not_valid(
+    rings: list[list[tuple[float, float]]], reason: str
+) -> None:
+    """Read by polygon, a record whose polygon is not valid is refused and named."""
+    inputs = with_local({'h01': {}, 'h02': {}}, polygons=True)
+    # The symmetric bowtie is given in degrees, so that its lobes are equal.
+    parts = [
+        [
+            [-122.0 + x / 1000, 37.0 + y / 1000] if x < 2 else lonlat(x, y)
+            for x, y in ring
+        ]
+        for ring in rings
+    ]
+    inputs.local.inventory['h01'].coordinates = parts if len(parts) > 1 else parts[0]
+    words = f"without interior rings: 'h01' \\({reason}"
+    with pytest.raises(ValueError, match=words):
+        COMPILER._check_inputs(inputs)
+    # Read by id, the record's geometry is not read.
+    COMPILER._check_inputs(inputs._replace(local_polygons=False))
+
+
+@pytest.mark.parametrize(
+    'vertex',
+    [(-122.43, 37.76), [-122.43, 37.76, 3.0], [-122, 37], [math.nan, 37.76]],
+    ids=['tuple', 'three values', 'integers', 'not a number'],
+)
+def test_vertices_not_pairs_of_numbers(vertex: Any) -> None:
+    """Read by polygon, a record with a vertex that is not two floats is refused."""
+    inputs = with_local({'h01': {}}, polygons=True)
+    ring = inputs.local.inventory['h01'].coordinates
+    inputs.local.inventory['h01'].coordinates = [vertex, *ring[1:-1], vertex]
+    words = "lists of two finite floating-point numbers: 'h01'"
+    with pytest.raises(ValueError, match=words):
+        COMPILER._check_inputs(inputs)
+
+
+def test_no_coordinates() -> None:
+    """Read by polygon, a record without coordinates has no polygon."""
+    inputs = with_local({'h01': {}}, polygons=True)
+    inputs.local.inventory['h01'].coordinates = []
+    with pytest.raises(ValueError, match="no polygon that encloses an area: 'h01'"):
+        COMPILER._check_inputs(inputs)
