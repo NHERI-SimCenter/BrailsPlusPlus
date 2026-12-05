@@ -46,9 +46,10 @@ footprint that receives a record the values of its records: an occupancy class, 
 unit count, a story count, a building type, a gross area, a replacement cost and
 NSI's other fields. Every record is either linked to a footprint or returned as
 unlinked with a reason, so none is dropped silently. The join reads only the
-footprints' geometry and, where the caller gives it, ``local_occupancy``. It refuses
-records held per possible world, so its result is the same in every possible world.
-It reads the records under the SimCenter names, as ``to_simcenter`` of
+footprints' geometry and, where the caller gives them, ``local_occupancy`` and the
+inputs of a capacity (section "The capacity and the cut"). It refuses records held
+per possible world, so its result is the same in every possible world. It reads the
+records under the SimCenter names, as ``to_simcenter`` of
 ``brails/scrapers/nsi_parser/nsi_conventions.py`` gives them. The join runs in the
 steps below.
 
@@ -135,6 +136,42 @@ walking record joins a footprint, the footprint's governing record, unit count a
 occupancy class are updated, and the next walking record meets them as they now
 stand.
 
+The capacity and the cut
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+With ``min_unit_area_sqft`` set, the join computes each footprint's capacity, the
+housing units its gross area holds: the gross area divided by ``min_unit_area_sqft``
+and rounded down (``unit_capacity`` in ``brails/utils/unit_count_rules.py``). The
+gross area is the plan area that ``plan_areas`` gives the footprint times its story
+count, the one ``stories`` gives it or, without one, the governing record's
+``NumberOfStories``. Where ``floors`` gives a building's rows, one per floor count of
+its stacked parts, the gross area counts each floor once over the parts that reach
+it (``gross_area``). A footprint without a plan area or a story count has no
+capacity. The join computes the capacity once every walking record has joined, so a
+walking record that becomes the governing record sets it. The join refuses a value
+of ``stories`` that is not a whole number of one or more, and any record whose
+``NumberOfStories`` is neither missing nor such a number, whether or not the record
+sets a capacity. It also refuses a footprint's rows in ``floors`` that are not pairs
+of numbers, whose floor counts are not whole numbers of one or more in ascending
+order, or whose plan areas are not above zero.
+
+Where a footprint's housing units exceed its capacity, the units above it are cut,
+never below one unit, and the occupancy class becomes the count band of the units
+that remain (``fit_to_capacity``), so a building cut to one unit becomes ``RES1``.
+The records inside the footprint stay linked to it. For example, at 300 sq ft per
+unit a footprint of 1,000 sq ft at 2 stories holds 6 units, and two ``RES3B``
+records of 4 units inside it give ``RES3C`` with 6 units in place of 8. At one story
+it holds 3, and they give ``RES3B`` with 3 units. The unit count status is then
+``cut_to_capacity``, and the result's ``cut`` lists the occupancy class and unit
+count before the cut beside those after it. On a footprint of a known housing
+occupancy class or of ``HOUSING`` (section "Footprints of known use"), the cut unit
+count is written only where every admitted housing record states its units and the
+cut count lies in the unit range, and otherwise the status is
+``outside_local_class``. The occupancy class that follows the cut is written either
+way on a footprint of ``HOUSING`` or of no known use, and on one of a known occupancy
+class never. A footprint of one unit, such as a lone mobile home, is never cut, nor
+is a footprint known as ``RES2`` or one named in ``local_units``.
+
 Footprints of known use
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -185,10 +222,11 @@ What the join returns
 footprint that received a record, the values as NSI states them: the governing
 record's fields, without its position, ``NumberOfUnits`` and ``fd_id``;
 ``OccupancyClass`` where the footprint takes the governing record's occupancy class;
-``NumberOfUnits`` where every housing record states its units; and ``GrossArea`` and
-``ReplacementCost`` where one record states them. Its ``derived`` inventory holds the
-values the join computes: an occupancy class set by the count band, a unit count that
-gives a record without a positive ``NumberOfUnits`` the midpoint of its unit range,
+``NumberOfUnits`` where every housing record states its units and the join did not
+cut them; and ``GrossArea`` and ``ReplacementCost`` where one record states them. Its
+``derived`` inventory holds the values the join computes: an occupancy class set by
+the count band, a unit count that gives a record without a positive
+``NumberOfUnits`` the midpoint of its unit range, a unit count cut to the capacity,
 and the sums of ``GrossArea`` and ``ReplacementCost`` where several records state
 them.
 
@@ -196,17 +234,18 @@ Every footprint in ``observed`` also holds four fields. ``NSIGoverningRecord`` i
 ``fd_id`` of its governing record. ``NSIRecords`` lists the ``fd_id`` of every record
 linked to it, joined by semicolons. ``NSIReach`` is ``inside`` where a record that
 gives the footprint values lies inside it, and ``walk`` otherwise.
-``NumberOfUnitsStatus`` is ``counted``, ``midpoint_filled``, ``none`` where no
-admitted record is a housing record, or ``outside_local_class``. A footprint whose
-records are all masked holds these four and ``NSIOccupancyClass`` only, and takes
-``NSIOccupancyClass`` and ``NSIGoverningRecord`` from a masked record. Its
-``NSIReach`` is ``inside``.
+``NumberOfUnitsStatus`` is ``counted``, ``midpoint_filled``, ``cut_to_capacity``,
+``none`` where no admitted record is a housing record, or ``outside_local_class``. A
+footprint whose records are all masked holds these four and ``NSIOccupancyClass``
+only, and takes ``NSIOccupancyClass`` and ``NSIGoverningRecord`` from a masked
+record. Its ``NSIReach`` is ``inside``.
 
 ``links`` lists each linked record with its footprint, its branch (``inside``,
 ``walk_to_empty``, or ``walk_to_shared`` where the footprint already held a record),
 its distance and its place in the walk. ``unlinked`` lists every other record with
-its unit count and its reason, and ``masked`` the masked records. ``branch_counts``
-counts the records by branch and by walk group: ``single`` for a record whose own
-occupancy class is ``RES1`` or ``RES2``, ``multi_family`` for ``RES3A`` to ``RES3F``,
-and ``non_residential`` for any other occupancy class. Its last row counts the
-records outside every footprint that share their coordinate with another record.
+its unit count and its reason, ``masked`` the masked records, and ``cut`` the
+footprints whose units the join cut. ``branch_counts`` counts the records by branch
+and by walk group: ``single`` for a record whose own occupancy class is ``RES1`` or
+``RES2``, ``multi_family`` for ``RES3A`` to ``RES3F``, and ``non_residential`` for
+any other occupancy class. Its last row counts the records outside every footprint
+that share their coordinate with another record.

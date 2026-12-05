@@ -131,11 +131,16 @@ def run(
     seed: int = SEED,
     cap_m: float = 15.0,
     local_occupancy: dict[Any, Any] | None = None,
+    min_unit_area_sqft: float | None = None,
+    **capacity: Any,
 ) -> nfj.NSIJoinResult:
     """Run the join in the test CRS."""
-    return NSIFootprintJoin(cap_m=cap_m, seed=seed, projected_crs=METRIC_CRS).join(
-        shapes, records, local_occupancy=local_occupancy
-    )
+    return NSIFootprintJoin(
+        cap_m=cap_m,
+        seed=seed,
+        projected_crs=METRIC_CRS,
+        min_unit_area_sqft=min_unit_area_sqft,
+    ).join(shapes, records, local_occupancy=local_occupancy, **capacity)
 
 
 def link_of(result: nfj.NSIJoinResult) -> dict[Any, Any]:
@@ -1194,6 +1199,359 @@ class TestLocalOccupancy:
                 footprints({'A': (0, 0, 10)}),
                 points(nsi(1, 5, 5, 'RES1')),
                 local_occupancy=local,
+            )
+
+
+def cut_rows(result: nfj.NSIJoinResult) -> list[tuple]:
+    """Return the rows of a result's cut."""
+    return list(result.cut.itertuples(index=False, name=None))
+
+
+class TestCapacity:
+    """The capacity of a footprint and the cut of its units."""
+
+    def test_without_a_limit_nothing_is_cut(self, mixed: tuple) -> None:
+        """A join without min_unit_area_sqft cuts nothing."""
+        result = run(*mixed)
+        assert result.cut.empty
+        assert list(result.cut.columns) == list(nfj.CUT_COLUMNS)
+
+    @pytest.mark.parametrize(
+        'name', ['local_units', 'stories', 'plan_areas', 'floors']
+    )
+    def test_refuses_capacity_inputs_without_a_limit(self, name: str) -> None:
+        """The inputs of a capacity are refused by a join that reads none."""
+        value = [(1, 100.0)] if name == 'floors' else 2
+        with pytest.raises(
+            ValueError, match='no capacity without min_unit_area_sqft'
+        ):
+            run(
+                footprints({'A': (0, 0, 10)}),
+                points(nsi(1, 5, 5, 'RES3B', 4)),
+                **{name: {'A': value}},
+            )
+
+    @pytest.mark.parametrize(
+        ('stories', 'units', 'occupancy'), [(2, 6, 'RES3C'), (1, 3, 'RES3B')]
+    )
+    def test_units_above_the_capacity_are_cut(
+        self, stories: int, units: int, occupancy: str
+    ) -> None:
+        """Two RES3B points of 4 units on 1,000 sq ft are cut to the capacity."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 3, 3, 'RES3B', 4), nsi(2, 6, 6, 'RES3B', 4)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+            stories={'A': stories},
+        )
+        observed = features_of(result.observed)['A']
+        assert features_of(result.derived)['A'] == {
+            'NumberOfUnits': units,
+            'OccupancyClass': occupancy,
+        }
+        assert observed['NumberOfUnitsStatus'] == 'cut_to_capacity'
+        assert 'NumberOfUnits' not in observed
+        assert link_of(result) == {1: 'A', 2: 'A'}
+        assert cut_rows(result) == [('A', 'RES3C', 8, units, occupancy, units, True)]
+
+    def test_a_cut_keeps_one_unit(self) -> None:
+        """A RES3A point of 2 units on a capacity of 0 gives RES1 with one unit."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, 'RES3A', 2)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 200.0},
+            stories={'A': 1},
+        )
+        assert features_of(result.derived)['A'] == {
+            'NumberOfUnits': 1,
+            'OccupancyClass': 'RES1',
+        }
+        assert cut_rows(result) == [('A', 'RES3A', 2, 0, 'RES1', 1, True)]
+
+    @pytest.mark.parametrize('occtype', ['RES1', 'RES2'])
+    def test_one_unit_is_never_cut(self, occtype: str) -> None:
+        """A lone RES1 or RES2 point of one unit keeps it on a capacity of 0."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, occtype, 1)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 200.0},
+            stories={'A': 1},
+        )
+        observed = features_of(result.observed)['A']
+        assert observed['NumberOfUnits'] == 1
+        assert observed['NumberOfUnitsStatus'] == 'counted'
+        assert result.cut.empty
+
+    def test_mobile_homes_of_one_footprint_are_cut(self) -> None:
+        """Three RES2 points of one unit on a capacity of 2 give RES3A with 2."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(
+                nsi(1, 2, 2, 'RES2', 1),
+                nsi(2, 5, 5, 'RES2', 1),
+                nsi(3, 8, 8, 'RES2', 1),
+            ),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 600.0},
+            stories={'A': 1},
+        )
+        assert features_of(result.derived)['A'] == {
+            'NumberOfUnits': 2,
+            'OccupancyClass': 'RES3A',
+        }
+        assert cut_rows(result) == [('A', 'RES3B', 3, 2, 'RES3A', 2, True)]
+
+    def test_the_governing_story_count_sets_the_capacity(self) -> None:
+        """Without stories, the governing record's 6 stories set the capacity."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, 'RES1', 30, NumberOfStories=6)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+        )
+        assert features_of(result.observed)['A']['NumberOfStories'] == 6
+        assert cut_rows(result) == [('A', 'RES3E', 30, 20, 'RES3E', 20, True)]
+
+    def test_stories_outrank_the_governing_story_count(self) -> None:
+        """A story count in stories sets the capacity in place of the record's."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, 'RES1', 30, NumberOfStories=6)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+            stories={'A': 1},
+        )
+        assert cut_rows(result) == [('A', 'RES3E', 30, 3, 'RES3B', 3, True)]
+
+    def test_a_footprint_without_a_plan_area_has_no_capacity(self) -> None:
+        """A footprint that plan_areas leaves out is not cut."""
+        result = run(
+            footprints({'A': (0, 0, 10), 'B': (40, 0, 10)}),
+            points(nsi(1, 3, 3, 'RES3B', 4), nsi(2, 6, 6, 'RES3B', 4)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'B': 1000.0},
+            stories={'A': 1},
+        )
+        assert result.cut.empty
+
+    def test_floors_set_the_gross_area(self) -> None:
+        """Rows (1, 2,000) and (3, 1,000) at 3 stories give 4,000 sq ft, 13 units."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, 'RES3E', 20)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 2000.0},
+            stories={'A': 3},
+            floors={'A': [(1, 2000.0), (3, 1000.0)]},
+        )
+        assert cut_rows(result) == [('A', 'RES3E', 20, 13, 'RES3D', 13, True)]
+
+    def test_the_cut_reads_the_governing_record_of_the_walks_end(self) -> None:
+        """A walking point that governs at one story cuts the footprint to 3."""
+        records = points(
+            nsi(1, 5, 5, 'RES3C', 8, NumberOfStories=3, GrossArea=500.0),
+            nsi(2, 14, 5, 'RES3A', 2, NumberOfStories=1, GrossArea=5000.0),
+        )
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            records,
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+        )
+        assert branch_of(result)[2] == 'walk_to_shared'
+        assert features_of(result.observed)['A']['NSIGoverningRecord'] == 2
+        assert cut_rows(result) == [('A', 'RES3D', 10, 3, 'RES3B', 3, True)]
+
+    @pytest.mark.parametrize('story_count', [None, math.nan])
+    def test_no_story_count_no_cut(self, story_count: object) -> None:
+        """A footprint without a story count has no capacity and is not cut."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(
+                nsi(1, 3, 3, 'RES3B', 4, NumberOfStories=story_count),
+                nsi(2, 6, 6, 'RES3B', 4),
+            ),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+        )
+        assert features_of(result.observed)['A']['NumberOfUnits'] == 8
+        assert result.cut.empty
+
+    @pytest.mark.parametrize(
+        ('plan', 'units', 'status'),
+        [(900.0, 6, 'cut_to_capacity'), (600.0, None, 'outside_local_class')],
+    )
+    def test_a_cut_count_is_written_inside_the_local_class(
+        self, plan: float, units: int | None, status: str
+    ) -> None:
+        """On a local RES3C footprint, a cut count is written only inside RES3C."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 3, 3, 'RES3B', 4), nsi(2, 6, 6, 'RES3B', 4)),
+            local_occupancy={'A': 'RES3C'},
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': plan},
+            stories={'A': 2},
+        )
+        observed = features_of(result.observed)['A']
+        derived = features_of(result.derived).get('A', {})
+        assert derived.get('NumberOfUnits') == units
+        assert observed['NumberOfUnitsStatus'] == status
+        assert 'OccupancyClass' not in observed
+        assert 'OccupancyClass' not in derived
+        assert list(result.cut['written']) == [status == 'cut_to_capacity']
+
+    @pytest.mark.parametrize(
+        ('local', 'derived'),
+        [('RES3D', {}), ('HOUSING', {'OccupancyClass': 'RES3B'})],
+    )
+    def test_a_filled_total_on_a_local_class_is_cut_unwritten(
+        self, local: str, derived: dict[str, Any]
+    ) -> None:
+        """A midpoint-filled total is cut, unwritten; HOUSING takes the class."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 3, 3, 'RES3C'), nsi(2, 6, 6, 'RES3B', 4)),
+            local_occupancy={'A': local},
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+            stories={'A': 1},
+        )
+        observed = features_of(result.observed)['A']
+        assert observed['NumberOfUnitsStatus'] == 'outside_local_class'
+        assert features_of(result.derived).get('A', {}) == derived
+        assert cut_rows(result) == [('A', 'RES3D', 11.0, 3, 'RES3B', 3, False)]
+
+    @pytest.mark.parametrize(
+        'given', [{'local_units': {'A': 5}}, {'local_occupancy': {'A': 'RES2'}}]
+    )
+    def test_a_local_count_or_mobile_home_is_not_cut(
+        self, given: dict[str, Any]
+    ) -> None:
+        """A footprint of local_units, or of local class RES2, is not cut."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 3, 3, 'RES3B', 4), nsi(2, 6, 6, 'RES3B', 4)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+            stories={'A': 1},
+            **given,
+        )
+        assert result.cut.empty
+
+    @pytest.mark.parametrize('limit', [0, -300.0, True, math.nan, '300'])
+    def test_refuses_a_bad_limit(self, limit: Any) -> None:
+        """A least gross area per unit that is not a number above zero is refused."""
+        with pytest.raises(
+            ValueError, match='finite number of square feet above zero'
+        ):
+            NSIFootprintJoin(min_unit_area_sqft=limit)
+
+    @pytest.mark.parametrize(
+        ('inputs', 'message'),
+        [
+            ({}, 'needs plan_areas'),
+            ({'plan_areas': {'Z': 1000.0}}, 'no footprint has: Z'),
+            ({'plan_areas': {'A': 0.0}}, 'plan area that is not a finite number'),
+            (
+                {'plan_areas': {'A': 1000.0}, 'local_units': {'A': math.nan}},
+                'unit count that is not a finite number',
+            ),
+            (
+                {'plan_areas': {'A': 1000.0}, 'stories': {'A': 2.5}},
+                'not a whole number of one or more: A',
+            ),
+            (
+                {'plan_areas': {'A': 1000.0}, 'stories': {'A': True}},
+                'not a whole number of one or more: A',
+            ),
+        ],
+    )
+    def test_refuses_bad_capacity_inputs(
+        self, inputs: dict[str, Any], message: str
+    ) -> None:
+        """Missing plan areas, unknown ids and values out of range are refused."""
+        with pytest.raises(ValueError, match=message):
+            run(
+                footprints({'A': (0, 0, 10)}),
+                points(nsi(1, 5, 5, 'RES3B', 4)),
+                min_unit_area_sqft=300.0,
+                **inputs,
+            )
+
+    @pytest.mark.parametrize('story_count', [2.5, 0, '2'])
+    def test_refuses_a_story_count_that_is_not_whole(
+        self, story_count: object
+    ) -> None:
+        """A point's story count must be missing or a whole number of one or more."""
+        with pytest.raises(ValueError, match='NumberOfStories that is not a whole'):
+            run(
+                footprints({'A': (0, 0, 10)}),
+                points(nsi(1, 5, 5, 'RES3B', 4, NumberOfStories=story_count)),
+                min_unit_area_sqft=300.0,
+                plan_areas={'A': 1000.0},
+            )
+
+    @pytest.mark.parametrize(
+        ('position', 'stories'), [((500, 500), None), ((5, 5), {'A': 2})]
+    )
+    def test_every_point_story_count_is_checked(
+        self, position: tuple[float, float], stories: dict[str, int] | None
+    ) -> None:
+        """An unlinked point, or one whose count stories replaces, is checked too."""
+        records = points(
+            nsi(1, 3, 3, 'RES3B', 4, NumberOfStories=2),
+            nsi(2, *position, 'RES3B', 4, NumberOfStories=2.5),
+        )
+        with pytest.raises(ValueError, match='NumberOfStories that is not a whole'):
+            run(
+                footprints({'A': (0, 0, 10)}),
+                records,
+                min_unit_area_sqft=300.0,
+                plan_areas={'A': 1000.0},
+                stories=stories,
+            )
+
+    @pytest.mark.parametrize(
+        ('inputs', 'error', 'message'),
+        [
+            ({'local_units': ['A']}, TypeError, 'local_units must be a mapping'),
+            ({'stories': ['A']}, TypeError, 'stories must be a mapping'),
+            ({'plan_areas': [1000.0]}, TypeError, 'plan_areas must be a mapping'),
+            ({'floors': [(1, 100.0)]}, TypeError, 'floors must be a mapping'),
+            ({'floors': {'A': None}}, ValueError, 'not a sequence of pairs.*: A'),
+            (
+                {'floors': {'A': [(1, 100.0, 3)]}},
+                ValueError,
+                'sequence of pairs.*: A',
+            ),
+            ({'floors': {'A': [(3, 1000.0), (1, 2000.0)]}}, ValueError, 'ascending'),
+            (
+                {'floors': {'A': [(0, 2000.0), (3, 1000.0)]}},
+                ValueError,
+                'one or more',
+            ),
+            (
+                {'floors': {'A': [(1, 2000.0), (3, -500.0)]}},
+                ValueError,
+                r'above zero: A \(A has \[\(1, 2000.0\), \(3, -500.0\)\]\)',
+            ),
+        ],
+    )
+    def test_refuses_inputs_of_the_wrong_form(
+        self, inputs: dict[str, Any], error: type[Exception], message: str
+    ) -> None:
+        """Inputs that are not mappings, and rows of floors that are not valid."""
+        given = {'plan_areas': {'A': 1000.0}, **inputs}
+        with pytest.raises(error, match=message):
+            run(
+                footprints({'A': (0, 0, 10)}),
+                points(nsi(1, 5, 5, 'RES3B', 4)),
+                min_unit_area_sqft=300.0,
+                **given,
             )
 
 

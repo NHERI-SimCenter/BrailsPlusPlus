@@ -60,9 +60,10 @@ from brails.constants import (
     GROSS_AREA_KEY,
     OCCUPANCY_KEY,
     REPLACEMENT_COST_KEY,
+    STORIES_KEY,
     UNITS_KEY,
 )
-from brails.types.asset_inventory import Asset, AssetInventory
+from brails.types.asset_inventory import Asset, AssetInventory, is_missing_value
 from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
 from brails.utils.geo_tools import GeoTools
 from brails.utils.metric_crs import meter_crs
@@ -72,12 +73,17 @@ from brails.utils.unit_count_rules import (
     HOUSING_GROUP,
     NONRESIDENTIAL_GROUP,
     RES3_CLASSES,
+    are_valid_floor_rows,
     count_band,
+    fit_to_capacity,
+    gross_area,
     occupancy_tier,
     point_class,
     stated_number,
+    unit_capacity,
     unit_contribution,
     unit_range,
+    whole_number,
 )
 
 if TYPE_CHECKING:
@@ -125,6 +131,7 @@ STATUS_COUNTED = 'counted'
 STATUS_MIDPOINT_FILLED = 'midpoint_filled'
 STATUS_NONE = 'none'
 STATUS_OUTSIDE_LOCAL_CLASS = 'outside_local_class'
+STATUS_CUT = 'cut_to_capacity'
 
 LINK_COLUMNS = ('fd_id', 'asset_id', 'branch', 'distance_m', 'walk_position')
 UNLINKED_COLUMNS = (
@@ -139,6 +146,15 @@ UNLINKED_COLUMNS = (
     'reason',
 )
 MASKED_COLUMNS = ('fd_id', 'asset_id', 'local_occupancy')
+CUT_COLUMNS = (
+    'asset_id',
+    'class_before',
+    'units_before',
+    'capacity',
+    'class_after',
+    'units_after',
+    'written',
+)
 
 # NSI fields the join reads that keep their NSI names.
 ID_FIELD = 'fd_id'
@@ -176,6 +192,12 @@ class NSIJoinResult(NamedTuple):
         masked (pandas.DataFrame):
             One row per masked point, in ascending ``fd_id``, with the columns in
             :data:`MASKED_COLUMNS`. Empty without ``local_occupancy``.
+        cut (pandas.DataFrame):
+            One row per footprint whose units the join cut to its capacity, in
+            ascending asset id, with the columns in :data:`CUT_COLUMNS`: the
+            occupancy class and unit count before and after the cut, the capacity,
+            and whether the join wrote the cut unit count. Empty without
+            ``min_unit_area_sqft``.
     """
 
     observed: AssetInventory
@@ -186,6 +208,7 @@ class NSIJoinResult(NamedTuple):
     seed: int
     crs: CRS
     masked: pd.DataFrame
+    cut: pd.DataFrame
 
 
 def _ordering_key(value: object) -> tuple[int, float, str, str]:
@@ -328,6 +351,106 @@ def _check_local_occupancy(
     return local_occupancy
 
 
+def _check_capacity_inputs(
+    min_unit_area_sqft: float | None,
+    footprint_ids: list[Any],
+    records: list[_Point],
+    inputs: dict[str, Mapping[Hashable, Any] | None],
+) -> None:
+    """
+    Check the inputs of the capacity a join receives.
+
+    Args:
+        min_unit_area_sqft (float or None):
+            The join's least gross area per housing unit.
+        footprint_ids (list):
+            The asset ids of the footprints, against which the keys are checked.
+        records (list[_Point]):
+            The points, whose story counts are checked.
+        inputs (dict):
+            ``local_units``, ``stories``, ``plan_areas`` and ``floors`` by name, as
+            :meth:`NSIFootprintJoin.join` receives them.
+
+    Raises:
+        TypeError, ValueError:
+            As :meth:`NSIFootprintJoin.join` raises for these inputs.
+    """
+    given = [name for name, mapping in inputs.items() if mapping is not None]
+    if min_unit_area_sqft is None:
+        if given:
+            msg = (
+                'The join computes no capacity without min_unit_area_sqft, and so '
+                f'takes no {", ".join(given)}.'
+            )
+            raise ValueError(msg)
+        return
+    if inputs['plan_areas'] is None:
+        msg = (
+            'The join computes a capacity with min_unit_area_sqft, and so needs '
+            'plan_areas.'
+        )
+        raise ValueError(msg)
+    known = set(footprint_ids)
+    for name in given:
+        if not isinstance(inputs[name], Mapping):
+            msg = (
+                f'{name} must be a mapping of footprint ids, not '
+                f'{type(inputs[name]).__name__}.'
+            )
+            raise TypeError(msg)
+        unknown = [key for key in inputs[name] if key not in known]
+        if unknown:
+            msg = (
+                f'{name} names {len(unknown)} id(s) that no footprint has: '
+                f'{_preview(unknown)}.'
+            )
+            raise ValueError(msg)
+    for name, holds, what in (
+        (
+            'local_units',
+            lambda value: stated_number(value) is not None and value > 0,
+            'a unit count that is not a finite number above zero',
+        ),
+        (
+            'plan_areas',
+            lambda value: stated_number(value) is not None and value > 0,
+            'a plan area that is not a finite number above zero',
+        ),
+        (
+            'stories',
+            lambda value: (whole_number(value) or 0) >= 1,
+            'a story count that is not a whole number of one or more',
+        ),
+        (
+            'floors',
+            are_valid_floor_rows,
+            'rows that are not a sequence of pairs of a floor count and a plan '
+            'area, the floor counts whole numbers of one or more in ascending '
+            'order and the plan areas numbers above zero',
+        ),
+    ):
+        mapping = inputs[name] or {}
+        bad = [key for key, value in mapping.items() if not holds(value)]
+        if bad:
+            msg = (
+                f'{name} gives {len(bad)} footprint(s) {what}: {_preview(bad)} '
+                f'({bad[0]} has {mapping[bad[0]]!r}).'
+            )
+            raise ValueError(msg)
+    bad = [
+        record.fd_id
+        for record in records
+        if not is_missing_value(record.features.get(STORIES_KEY))
+        and (whole_number(record.features[STORIES_KEY]) or 0) < 1
+    ]
+    if bad:
+        msg = (
+            f'{len(bad)} NSI point(s) hold a {STORIES_KEY} that is not a whole '
+            f'number of one or more: {_preview(bad)}.'
+        )
+        raise ValueError(msg)
+
+
 class _Point(NamedTuple):
     """One NSI record as the join reads it."""
 
@@ -352,7 +475,8 @@ class NSIFootprintJoin:
     is returned as unlinked. Each footprint that receives a point takes the values
     of one governing record and the units of its housing records. A footprint that
     ``local_occupancy`` names takes values only from the points of the tier of its
-    value. The result is the same in every possible world. ``README.rst`` beside
+    value. With ``min_unit_area_sqft``, the units of a footprint above its capacity
+    are cut. The result is the same in every possible world. ``README.rst`` beside
     this module states the method.
 
     To import the :class:`NSIFootprintJoin` class, use:
@@ -367,9 +491,10 @@ class NSIFootprintJoin:
         cap_m: float = DEFAULT_CAP_M,
         seed: int | None = None,
         projected_crs: object = None,
+        min_unit_area_sqft: float | None = None,
     ) -> None:
         """
-        Initialize the join with its cap, seed and distance CRS.
+        Initialize the join with its cap, seed, distance CRS and unit limit.
 
         Args:
             cap_m (float):
@@ -383,11 +508,17 @@ class NSIFootprintJoin:
                 and distances. Web Mercator (EPSG:3857) is refused. When None, a UTM
                 zone is estimated from the footprints on each call and returned in
                 the result.
+            min_unit_area_sqft (float, optional):
+                The least gross area per housing unit in square feet, with which the
+                join computes a capacity for each footprint and cuts the units
+                above it. When None, the join computes no capacity.
 
         Raises:
             ValueError:
-                If ``cap_m`` is negative or not a finite number, or ``projected_crs``
-                is not a projected CRS in meters or is Web Mercator.
+                If ``cap_m`` is negative or not a finite number, ``projected_crs``
+                is not a projected CRS in meters or is Web Mercator, or
+                ``min_unit_area_sqft`` is neither None nor a finite number above
+                zero.
             TypeError:
                 If ``seed`` is neither None nor an integer.
         """
@@ -396,6 +527,14 @@ class NSIFootprintJoin:
             raise ValueError(
                 f'cap_m must be a finite number of meters >= 0: {cap_m!r}'
             )
+        if min_unit_area_sqft is not None and (
+            stated_number(min_unit_area_sqft) is None or min_unit_area_sqft <= 0
+        ):
+            msg = (
+                'min_unit_area_sqft must be a finite number of square feet above '
+                f'zero, not {min_unit_area_sqft!r}.'
+            )
+            raise ValueError(msg)
         if seed is None:
             seed = secrets.randbits(64)
         elif isinstance(seed, bool) or not isinstance(seed, (int, np.integer)):
@@ -405,6 +544,7 @@ class NSIFootprintJoin:
         self.projected_crs = (
             None if projected_crs is None else meter_crs(projected_crs)
         )
+        self.min_unit_area_sqft = min_unit_area_sqft
 
     def walk_uniforms(self, fd_ids: Sequence[Any]) -> np.ndarray:
         """
@@ -426,12 +566,16 @@ class NSIFootprintJoin:
             world=WALK_WORLD,
         )
 
-    def join(
+    def join(  # noqa: C901
         self,
         footprints: AssetInventory,
         points: AssetInventory,
         *,
         local_occupancy: Mapping[Hashable, str] | None = None,
+        local_units: Mapping[Hashable, float] | None = None,
+        stories: Mapping[Hashable, float] | None = None,
+        plan_areas: Mapping[Hashable, float] | None = None,
+        floors: Mapping[Hashable, Sequence[tuple[float, float]]] | None = None,
     ) -> NSIJoinResult:
         """
         Join NSI points to footprints.
@@ -449,6 +593,21 @@ class NSIFootprintJoin:
                 By footprint id, a known occupancy class, or the occupancy group
                 ``HOUSING`` or ``NONRESIDENTIAL`` where the occupancy class is not
                 known. A footprint it does not name is joined by its points alone.
+            local_units (Mapping[Hashable, float], optional):
+                By footprint id, a unit count the caller holds. The join does not
+                cut the units of such a footprint.
+            stories (Mapping[Hashable, float], optional):
+                By footprint id, a story count, a whole number of one or more, from
+                which the capacity is computed in place of the governing record's
+                ``NumberOfStories``.
+            plan_areas (Mapping[Hashable, float], optional):
+                By footprint id, the plan area in square feet from which the
+                capacity is computed; required with ``min_unit_area_sqft``. A
+                footprint it does not name has no capacity.
+            floors (Mapping[Hashable, Sequence[tuple[float, float]]], optional):
+                By footprint id of a building of stacked footprints, its rows of
+                floor count and plan area in square feet, as
+                :func:`~brails.utils.unit_count_rules.gross_area` reads them.
 
         Returns:
             NSIJoinResult:
@@ -456,18 +615,39 @@ class NSIFootprintJoin:
 
         Raises:
             TypeError:
-                If either input is not an ``AssetInventory``, or ``local_occupancy``
-                is neither None nor a mapping.
+                If either input is not an ``AssetInventory``, ``local_occupancy``
+                is neither None nor a mapping, ``local_units``, ``stories``,
+                ``plan_areas`` or ``floors`` is given with ``min_unit_area_sqft``
+                and is not a mapping.
             ValueError:
                 If either inventory is empty, a footprint is not a polygon, a point
                 is not a single point, a point has no parseable ``OccupancyClass``,
                 the points hold values per possible world, or ``local_occupancy``
                 names an id that no footprint has or holds a value that is not a
-                string or is blank.
+                string or is blank. Also if ``local_units``, ``stories``,
+                ``plan_areas`` or ``floors`` is given without
+                ``min_unit_area_sqft``, ``plan_areas`` is missing with it, one of
+                them names an id that no footprint has, a value of ``stories`` is
+                not a whole number of one or more, a point's ``NumberOfStories`` is
+                neither missing nor such a number, a value of ``local_units`` or
+                ``plan_areas`` is not a finite number above zero, or
+                :func:`~brails.utils.unit_count_rules.are_valid_floor_rows` refuses
+                a footprint's rows in ``floors``.
         """
         footprint_ids, polygons = self._read_footprints(footprints)
         records = self._read_points(points)
         local = _check_local_occupancy(local_occupancy, footprint_ids)
+        _check_capacity_inputs(
+            self.min_unit_area_sqft,
+            footprint_ids,
+            records,
+            {
+                'local_units': local_units,
+                'stories': stories,
+                'plan_areas': plan_areas,
+                'floors': floors,
+            },
+        )
         tiers = {
             index: occupancy_tier(local[asset_id])
             for index, asset_id in enumerate(footprint_ids)
@@ -596,8 +776,38 @@ class NSIFootprintJoin:
                 f'{len(records)} points.'
             )
 
-        observed, derived = self._per_footprint(
-            footprints, footprint_ids, received, admitted, records, local
+        capacities = {}
+        if self.min_unit_area_sqft is not None:
+            # Where the units can be cut, on the governing record of the walk's end.
+            for footprint_index, kept in admitted.items():
+                asset_id = footprint_ids[footprint_index]
+                if (
+                    asset_id in (local_units or {})
+                    or local.get(asset_id) == 'RES2'
+                    or _unit_total([records[index] for index, _ in kept]) is None
+                ):
+                    continue
+                story_count = (stories or {}).get(
+                    asset_id,
+                    records[_governing(kept, records)].features.get(STORIES_KEY),
+                )
+                if asset_id in plan_areas and not is_missing_value(story_count):
+                    area = gross_area(
+                        plan_areas[asset_id],
+                        story_count,
+                        (floors or {}).get(asset_id, ()),
+                    )
+                    capacities[footprint_index] = unit_capacity(
+                        area, self.min_unit_area_sqft
+                    )
+        observed, derived, cut = self._per_footprint(
+            footprints,
+            footprint_ids,
+            received,
+            admitted,
+            records,
+            local,
+            capacities,
         )
         # links table, sorted by fd_id
         rows = sorted(links, key=lambda row: _ordering_key(row['fd_id']))
@@ -627,6 +837,7 @@ class NSIFootprintJoin:
                 ],
                 columns=list(MASKED_COLUMNS),
             ),
+            cut=pd.DataFrame(cut, columns=list(CUT_COLUMNS)),
         )
 
     @staticmethod
@@ -872,7 +1083,8 @@ class NSIFootprintJoin:
         admitted: dict[int, list[tuple[int, str]]],
         records: list[_Point],
         local: Mapping[Hashable, str],
-    ) -> tuple[AssetInventory, AssetInventory]:
+        capacities: Mapping[int, int],
+    ) -> tuple[AssetInventory, AssetInventory, list[dict[str, Any]]]:
         """
         Build the observed and derived values of each receiving footprint.
 
@@ -890,13 +1102,17 @@ class NSIFootprintJoin:
                 The points.
             local (Mapping[Hashable, str]):
                 The local occupancy class or occupancy group by footprint id.
+            capacities (Mapping[int, int]):
+                By footprint index, the capacity of each footprint the join can cut.
 
         Returns:
-            tuple[AssetInventory, AssetInventory]:
-                The observed and the derived inventory, in ascending asset id.
+            tuple[AssetInventory, AssetInventory, list[dict]]:
+                The observed and the derived inventory, in ascending asset id, and
+                the rows of the result's ``cut``.
         """
         observed = AssetInventory()
         derived = AssetInventory()
+        cut = []
         for footprint_index in sorted(
             received, key=lambda index: _ordering_key(footprint_ids[index])
         ):
@@ -904,9 +1120,16 @@ class NSIFootprintJoin:
             arrivals = received[footprint_index]
             kept = admitted.get(footprint_index, [])
             governing = _governing(kept or arrivals, records)
-            features, extra = _footprint_values(
-                arrivals, kept, governing, records, local.get(asset_id)
+            features, extra, row = _footprint_values(
+                arrivals,
+                kept,
+                governing,
+                records,
+                local.get(asset_id),
+                capacities.get(footprint_index),
             )
+            if row is not None:
+                cut.append({'asset_id': asset_id, **row})
             coordinates = footprints.inventory[asset_id].coordinates
             observed.add_asset(
                 asset_id, Asset(asset_id, copy.deepcopy(coordinates), features)
@@ -915,7 +1138,7 @@ class NSIFootprintJoin:
                 derived.add_asset(
                     asset_id, Asset(asset_id, copy.deepcopy(coordinates), extra)
                 )
-        return observed, derived
+        return observed, derived, cut
 
 
 def _governing(arrivals: list[tuple[int, str]], records: list[_Point]) -> int:
@@ -1031,9 +1254,10 @@ def _footprint_values(  # noqa: C901
     governing: int,
     records: list[_Point],
     local_value: str | None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+    capacity: int | None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     """
-    Compute a footprint's observed and derived features.
+    Compute a footprint's observed and derived features and its cut.
 
     Args:
         arrivals (list):
@@ -1046,10 +1270,14 @@ def _footprint_values(  # noqa: C901
             The points.
         local_value (str or None):
             The footprint's value of ``local_occupancy``, None where it has none.
+        capacity (int or None):
+            The footprint's capacity, None where it has none or the join does not
+            cut its units.
 
     Returns:
-        tuple[dict, dict]:
-            The observed and the derived features.
+        tuple[dict, dict, dict or None]:
+            The observed and the derived features, and the footprint's row of the
+            result's ``cut``, None where its units are not cut.
     """
     members = [records[index] for index, _ in admitted]
     lead = records[governing]
@@ -1073,6 +1301,18 @@ def _footprint_values(  # noqa: C901
 
     units = _unit_total(members)
     filled = any(member.filled for member in members)
+    cut = None
+    if capacity is not None and units is not None and units > max(capacity, 1):
+        footprint_class = _footprint_class(lead, units)[0]
+        class_after, units_after = fit_to_capacity(footprint_class, units, capacity)
+        cut = {
+            'class_before': footprint_class,
+            'units_before': units,
+            'capacity': capacity,
+            'class_after': class_after,
+            'units_after': units_after,
+        }
+    count = units if cut is None else cut['units_after']
     # the range of a local housing occupancy class or of the group HOUSING
     low, high = (
         unit_range(local_value)
@@ -1082,19 +1322,26 @@ def _footprint_values(  # noqa: C901
     if units is None:
         observed['NumberOfUnitsStatus'] = STATUS_NONE
     elif low is not None and (
-        filled or not low <= units <= (math.inf if high is None else high)
+        filled or not low <= count <= (math.inf if high is None else high)
     ):
         observed['NumberOfUnitsStatus'] = STATUS_OUTSIDE_LOCAL_CLASS
+    elif cut is not None:
+        observed['NumberOfUnitsStatus'] = STATUS_CUT
+        derived[UNITS_KEY] = count
     elif filled:
         observed['NumberOfUnitsStatus'] = STATUS_MIDPOINT_FILLED
         derived[UNITS_KEY] = float(units)
     else:
         observed['NumberOfUnitsStatus'] = STATUS_COUNTED
         observed[UNITS_KEY] = units
+    if cut is not None:
+        cut['written'] = observed['NumberOfUnitsStatus'] == STATUS_CUT
 
     if members and local_value in (None, HOUSING_GROUP, NONRESIDENTIAL_GROUP):
         footprint_class, banded = _footprint_class(lead, units)
-        if banded:
+        if cut is not None:
+            derived[OCCUPANCY_KEY] = cut['class_after']
+        elif banded:
             derived[OCCUPANCY_KEY] = footprint_class
         else:
             observed[OCCUPANCY_KEY] = footprint_class
@@ -1124,7 +1371,7 @@ def _footprint_values(  # noqa: C901
         if any(branch == BRANCH_INSIDE for _, branch in admitted or arrivals)
         else REACH_WALK
     )
-    return observed, derived
+    return observed, derived, cut
 
 
 def _unlinked_frame(
