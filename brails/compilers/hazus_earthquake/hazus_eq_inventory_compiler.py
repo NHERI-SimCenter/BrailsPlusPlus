@@ -1890,6 +1890,98 @@ def _check_local_polygons(records: Mapping[Hashable, Asset]) -> None:  # noqa: C
             raise ValueError(msg)
 
 
+def _read_park_points(
+    extent: BaseGeometry, radius_m: float
+) -> tuple[AssetInventory, MobileHomeParkScraper, str]:
+    """
+    Read the mobile-home park points around the footprints from the HIFLD archive.
+
+    Args:
+        extent (BaseGeometry):
+            The bounding box of the buildings around which the points are read.
+        radius_m (float):
+            How far in meters past the bounding box the points are read.
+
+    Returns:
+        tuple[AssetInventory, MobileHomeParkScraper, str]:
+            The points, the scraper, which holds the marker and the date of the
+            archive's write, and the notice that counts the points.
+
+    Raises:
+        RuntimeError, requests.exceptions.RequestException:
+            If the read fails, with a sentence naming the input that was being read.
+    """
+    print(
+        f'Reading the mobile-home park points within {radius_m:g} m of the '
+        "footprints' bounding box from the HIFLD archive."
+    )
+    area = _widen(extent, radius_m)
+    parks = MobileHomeParkScraper()
+    try:
+        points = parks.get_assets(GeometryRegion(area))
+    except (requests.RequestException, RuntimeError) as error:
+        msg = (
+            'Reading the mobile-home park points from the HIFLD archive '
+            f'failed: {error} To compile without the download, give the '
+            'points as CompilerInputs.mh_park_points.'
+        )
+        raise type(error)(msg) from error
+    notice = (
+        f'{len(points.inventory)} mobile-home park point(s) read from the '
+        f"HIFLD archive within {radius_m:g} m of the footprints' bounding "
+        f'box, from its write {parks.marker} of {parks.written}.'
+    )
+    return points, parks, notice
+
+
+def _read_census_tables(
+    scraper: ACSTableScraper,
+    names: Sequence[str],
+    counties: Sequence[str],
+    vintage: int,
+) -> tuple[dict[str, pd.DataFrame], str]:
+    """
+    Read the ACS tables of fields of CompilerInputs for whole counties.
+
+    Args:
+        scraper (ACSTableScraper):
+            The ACS scraper, holding the checked Census API key.
+        names (Sequence[str]):
+            The fields of :class:`CompilerInputs` whose tables are read, keys of
+            :data:`_ACS_TABLE_REQUESTS`.
+        counties (Sequence[str]):
+            The five-digit FIPS codes of the counties whose tables are read.
+        vintage (int):
+            The last year of the ACS five-year release.
+
+    Returns:
+        tuple[dict[str, pandas.DataFrame], str]:
+            Each table by its field, in the form the field takes, and the notice
+            that names the release, the tables and the counties.
+
+    Raises:
+        ValueError, RuntimeError, requests.exceptions.RequestException:
+            As :meth:`ACSTableScraper.get_table` raises.
+    """
+    print(
+        f'Reading the ACS {vintage} five-year tables of {", ".join(names)} for the '
+        f'counties {", ".join(counties)} from the Census Data API.'
+    )
+    tables = {}
+    for name in names:
+        table, level = _ACS_TABLE_REQUESTS[name]
+        frame = scraper.get_table(table, level, counties, vintage=vintage)
+        if name == 'b25024_block_groups':
+            # The budget takes the table with a GEOID column.
+            frame = frame.rename_axis(GEOID_COLUMN).reset_index()
+        tables[name] = frame
+    notice = (
+        f'ACS {vintage} five-year tables read from the Census Data API for '
+        f'{", ".join(names)}, covering the counties {", ".join(counties)}.'
+    )
+    return tables, notice
+
+
 def _widen(geometry: BaseGeometry, meters: float) -> BaseGeometry:
     """
     Return a geometry in EPSG:4326 widened by a distance, in its UTM zone.
@@ -3603,32 +3695,15 @@ class HazusEQInventoryCompiler:
 
         if inputs.mh_park_points is None:
             started = time.perf_counter()
-            radius = self._mh_park_radius_m
-            print(
-                f'Reading the mobile-home park points within {radius:g} m of the '
-                "footprints' bounding box from the HIFLD archive."
+            points, parks, notice = _read_park_points(
+                inputs.footprints.get_extent(buffer='none'), self._mh_park_radius_m
             )
-            area = _widen(inputs.footprints.get_extent(buffer='none'), radius)
-            parks = MobileHomeParkScraper()
-            try:
-                points = parks.get_assets(GeometryRegion(area))
-            except (requests.RequestException, RuntimeError) as error:
-                msg = (
-                    'Reading the mobile-home park points from the HIFLD archive '
-                    f'failed: {error} To compile without the download, give the '
-                    'points as CompilerInputs.mh_park_points.'
-                )
-                raise type(error)(msg) from error
             inputs = inputs._replace(mh_park_points=points)
             report.settings['mh_park_write'] = {
                 'marker': parks.marker,
                 'written': parks.written,
             }
-            report.note(
-                f'{len(points.inventory)} mobile-home park point(s) read from the '
-                f"HIFLD archive within {radius:g} m of the footprints' bounding "
-                f'box, from its write {parks.marker} of {parks.written}.'
-            )
+            report.note(notice)
             report.set_timing('s01_mh_park_points', time.perf_counter() - started)
 
         if inputs.block_groups is None:
@@ -3771,20 +3846,10 @@ class HazusEQInventoryCompiler:
             name for name in _ACS_TABLE_REQUESTS if getattr(inputs, name) is None
         ]
         if scraper is not None:
-            print(
-                f'Reading the ACS {self.acs_vintage} five-year tables of '
-                f'{", ".join(requested)} for the counties {", ".join(counties)} '
-                'from the Census Data API.'
+            tables, notice = _read_census_tables(
+                scraper, requested, counties, self.acs_vintage
             )
-            for name in requested:
-                table, level = _ACS_TABLE_REQUESTS[name]
-                frame = scraper.get_table(
-                    table, level, counties, vintage=self.acs_vintage
-                )
-                if name == 'b25024_block_groups':
-                    # The budget takes the table with a GEOID column.
-                    frame = frame.rename_axis(GEOID_COLUMN).reset_index()
-                inputs = inputs._replace(**{name: frame})
+            inputs = inputs._replace(**tables)
         rows = {
             'b25034_block_groups': (block_groups, GEOID_LENGTH),
             'b25034_tracts': (
@@ -3825,11 +3890,7 @@ class HazusEQInventoryCompiler:
                     'estimates filled, or choose another acs_vintage.'
                 )
                 raise ValueError(msg)
-        report.note(
-            f'ACS {self.acs_vintage} five-year tables read from the Census Data API '
-            f'for {", ".join(requested)}, covering the counties '
-            f'{", ".join(counties)}.'
-        )
+        report.note(notice)
         report.set_timing('s01_acs_tables', time.perf_counter() - started)
         return inputs
 
