@@ -181,7 +181,28 @@ def to_simcenter(properties: dict) -> dict:
         dict:
             A new dictionary with the properties under SimCenter conventions. The
             input is not modified.
+
+    Raises:
+        ValueError:
+            If the record holds a field of :data:`NSI_TO_SIMCENTER` and also the
+            SimCenter name that field becomes. The message names the record by its
+            ``fd_id`` where it holds one, and every such pair.
     """
+    doubled = [
+        (field, name)
+        for field, name in NSI_TO_SIMCENTER.items()
+        if field in properties and name in properties
+    ]
+    if doubled:
+        fd_id = properties.get('fd_id')
+        record = '' if fd_id is None else f' {fd_id}'
+        pairs = ', '.join(f'{field} and {name}' for field, name in doubled)
+        msg = (
+            f'The NSI record{record} holds fields under both their NSI and their '
+            f'SimCenter names ({pairs}), and its conversion would keep only one '
+            'value of each.'
+        )
+        raise ValueError(msg)
     converted = {
         NSI_TO_SIMCENTER.get(key, key): value for key, value in properties.items()
     }

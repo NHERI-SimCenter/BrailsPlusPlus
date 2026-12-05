@@ -309,8 +309,9 @@ class NSIFileReader:
         Raises:
             ValueError:
                 If the table lacks ``fd_id``, ``x`` or ``y``, if any of them is null
-                in a row, if a coordinate is out of range, or if an ``fd_id`` occurs
-                more than once.
+                in a row, if a coordinate is out of range, if an ``fd_id`` occurs
+                more than once, or, with ``simcenter_format``, as ``to_simcenter``
+                raises.
         """
         table = pq.read_table(Path(path))
         self._check_table(table, path)

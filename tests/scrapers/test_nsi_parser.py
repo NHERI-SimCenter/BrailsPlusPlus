@@ -127,6 +127,18 @@ def test_to_simcenter_renames_and_unpacks() -> None:
     assert converted['fd_id'] == 11
 
 
+def test_to_simcenter_refuses_a_field_under_both_names() -> None:
+    """A field under both its NSI name and its SimCenter name is refused."""
+    record = make_record(11, 0.0005, 0.0005, OccupancyClass='COM1', NumberOfUnits=1)
+
+    pairs = r'\(occtype and OccupancyClass, resunits and NumberOfUnits\)'
+    with pytest.raises(ValueError, match=f'record 11 holds fields.*{pairs}'):
+        to_simcenter(record)
+    record['fd_id'] = None
+    with pytest.raises(ValueError, match=f'record holds fields.*{pairs}'):
+        to_simcenter(record)
+
+
 def test_to_simcenter_does_not_modify_the_input() -> None:
     """The conversion returns a new dictionary."""
     record = make_record(11, 0.0005, 0.0005)

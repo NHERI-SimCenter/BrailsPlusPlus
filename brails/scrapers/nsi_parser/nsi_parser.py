@@ -554,6 +554,12 @@ class NSI_Parser:
                 An `AssetInventory` object containing assets (buildings) within
                 the given region, extracted from the NSI data.
 
+        Raises:
+            ValueError:
+                With ``simcenter_format``, as
+                :func:`~brails.scrapers.nsi_parser.nsi_conventions.to_simcenter`
+                raises.
+
         Notes:
             The function retrieves NSI data within the bounding box of the
             provided region boundary, filters out points outside the boundary,

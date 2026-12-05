@@ -34,6 +34,9 @@ names, maps the building type codes, and decodes the occupancy code. A field
 the mapping does not list keeps its NSI name. ``NSIFootprintJoin``, in
 ``brails/aggregators/points_to_polygons/``, takes the records under their NSI
 names, as ``NSIFileReader`` returns them by default, and converts them itself.
+``to_simcenter`` refuses a record that holds a field both under its NSI name and
+under the SimCenter name it becomes, since the conversion would keep only one of
+the two values.
 
 The fields and the features they become
 ---------------------------------------
