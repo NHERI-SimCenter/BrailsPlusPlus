@@ -751,6 +751,7 @@ class CompilerInputs(NamedTuple):
         | os.PathLike[str]
         | Sequence[AssetInventory | str | os.PathLike[str]]
         | None = None,
+        read_census: bool = False,
     ) -> CompilerInputs:
         """
         Gather the inputs of a compilation of a place from its name or boundary.
@@ -761,10 +762,10 @@ class CompilerInputs(NamedTuple):
         once. The area compiled is the place and the block groups that hold its
         buildings, widened by ``buffer_m``. The inputs hold the footprints and NSI
         points of the area compiled and the block groups of the area read, leave the
-        census tables and the park points as ``None`` for the compiler to read, and
-        ask it to merge stacked footprints. Given ``local``, they also hold the local
-        records of the area compiled, read by polygon, and ask for no merge. The NSI
-        points are under the SimCenter names.
+        census tables and the park points as ``None`` for the compiler to read unless
+        ``read_census`` reads them, and ask it to merge stacked footprints. Given
+        ``local``, they also hold the local records of the area compiled, read by
+        polygon, and ask for no merge. The NSI points are under the SimCenter names.
 
         Args:
             place (str | RegionBoundary | Polygon | MultiPolygon):
@@ -805,6 +806,12 @@ class CompilerInputs(NamedTuple):
                 tuple of them, such as one file per county. Each source is cut to
                 the area read on its own, so that its records are counted. ``None``,
                 the default, gives no local inventory.
+            read_census (bool, optional):
+                Whether to read the park points and the census tables, as
+                ``compiler`` reads them, around the footprints and the local records
+                kept and, for the tables, whole for their counties, so that
+                ``compile`` finds all it would read. ``False``, the default, leaves
+                them to the compiler.
 
         Returns:
             CompilerInputs:
@@ -814,7 +821,8 @@ class CompilerInputs(NamedTuple):
                 compiled, ``merge_stacked`` set on, and the notices for the report.
                 Given ``local``, the local records of the area compiled that lie in
                 a block group, ``local_polygons`` and ``local_sources`` set, and
-                ``merge_stacked`` set off.
+                ``merge_stacked`` set off. With ``read_census``, the park points and
+                the census tables.
 
         Raises:
             TypeError:
@@ -824,11 +832,12 @@ class CompilerInputs(NamedTuple):
             FileNotFoundError:
                 If a path of ``local`` is not a file, before any request.
             ValueError:
-                If ``buffer_m`` is less than 0 or not finite, or ``overture_options``
-                sets ``'id_scheme'`` or ``'min_area'``; if the sources of ``local``
-                hold different numbers of possible worlds or different vector
-                features, or a record id in two of them, or a record of the area read
-                that is not a building with a valid polygon, or as
+                If ``buffer_m`` is less than 0 or not finite, ``overture_options``
+                sets ``'id_scheme'`` or ``'min_area'``, or ``read_census`` is given
+                without ``compiler``; if the sources of ``local`` hold different
+                numbers of possible worlds or different vector features, or a record
+                id in two of them, or a record of the area read that is not a
+                building with a valid polygon, or as
                 :func:`~brails.utils.region_filter.filter_to_region` refuses a
                 source; if :func:`~brails.utils.region_filter.resolve_region` or the
                 census lookup refuses the place; if the boundary encloses no area,
@@ -836,10 +845,12 @@ class CompilerInputs(NamedTuple):
                 :data:`STATE_AREA_SHARE` of a boundary that is not a census one; if
                 the compiler cannot take the place's state, or ``compiler`` was built
                 for another state or has no seismic zone for this one; if the area
-                read intersects more than ``max_block_groups`` block groups; or if no
-                footprint lies inside the place.
+                read intersects more than ``max_block_groups`` block groups; if no
+                footprint lies inside the place; or, with ``read_census``, as
+                :meth:`~brails.scrapers.ACSTableScraper.get_table` raises.
             LookupError, RuntimeError:
-                If no Census API key is found or the Census Data API refuses it.
+                If no Census API key is found or the Census Data API refuses it; or,
+                with ``read_census``, if the HIFLD archive shows no complete write.
             requests.exceptions.RequestException:
                 If a request fails, as the scrapers raise it.
         """
@@ -856,6 +867,13 @@ class CompilerInputs(NamedTuple):
                 "fixes: the footprints are keyed by geohash at the scraper's area "
                 'floor, on which the stacked merge rests. Remove it from '
                 'overture_options.'
+            )
+            raise ValueError(msg)
+        if read_census and compiler is None:
+            msg = (
+                'read_census needs compiler: the census tables are read at its '
+                'acs_vintage and the mobile-home park points within its park '
+                'radius.'
             )
             raise ValueError(msg)
         listed = isinstance(local, (list, tuple))
@@ -1036,6 +1054,57 @@ class CompilerInputs(NamedTuple):
             simcenter_format=True,
             omit_nulls=True,
         )
+        census = {}
+        if read_census:
+            # The footprints of compile hold the local records kept.
+            extent = shapely.box(
+                *shapely.union_all(
+                    [
+                        footprints.get_extent(buffer='none'),
+                        *(
+                            [records.get_extent(buffer='none')]
+                            if records.inventory
+                            else []
+                        ),
+                    ]
+                ).bounds
+            )
+            census['mh_park_points'], _, notice = _read_park_points(
+                extent,
+                compiler._mh_park_radius_m,  # noqa: SLF001, the compiler's radius
+            )
+            notices.append(notice)
+            # A county's FIPS code is the first five digits of a GEOID. A local
+            # record on an edge two block groups share brings the counties of both.
+            xy = np.array(
+                [
+                    reference_point(asset, a)
+                    for a, asset in records.inventory.items()
+                ],
+                dtype=float,
+            ).reshape(-1, 2)
+            touched = gpd.sjoin(
+                gpd.GeoDataFrame(
+                    geometry=gpd.points_from_xy(xy[:, 0], xy[:, 1]),
+                    crs=GEOGRAPHIC_CRS,
+                ),
+                block_groups[['GEOID', 'geometry']].to_crs(GEOGRAPHIC_CRS),
+                predicate='intersects',
+            )['GEOID']
+            counties = sorted(
+                {
+                    geoid[:5]
+                    for geoid in {*compiled.loc[~unplaced, 'GEOID'], *touched}
+                }
+            )
+            tables, notice = _read_census_tables(
+                ACSTableScraper(),
+                list(_ACS_TABLE_REQUESTS),
+                counties,
+                compiler.acs_vintage,
+            )
+            census.update(tables)
+            notices.append(notice)
         return cls(
             footprints=footprints,
             nsi_points=nsi_points,
@@ -1053,6 +1122,7 @@ class CompilerInputs(NamedTuple):
             local_polygons=local is not None,
             area=area,
             local_sources=None if local is None else tuple(local_sources),
+            **census,
         )
 
 

@@ -51,6 +51,7 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     HazusEQInventoryCompiler,
 )
 from brails.constants import BUILDING_TYPE_KEY, DEFAULT_TIGER_VINTAGE, GEOGRAPHIC_CRS
+from brails.inferers.acs_unit_budget.acs_unit_budget import DEFAULT_MH_PARK_RADIUS_M
 from brails.scrapers.nsi_parser.nsi_parser import NSI_Parser
 from brails.scrapers.overture_maps_scraper import overture_maps_scraper
 from brails.scrapers.overture_maps_scraper.overture_maps_footprint_scraper import (
@@ -60,11 +61,16 @@ from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
     OVERTURE_ID_KEY,
 )
 from brails.scrapers.us_census_scrapers import tiger_files
+from brails.scrapers.us_census_scrapers.census_tract_scraper import (
+    LEVEL_BLOCK_GROUP,
+    LEVEL_TRACT,
+)
 from brails.scrapers.us_census_scrapers.tiger_line_scraper import TIGERLineScraper
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.types.census_boundary import CensusBoundary
 from brails.types.region_boundary import RegionBoundary
 from brails.utils.census_api_key import CENSUS_API_KEY_NAME
+from brails.utils.region_filter import reference_point
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
     BG_EAST,
     BG_FAR,
@@ -72,6 +78,7 @@ from tests.compilers.hazus_earthquake.compiler_fixtures import (
     BG_WEST,
     FOOTPRINTS,
     METRIC_CRS,
+    MH_PARK,
     RELEASE,
     SEED,
     build_inputs,
@@ -210,7 +217,10 @@ class Services:
                     'GEOID': list(rows),
                     'ALAND': [1000.0 if land else 0.0 for _, land in rows.values()],
                 },
-                geometry=[polygon(ring) for ring, _ in rows.values()],
+                geometry=[
+                    ring if isinstance(ring, shapely.Polygon) else polygon(ring)
+                    for ring, _ in rows.values()
+                ],
                 crs=GEOGRAPHIC_CRS,
             )
         for (layer, area), frame in files.items():
@@ -793,6 +803,117 @@ class TestFromPlace:
         local_inventory({'h02': (30, 10)}).write_to_geojson(str(path))
         with pytest.raises(ValueError, match='vector features'):
             gather(services, polygon(PLACE), local=[path, given])
+
+    @pytest.mark.parametrize('local_at', [None, 'inside', 'edge'])
+    def test_census_inputs_read_on_request(
+        self,
+        services: Services,
+        monkeypatch: pytest.MonkeyPatch,
+        local_at: str | None,
+    ) -> None:
+        """With read_census, from_place reads what compile would read."""
+        # A block group of another county east of the footprints, which holds only
+        # the local record z01.
+        east_of = ((450, -50), (700, -50), (700, 250), (450, 250))
+        services.block_groups['060810101001'] = (east_of, True)
+        with_local = local_at is not None
+        local = local_inventory({'z01': (600, 100)}) if with_local else None
+        counties = ('06075', '06081') if with_local else ('06075',)
+        if local_at == 'edge':
+            # Two block groups of two counties share an edge through z01's point.
+            x, _ = reference_point(local.inventory['z01'], 'z01')
+            west, south, east, north = polygon(east_of).bounds
+            services.block_groups['060810101001'] = (
+                shapely.box(west, south, x, north),
+                True,
+            )
+            services.block_groups['060850101001'] = (
+                shapely.box(x, south, east, north),
+                True,
+            )
+            counties = ('06075', '06081', '06085')
+        given = build_inputs()
+        served = {
+            ('B25024', LEVEL_BLOCK_GROUP): given.b25024_block_groups.set_index(
+                'geoid'
+            ),
+            ('B25034', LEVEL_BLOCK_GROUP): given.b25034_block_groups,
+            ('B25034', LEVEL_TRACT): given.b25034_tracts,
+            ('B25127', LEVEL_TRACT): given.b25127_tracts,
+        }
+        parks = AssetInventory()
+        parks.add_asset(7, Asset(7, [lonlat(*MH_PARK)], {'MHPID': 7}))
+
+        class Census:
+            def check_key(self, vintage: int) -> None:
+                services.calls.append(('key', vintage))
+
+            def get_table(
+                self, table: str, level: str, counties: list[str], vintage: int
+            ) -> Any:
+                services.calls.append(('census', (table, tuple(counties), vintage)))
+                return served[table, level]
+
+        def read_parks(scraper: hc.MobileHomeParkScraper, region: object) -> Any:
+            services.calls.append(('parks', region))
+            scraper.marker, scraper.written = '_committed_7', '2025-11-17T21:19:11Z'
+            return parks
+
+        monkeypatch.setattr(hc, 'ACSTableScraper', Census)
+        monkeypatch.setattr(hc.MobileHomeParkScraper, 'get_assets', read_parks)
+        compiler = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+        )
+        inputs = gather(
+            services,
+            polygon(PLACE),
+            read_census=True,
+            compiler=compiler,
+            local=local,
+        )
+
+        assert {
+            (table, counties, vintage)
+            for table, counties, vintage in called(services, 'census')
+        } == {
+            (table, counties, compiler.acs_vintage)
+            for table in ('B25024', 'B25034', 'B25127')
+        }
+        (region,) = called(services, 'parks')
+        read = region.get_boundary()[0]
+        # z01's east edge, at 611 m, widened by the park radius.
+        east = shapely.Point(lonlat(611 + DEFAULT_MH_PARK_RADIUS_M - 30, 105))
+        assert read.covers(east) is with_local
+        if with_local:
+            assert set(inputs.local.inventory) == {'z01'}
+            assert inputs.local_sources[0]['kept'] == 1
+        assert inputs.mh_park_points is parks
+        assert inputs.b25034_tracts.equals(given.b25034_tracts)
+        assert list(inputs.b25024_block_groups['geoid']) == list(
+            given.b25024_block_groups['geoid']
+        )
+        notices = ' '.join(inputs.notices)
+        assert '1 mobile-home park point(s) read from the HIFLD archive' in notices
+        assert f'ACS {compiler.acs_vintage} five-year tables read' in notices
+        services.calls.clear()
+        result = compiler.compile(inputs)
+        assert not called(services, 'census')
+        assert not called(services, 'parks')
+        expected = compiler.compile(gather(services, polygon(PLACE), local=local))
+        # What compile asks for itself, which the inputs read must cover.
+        (asked_counties,) = {c for _, c, _ in called(services, 'census')}
+        assert set(asked_counties) <= set(counties)
+        (asked,) = called(services, 'parks')
+        assert read.covers(asked.get_boundary()[0])
+        assert {
+            a: asset.features for a, asset in result.inventory.inventory.items()
+        } == {a: asset.features for a, asset in expected.inventory.inventory.items()}
+
+    def test_read_census_needs_the_compiler(self, services: Services) -> None:
+        """read_census without a compiler is refused before any request."""
+        with pytest.raises(ValueError, match='read_census needs compiler'):
+            gather(services, polygon(PLACE), read_census=True)
+        assert services.calls == []
 
 
 class TestCompilePlace:

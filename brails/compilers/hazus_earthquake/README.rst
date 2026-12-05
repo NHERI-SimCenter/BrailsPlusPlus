@@ -1068,10 +1068,16 @@ first:
 
 The inputs carry the boundary, ``buffer_m``, the record of where the boundary comes
 from, the state, the area compiled as ``area``, ``merge_stacked`` set on unless
-``local`` is given, and the notices, which the report lists. The census tables and
-the park points are left for the compiler to read, and the block groups are those of
-the area read. A compiler built without a state or ``merge_stacked`` applies the
-inputs'. The docstring of ``compile_place`` states what it adds to the two calls.
+``local`` is given, and the notices, which the report lists. The block groups are
+those of the area read. Without ``read_census``, the census tables and the park
+points are left for the compiler to read. With it, the inputs hold them, read around
+the footprints and the local records together, so that ``compile`` finds all it would
+read and a compilation of the same inputs, kept for example with ``pickle``, makes no
+request to the Census Data API or the HIFLD archive, unless a remainder of a cut
+outline lies in another county. The report of such a compilation names the release
+and the write read in its notices, not among its settings. A compiler built without a
+state or ``merge_stacked`` applies the inputs'. The docstring of ``compile_place``
+states what it adds to the two calls.
 
 The written file
 ----------------
