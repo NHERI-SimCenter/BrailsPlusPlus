@@ -36,6 +36,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pytest
@@ -55,6 +56,7 @@ from brails.constants import (
     BUILDING_TYPE_KEY,
     FOOTPRINT_EDIT_KEY,
     FOOTPRINT_PROVIDER_KEY,
+    GROSS_AREA_KEY,
     LOCAL_ASSET_ID_KEY,
     OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
@@ -551,6 +553,12 @@ class TestCompileWithLocal:
         assert max(floors.loc[floors['asset_id'] == merged, 'floors']) == stories
         output = result.inventory.get_world_realization(0).inventory[merged]
         assert output.features[STORIES_KEY] == 5
+        # s12 counts four floors over the outline, the fifth over the towers and none
+        # above the local story count.
+        whole, towers, _ = floors.loc[floors['asset_id'] == merged, 'area_sqft']
+        areas = result.freeze.read(hc.STAGE_S12_GROSS_AREA).get_world_realization(0)
+        area = areas.inventory[merged].features[GROSS_AREA_KEY]
+        assert math.isclose(area, 4 * whole + towers)
 
     def test_records_of_two_tiers(self) -> None:
         """A nonresidential head under apartments loses its occupancy group."""

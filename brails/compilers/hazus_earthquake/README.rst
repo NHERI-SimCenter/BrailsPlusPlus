@@ -731,13 +731,14 @@ a positive story count, the area adds each floor once: the floors that every par
 reaches cover the merged outline, and each floor above covers only the parts that
 reach it and the parts of no known floor count. The tallest parts take the building's
 story count, and the other parts keep their floor counts, capped at it, so the area
-never exceeds the plan area times the story count. ``s13`` and ``s15`` read each
-world's areas as the step gives them, and the areas of every world are frozen as the
-computed stage ``s12_gross_area`` after the last world (see ``s15_output``). The log
-``gross_area`` names for each building and world whether its area came from the story
-count (``stories``), from the floors of the parts (``parts``) or from the plan area
-alone (``plan_area``). A building that ``s11`` excludes from a world keeps its row
-there. The step excludes no building.
+never exceeds the plan area times the story count. ``gross_area`` of
+``brails/utils/unit_count_rules.py`` computes this area. ``s13`` and ``s15`` read
+each world's areas as the step gives them, and the areas of every world are frozen as
+the computed stage ``s12_gross_area`` after the last world (see ``s15_output``). The
+log ``gross_area`` names for each building and world whether its area came from the
+story count (``stories``), from the floors of the parts (``parts``) or from the plan
+area alone (``plan_area``). A building that ``s11`` excludes from a world keeps its
+row there. The step excludes no building.
 
 ``s13_replacement_cost``
 ~~~~~~~~~~~~~~~~~~~~~~~~

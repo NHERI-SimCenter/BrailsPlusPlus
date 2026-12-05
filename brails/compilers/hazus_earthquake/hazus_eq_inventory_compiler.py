@@ -295,6 +295,7 @@ from brails.utils.unit_count_rules import (
     UNIT_COUNT_CLASSES,
     WHOLE_UNIT_MIDPOINTS,
     count_band,
+    gross_area,
     occupancy_tier,
     stated_number,
     unit_contribution,
@@ -6794,9 +6795,11 @@ class HazusEQInventoryCompiler:
         view :data:`STAGE_S08_VIEW`, whose story counts are final, for every building
         of the view, excluded ones included, so that a building the schema check
         excludes keeps its row in the log ``gross_area``. The area of a merged
-        footprint with rows in ``floors`` and a positive story count adds each floor
-        of its parts once and never exceeds its plan area times its story count. The
-        section "The run" of the README beside this module states the procedure.
+        footprint with rows in ``floors`` and a positive story count is
+        :func:`~brails.utils.unit_count_rules.gross_area` over its rows, which adds
+        each floor of its parts once and never exceeds its plan area times its story
+        count. The section "The run" of the README beside this module states the
+        procedure.
 
         Args:
             world (int):
@@ -6834,19 +6837,10 @@ class HazusEQInventoryCompiler:
         values = {}
         for asset_id, asset in view.get_world_realization(world).inventory.items():
             area, area_source = footprint_gross_area(asset_id, asset)
-            if area_source == AREA_FROM_STORIES and asset_id in floors:
-                # Each row's area times its floors above the row below. The story
-                # count caps every row and is the top of the last, whatever the
-                # parts' floor counts.
-                stories = asset.features[STORIES_KEY]
-                levels = [min(c, stories) for c, _ in floors[asset_id][:-1]]
-                levels.append(stories)
-                area = sum(
-                    part_area * (level - below)
-                    for (_, part_area), level, below in zip(
-                        floors[asset_id], levels, [0, *levels]
-                    )
-                )
+            parts = floors.get(asset_id)
+            if area_source == AREA_FROM_STORIES and parts:
+                # The first row's area is the plan area of the merged outline.
+                area = gross_area(parts[0][1], asset.features[STORIES_KEY], parts)
                 area_source = AREA_FROM_PARTS
             rows.append((asset_id, world, area_source))
             if area is not None:

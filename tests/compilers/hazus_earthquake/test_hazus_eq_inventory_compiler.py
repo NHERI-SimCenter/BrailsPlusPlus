@@ -3011,10 +3011,43 @@ class TestLastSteps:
                 assert log.loc[(asset_id, world), 'area_source'] == area_source
                 if not output[asset_id][EXCLUDED_KEY]:
                     assert output[asset_id][GROSS_AREA_KEY] == area
+            # The GrossArea that l01 holds from its local record and c02 from NSI
+            # does not set the area.
+            held = features_in(view, world)
+            for asset_id in ('l01', 'c02'):
+                assert (
+                    stage[asset_id][GROSS_AREA_KEY] != held[asset_id][GROSS_AREA_KEY]
+                )
         assert any(
             isinstance(asset.features[GROSS_AREA_KEY], list)
             for asset in areas.inventory.values()
         )
+
+    @pytest.mark.parametrize(
+        ('key', 'value'),
+        [
+            (PLAN_AREA_KEY, 5000.0),
+            (PLAN_AREA_KEY, 0.0),
+            (PLAN_AREA_KEY, 'big'),
+            (STORIES_KEY, np.float32(3.0)),
+            (STORIES_KEY, np.float16(3.0)),
+        ],
+    )
+    def test_gross_area_of_local_values(self, key: str, value: object) -> None:
+        """A local PlanArea or a NumPy float story count keeps the area of s12."""
+        inputs = build_inputs()
+        inputs.local.inventory['l02'].features[key] = value
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=2, projected_crs=METRIC_CRS
+        ).compile(inputs)
+        view = result.freeze.read(hc.STAGE_S08_VIEW)
+        areas = result.freeze.read(hc.STAGE_S12_GROSS_AREA)
+        for world in range(2):
+            asset = view.get_world_realization(world).inventory['l02']
+            assert asset.features[key] == value
+            area, area_source = footprint_gross_area('l02', asset)
+            assert area_source == AREA_FROM_STORIES
+            assert features_in(areas, world)['l02'][GROSS_AREA_KEY] == area
 
     @pytest.mark.parametrize(
         (
@@ -3039,6 +3072,7 @@ class TestLastSteps:
             ('x', None, [4, 9], 9, (4, 5), None),
             (True, None, [4, 9], 9, (4, 5), None),
             (2, 3, [2, 9], 3, (2, 1), None),
+            (2, np.float32(3.0), [2, 9], 3, (2, 1), None),
             (None, 1, [4, 9], 1, (1, 0), None),
             (9, None, [], 9, None, None),
         ],
@@ -3142,7 +3176,11 @@ class TestLastSteps:
                 assert math.isclose(towers, (100 + 64) / sqft, rel_tol=1e-3)
                 expected = plan * weights[0] + towers * weights[1]
                 area_source = AREA_FROM_PARTS
-            assert math.isclose(features[GROSS_AREA_KEY], expected)
+            # A story count of a NumPy float32 gives the area in single precision.
+            single = isinstance(nsi_res1_stories, np.float32)
+            assert math.isclose(
+                features[GROSS_AREA_KEY], expected, rel_tol=1e-6 if single else 1e-9
+            )
             assert sources.loc[(merged_id, world), 'area_source'] == area_source
             value = values.loc[(merged_id, world)]
             assert math.isclose(
