@@ -1435,12 +1435,12 @@ class TestStoriesUnitsAndImputation:
             order.append('join')
             join(*args)
 
-        def ranked(compiler: object, sources: object, *args: object) -> None:
+        def ranked(compiler: object, sources: object, *args: object) -> object:
             order.append('rank')
             seen['logs'] = {}
             seen['after'] = infer(compiler, sources, seen['logs'], seen['inferer'])
             seen['before'] = args[-1]
-            rank(compiler, sources, *args)
+            return rank(compiler, sources, *args)
 
         monkeypatch.setattr(compiler_class, '_infer_story_counts', inferred)
         monkeypatch.setattr(compiler_class, '_join_nsi_to_footprints', joined)

@@ -375,6 +375,9 @@ _LOCAL_HEIGHT_NAMES = {
     'height_source': LOCAL_HEIGHT_SOURCE_KEY,
 }
 
+# The reason of the report rows of an NSI story count that a local height replaces.
+_LOCAL_HEIGHT_REASON = 'the local height gives the story count'
+
 # The columns of the log local_records.
 _LOCAL_RECORDS_COLUMNS = (
     'local_id',
@@ -403,12 +406,12 @@ _FOLD_COLUMNS = (
 # (asset id, world, property); write refuses a file it names.
 MISSING_DEFAULTS_LOG = 'missing_defaults'
 
-# Every log a run can hold, in the order of the labels of the steps that write
-# them. A run holds local_records and join_masked only with a local inventory,
-# local_overlaps only with local_polygons, stacked_parts, stacked_asset_ids and
-# stacked_floors only with merge_stacked, and stacked_local_fold only with both a
-# local inventory and merge_stacked. write without detailed removes a file at the
-# stem under any of these names.
+# Every log a run can hold, in the order of the labels of the steps that write them.
+# A run holds local_records, join_masked and local_heights only with a local
+# inventory, local_overlaps only with local_polygons, stacked_parts,
+# stacked_asset_ids and stacked_floors only with merge_stacked, and
+# stacked_local_fold only with both a local inventory and merge_stacked. write
+# without detailed removes a file at the stem under any of these names.
 LOG_NAMES = (
     'local_records',
     'local_overlaps',
@@ -423,6 +426,7 @@ LOG_NAMES = (
     'join_branch_counts',
     'join_masked',
     'stories',
+    'local_heights',
     'budget',
     'budget_diagnostic',
     'budget_gaps',
@@ -1457,15 +1461,19 @@ class _StoryCountsBeforeJoin(NamedTuple):
     Attributes:
         height_counts (pandas.Series):
             By asset id, the story count of each footprint whose height the inferer
-            accepts.
+            accepts, or whose local height a packaged scale converts.
         before_join (dict[str, int]):
             By asset id, each footprint's story count before the join: the story
-            count it states, and otherwise the story count of its height. A
-            footprint with neither is absent.
+            count it states, and otherwise the story count of its local height or
+            of its height. A footprint with none is absent.
+        local_heights (pandas.DataFrame):
+            The rows of the log ``local_heights`` without its columns ``written`` and
+            ``replaced``, one per footprint that holds ``LocalHeight``.
     """
 
     height_counts: pd.Series
     before_join: dict[str, int]
+    local_heights: pd.DataFrame
 
 
 class _LocalReading(NamedTuple):
@@ -1684,6 +1692,82 @@ def _read_local_use_tier(features: Mapping[str, Any]) -> int | None:
     occupancy, group, units, _ = _read_local_occupancy(features)
     use = occupancy or group or (HOUSING_GROUP if units is not None else None)
     return None if use is None else occupancy_tier(use)
+
+
+def _build_local_height_rows(
+    verdicts: pd.DataFrame,
+    local: Collection[str],
+    derived: Mapping[str, Mapping[str, Any]],
+    withheld: Mapping[str, Mapping[str, str]],
+) -> pd.DataFrame:
+    """
+    Return the rows of the log ``local_heights``.
+
+    Args:
+        verdicts (pandas.DataFrame):
+            The rows without the columns ``written`` and ``replaced``, as
+            :class:`_StoryCountsBeforeJoin` holds them.
+        local (Collection[str]):
+            The assets whose local height gives a story count.
+        derived (Mapping[str, Mapping[str, Any]]):
+            By asset id, the values of the part :data:`STAGE_S03_STORY_COUNTS`.
+        withheld (Mapping[str, Mapping[str, str]]):
+            By asset id, the NSI values of the record :data:`STAGE_S03_WITHHELD`.
+
+    Returns:
+        pandas.DataFrame:
+            The rows with ``written`` and ``replaced``.
+    """
+    ids = verdicts['asset_id']
+    return verdicts.assign(
+        written=[STORIES_KEY in derived.get(a, {}) for a in ids],
+        replaced=pd.Series(
+            ['nsi' if a in local and a in withheld else None for a in ids],
+            index=ids.index,
+            dtype=object,
+        ),
+    ).astype({'written': bool})
+
+
+def _note_local_heights(heights: pd.DataFrame, report: CompilationReport) -> None:
+    """
+    Note how many local heights gave a story count and what became of it.
+
+    Args:
+        heights (pandas.DataFrame):
+            The rows of the log ``local_heights``.
+        report (CompilationReport):
+            The report, which receives the notice where a local height gave the
+            story count or gave none.
+    """
+    written = int(heights['written'].sum())
+    from_nsi = int(heights['replaced'].notna().sum())
+    none = int(heights['stories'].isna().sum())
+    clauses = []
+    if written:
+        clauses.append(
+            f'{written} local record(s) take their story count from their own height'
+            + (
+                f", {from_nsi} of them in place of NSI's story count"
+                if from_nsi
+                else ''
+            )
+        )
+    if none:
+        clauses.append(
+            f'{none} {"" if written else "local record(s) "}hold a height that '
+            'gives no story count'
+        )
+    if clauses:
+        report.note(
+            'Local heights: '
+            + ', and '.join(clauses)
+            + (
+                '. The log local_heights gives the reason for each such height.'
+                if none
+                else '.'
+            )
+        )
 
 
 def _fold_local_records(  # noqa: C901
@@ -3075,8 +3159,12 @@ class HazusEQInventoryCompiler:
             )
 
         started = time.perf_counter()
-        self._rank_story_counts(sources, centroids, report, n_computed, stories)
+        heights = self._rank_story_counts(
+            sources, centroids, report, n_computed, stories
+        )
         report.set_timing('s03_nsi_story_counts', time.perf_counter() - started)
+        if inputs.local is not None:
+            logs['local_heights'] = heights
 
         # The unit budget and the imputation read world 0 as s03 leaves it, with the
         # source of each footprint's occupancy class, and the budget is given the
@@ -4757,7 +4845,7 @@ class HazusEQInventoryCompiler:
 
         Args:
             sources (_WorldSources):
-                The sources of s01, whose merged world 0 the inferer reads.
+                The sources of s01, whose merged world 0 the inferers read.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``stories``.
             inferer (StoriesFromHeightInferer):
@@ -4765,8 +4853,9 @@ class HazusEQInventoryCompiler:
 
         Returns:
             _StoryCountsBeforeJoin:
-                The story counts of the footprint heights and each footprint's story
-                count before the join.
+                The story counts of the footprint heights and the local heights, each
+                footprint's story count before the join, and the verdicts on the
+                local heights.
         """
         merged = sources.merge_world(0)
         verdicts = inferer.check(merged)
@@ -4777,23 +4866,65 @@ class HazusEQInventoryCompiler:
             vector_features=DEFAULT_VECTOR_FEATURES,
         )
         counts = inferer.draw(passing)[STORIES_FROM_HEIGHT_KEY]
+
+        # A local height is in meters, and its source names its packaged scale.
+        heights = AssetInventory()
+        for asset_id, asset in merged.inventory.items():
+            if LOCAL_HEIGHT_KEY in asset.features:
+                features = {HEIGHT_KEY: asset.features[LOCAL_HEIGHT_KEY]}
+                if LOCAL_HEIGHT_SOURCE_KEY in asset.features:
+                    features[FOOTPRINT_PROVIDER_KEY] = asset.features[
+                        LOCAL_HEIGHT_SOURCE_KEY
+                    ]
+                heights.add_asset(
+                    asset_id, Asset(asset_id, asset.coordinates, features)
+                )
+        local_inferer = StoriesFromHeightInferer(length_unit='m')
+        local_verdicts = local_inferer.check(heights)
+        local_counts = local_inferer.draw(
+            _select_assets(
+                heights,
+                local_verdicts.index[local_verdicts['diagnosis'] == DIAGNOSIS_OK],
+            )
+        )[STORIES_FROM_HEIGHT_KEY]
+        ids = list(heights.inventory)
+        local_heights = pd.DataFrame(
+            {
+                'asset_id': ids,
+                'local_height_m': [
+                    heights.inventory[a].features[HEIGHT_KEY] for a in ids
+                ],
+                'height_source': [
+                    heights.inventory[a].features.get(FOOTPRINT_PROVIDER_KEY)
+                    for a in ids
+                ],
+                'diagnosis': [local_verdicts.loc[a, 'diagnosis'] for a in ids],
+                'detail': [local_verdicts.loc[a, 'detail'] for a in ids],
+                'stories': [local_counts.get(a) for a in ids],
+            },
+            dtype=object,
+        )
+
         before_join = {}
         for asset_id, asset in merged.inventory.items():
-            count = _read_stated_or_height_stories(
-                asset.features.get(STORIES_KEY), asset.features, inferer
-            )
+            stated = asset.features.get(STORIES_KEY)
+            if is_missing_value(stated):
+                stated = local_counts.get(asset_id)
+            count = _read_stated_or_height_stories(stated, asset.features, inferer)
             if count is not None:
                 before_join[asset_id] = int(count)
-        return _StoryCountsBeforeJoin(counts, before_join)
+        return _StoryCountsBeforeJoin(
+            pd.concat([counts, local_counts]), before_join, local_heights
+        )
 
-    def _rank_story_counts(
+    def _rank_story_counts(  # noqa: C901
         self,
         sources: _WorldSources,
         centroids: Mapping[str, list[list[float]]],
         report: CompilationReport,
         n_computed: int,
         before: _StoryCountsBeforeJoin,
-    ) -> None:
+    ) -> pd.DataFrame:
         """
         Run the part of s03 after the NSI join: write the story counts of heights.
 
@@ -4808,12 +4939,17 @@ class HazusEQInventoryCompiler:
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             report (CompilationReport):
-                The report, which receives the withheld NSI counts of every world and
-                a notice of those above :data:`NSI_STORIES_MAX`.
+                The report, which receives the withheld NSI counts of every world, a
+                notice of those above :data:`NSI_STORIES_MAX` and a notice of the
+                local heights.
             n_computed (int):
                 The number of worlds computed.
             before (_StoryCountsBeforeJoin):
                 What :meth:`_infer_story_counts` computed before the join.
+
+        Returns:
+            pandas.DataFrame:
+                The rows of the log ``local_heights``.
 
         Raises:
             ValueError:
@@ -4822,6 +4958,11 @@ class HazusEQInventoryCompiler:
         """
         merged = sources.merge_world(0)
         counts = before.height_counts
+        local = set(
+            before.local_heights.loc[
+                before.local_heights['stories'].notna(), 'asset_id'
+            ]
+        )
 
         derived: dict[str, dict[str, Any]] = {}
         withheld: dict[str, dict[str, str]] = {}
@@ -4836,17 +4977,21 @@ class HazusEQInventoryCompiler:
             if is_missing_value(features.get(STORIES_KEY)):
                 values[STORIES_KEY] = count
             elif code == SOURCE_CODES['nsi'] and (
-                features.get(OCCUPANCY_KEY) != NSI_STORIES_CLASS
+                asset_id in local
+                or features.get(OCCUPANCY_KEY) != NSI_STORIES_CLASS
                 or features[STORIES_KEY] > NSI_STORIES_MAX
             ):
                 values[STORIES_KEY] = count
                 withheld[asset_id] = {STORIES_KEY: 'nsi'}
-                reason = (
-                    _NSI_ABOVE_MAX_HEIGHT_REASON
-                    if features.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS
-                    else 'the footprint height gives the story count of an '
-                    f'occupancy class other than {NSI_STORIES_CLASS}'
-                )
+                if asset_id in local:
+                    reason = _LOCAL_HEIGHT_REASON
+                elif features.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS:
+                    reason = _NSI_ABOVE_MAX_HEIGHT_REASON
+                else:
+                    reason = (
+                        'the footprint height gives the story count of an '
+                        f'occupancy class other than {NSI_STORIES_CLASS}'
+                    )
                 replaced.append((asset_id, features[STORIES_KEY], count, reason))
             derived[asset_id] = values
         for asset_id, asset in merged.inventory.items():
@@ -4912,6 +5057,12 @@ class HazusEQInventoryCompiler:
                 + ', and '.join(clauses)
                 + '.'
             )
+
+        heights = _build_local_height_rows(
+            before.local_heights, local, derived, withheld
+        )
+        _note_local_heights(heights, report)
+        return heights
 
     def _allocate_units(  # noqa: C901
         self,

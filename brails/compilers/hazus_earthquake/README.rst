@@ -149,6 +149,7 @@ Step                                What it gives the buildings
 ``s02_nsi_join``                    the values of the NSI records joined to
                                     them
 ``s03_story_counts``                story counts from the footprint height
+                                    or the local height
 ``s04_unit_budget``                 occupancy classes and unit counts from
                                     the census counts of housing units
 ``s05_imputation``                  what is still missing, from observed
@@ -390,22 +391,23 @@ one, or a building of another use.
 part computes the story count that each footprint's height gives. Right after the
 join, the second part writes these story counts where no source holds one and, as the
 next paragraph states, in place of NSI's story counts except on a single-family house
-of four stories or fewer. The story counts of the heights depend only on what the
-join does not change: each footprint's height, provider and sources. The source part
-``s03_story_counts``, its report rows and the record ``s03_withheld`` are written by
-the second part, and the report times the two parts as ``s03_story_counts`` and
-``s03_nsi_story_counts``.
+of four stories or fewer and, from a local height, on every occupancy class. The
+story counts of the heights depend only on what the join does not change: each
+footprint's height, provider and sources, and a local polygon's own height and its
+source. The source part ``s03_story_counts``, its report rows and the record
+``s03_withheld`` are written by the second part, and the report times the two parts
+as ``s03_story_counts`` and ``s03_nsi_story_counts``.
 
 Both parts read world 0's merged inventory as the sources stand then. These sources
 hold one world, so the step gives the same counts in every world.
 ``StoriesFromHeightInferer`` checks each footprint's height, in the length
-unit the caller gives, and its verdicts are the log ``stories``. For each
-footprint it accepts, it converts the height to a story count, kept as
-``StoriesFromHeight``. That count becomes the footprint's
-``NumberOfStories`` where no source holds one. The count also replaces a
-story count from NSI, except on a footprint of the occupancy class
-``NSI_STORIES_CLASS``, the single-family house, whose NSI story count is kept up
-to ``NSI_STORIES_MAX``, four stories. On such a footprint NSI's story count above
+unit the caller gives, and its verdicts are the log ``stories`` and, for a local
+height, ``local_heights``. For each footprint it accepts, it converts the height to a
+story count, kept as ``StoriesFromHeight``. That count becomes the footprint's
+``NumberOfStories`` where no source holds one. The count of a footprint height also
+replaces a story count from NSI, except on a footprint of the occupancy class
+``NSI_STORIES_CLASS``, the single-family house, whose NSI story count is kept up to
+``NSI_STORIES_MAX``, four stories. On such a footprint NSI's story count above
 four is not used: the footprint takes the story count of its height where it has
 one, and otherwise it leaves this step without a story count and takes one as a
 building without a story count does, in ``s05_imputation``. A notice counts these
@@ -414,6 +416,25 @@ footprints. A local story count is never replaced. The counts are frozen as
 replaced or not used as the record ``s03_withheld``. The report holds a
 ``withheld`` row under ``s03_story_counts`` for each of these NSI counts, in every
 world. The step excludes no building.
+
+A local polygon that gives a height of its own, ``LocalHeight`` in meters, takes its
+story count from that height where the local record states no story count. Its
+``height_source`` names the scale, one of those packaged with
+``StoriesFromHeightInferer``. The first part computes the story count, and the second
+writes it as ``StoriesFromHeight`` and ``NumberOfStories``, coded ``R``. It replaces
+NSI's story count on every occupancy class, ``RES1`` included, while a story count
+from a footprint height leaves NSI's story count of four or fewer on ``RES1`` in
+place: a ``RES1`` with NSI's 1 story and a local height of 6.0 m on the scale
+``sbfo_1.1_roof_mean`` takes 2 stories. The NSI story count so replaced is withheld
+with the others, its report rows giving the reason that the local height gives the
+story count, and it is not counted among those above four. A height whose story count
+exceeds the most its scale trusts, or whose ``height_source`` names no packaged
+scale, gives no story count. The log ``local_heights``, written with any local
+inventory, lists every local height: the ``asset_id``, the height as
+``local_height_m``, its ``height_source``, the inferer's ``diagnosis`` and
+``detail``, the story count it gives as ``stories``, ``written``, whether that story
+count became ``NumberOfStories``, and ``replaced``, ``nsi`` where it replaced NSI's
+story count. A notice counts them.
 
 ``s04_unit_budget``
 ~~~~~~~~~~~~~~~~~~~
@@ -949,6 +970,9 @@ With ``local_polygons``, a ``height`` a local record gives, in meters, is kept a
 height, as ``LocalHeightSource``. The compiler renames them, since a feature named
 ``height`` is read as a height the footprint source gives. The polygon then takes
 none of the footprint's ``height``, ``num_floors``, ``min_height`` and ``sources``.
+``s03_story_counts`` derives a story count from ``LocalHeight`` with the scale that
+``LocalHeightSource`` names, and a height without such a scale gives none, which a
+notice counts.
 
 Beside the local values, the compiler writes a few features of its own, which a local
 inventory may not hold. They are listed in ``RESERVED_LOCAL_FEATURES``:
@@ -1438,8 +1462,8 @@ the asset's source string (see the section "The source string" of
 footprint source, the sources of ``FIXED_SOURCES``. A pair with a local or
 footprint occupancy class is only logged, whatever the source of its count.
 A derived story count is the one ``StoriesFromHeightInferer`` gives from the
-footprint height, so it is kept like a local one. An imputed value is left
-to the validation that ``ObservedDonorImputer.impute_stage`` runs, when
+footprint height or the local height, so it is kept like a local one. An imputed
+value is left to the validation that ``ObservedDonorImputer.impute_stage`` runs, when
 given ``validate``, on the values it copies. That validation can re-draw a
 target it rejects, so a pair with an imputed member is only logged. That
 leaves the pairs with an NSI occupancy class. Of these, an NSI story count

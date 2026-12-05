@@ -478,7 +478,9 @@ rows. Its keys are these:
   single-family building (``RES1``) keeps, and two counts over the assets the summary
   reads: ``buildings``, the ``RES1`` buildings whose NSI story count was above the
   limit and not used, and ``from_height``, those that took the story count of their
-  footprint height. The others took a story count as a building without one does.
+  footprint height. The others took a story count as a building without one does. A
+  building whose NSI story count its local height replaced is not counted, whatever
+  that story count.
 
 Counts are keyed in sorted order. ``save`` writes a setting or a schema
 check result that JSON cannot hold as its ``str`` text, and JSON writes the
