@@ -243,6 +243,11 @@ def test_unit_capacity_of_another_limit() -> None:
     assert unit_capacity(3000.0, 400.0) == 7
 
 
+def test_unit_capacity_in_doubles() -> None:
+    """A NumPy float32 limit gives the capacity that 300.0 gives."""
+    assert unit_capacity(2999.9999, np.float32(300.0)) == 9
+
+
 @pytest.mark.parametrize('limit', [0, -300.0, True, math.nan, math.inf, '300'])
 def test_unit_capacity_refused(limit: Any) -> None:
     """A least gross area per unit that is not a number above zero is refused."""
@@ -265,6 +270,16 @@ def test_gross_area_with_floors(stories: int, expected: float) -> None:
     floors = [(2, 500.0), (10, 80.0)]
     assert gross_area(500.0, stories, floors) == expected
     assert gross_area(500.0, stories, floors) <= 500.0 * stories
+
+
+@pytest.mark.parametrize('kind', [np.float32, np.float16, np.int64, int])
+def test_gross_area_in_doubles(kind: type) -> None:
+    """A story count of any numeric type gives the area that 3.0 gives."""
+    plan, towers = 6782.5557791559395, 1765.6177135731687
+    floors = [(2, plan), (9, towers)]
+    assert gross_area(plan, kind(3), floors) == plan * 2 + towers
+    assert gross_area(plan, kind(3)) == plan * 3.0
+    assert type(gross_area(plan, kind(3), floors)) is float
 
 
 @pytest.mark.parametrize(

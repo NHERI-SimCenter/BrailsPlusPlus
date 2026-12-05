@@ -3176,11 +3176,7 @@ class TestLastSteps:
                 assert math.isclose(towers, (100 + 64) / sqft, rel_tol=1e-3)
                 expected = plan * weights[0] + towers * weights[1]
                 area_source = AREA_FROM_PARTS
-            # A story count of a NumPy float32 gives the area in single precision.
-            single = isinstance(nsi_res1_stories, np.float32)
-            assert math.isclose(
-                features[GROSS_AREA_KEY], expected, rel_tol=1e-6 if single else 1e-9
-            )
+            assert math.isclose(features[GROSS_AREA_KEY], expected)
             assert sources.loc[(merged_id, world), 'area_source'] == area_source
             value = values.loc[(merged_id, world)]
             assert math.isclose(

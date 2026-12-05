@@ -377,15 +377,15 @@ def gross_area(
             f'areas numbers above zero, not {floors!r}.'
         )
         raise ValueError(msg)
+    # In doubles, since NumPy keeps a product with a float32 in single precision.
+    stories = float(stories)
     if not floors:
-        return float(plan_area * stories)
-    levels = [min(count, stories) for count, _ in floors[:-1]]
+        return float(plan_area) * stories
+    levels = [min(float(count), stories) for count, _ in floors[:-1]]
     levels.append(stories)
-    return float(
-        sum(
-            area * (level - below)
-            for (_, area), level, below in zip(floors, levels, [0, *levels])
-        )
+    return sum(
+        float(area) * (level - below)
+        for (_, area), level, below in zip(floors, levels, [0.0, *levels])
     )
 
 
@@ -420,7 +420,8 @@ def unit_capacity(
     gross = stated_number(gross_area_sqft)
     if gross is None or gross <= 0:
         return None
-    return math.floor(gross / min_unit_area_sqft)
+    # In doubles, as gross_area computes the area.
+    return math.floor(gross / float(min_unit_area_sqft))
 
 
 def fit_to_capacity(
