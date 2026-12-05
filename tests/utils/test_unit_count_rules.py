@@ -51,10 +51,14 @@ from brails.utils.unit_count_rules import (
     UNIT_COUNT_CLASSES,
     WHOLE_UNIT_MIDPOINTS,
     count_band,
+    fit_to_capacity,
+    gross_area,
     occupancy_tier,
     stated_number,
+    unit_capacity,
     unit_contribution,
     unit_range,
+    whole_number,
 )
 
 
@@ -75,6 +79,17 @@ from brails.utils.unit_count_rules import (
 def test_stated_number(value: Any, expected: Any) -> None:
     """A finite int, float or NumPy number is stated, and nothing else is."""
     assert stated_number(value) == expected
+
+
+@pytest.mark.parametrize(
+    ('value', 'expected'),
+    [(3, 3), (3.0, 3), (np.float32(3.0), 3), (-0.0, 0), (2.5, None), (True, None)],
+)
+def test_whole_number(value: Any, expected: Any) -> None:
+    """A whole number of any numeric type is read as an int."""
+    number = whole_number(value)
+    assert number == expected
+    assert expected is None or type(number) is int
 
 
 @pytest.mark.parametrize(
@@ -202,3 +217,139 @@ def test_whole_unit_midpoints() -> None:
         'RES3E': 35,
         'RES3F': 100,
     }
+
+
+@pytest.mark.parametrize(
+    ('gross', 'expected'),
+    [
+        (3000.0, 10),
+        (299.0, 0),
+        (300.0, 1),
+        (np.float64(1500.0), 5),
+        (None, None),
+        (math.nan, None),
+        (math.inf, None),
+        (0.0, None),
+        (-300.0, None),
+    ],
+)
+def test_unit_capacity(gross: Any, expected: int | None) -> None:
+    """A gross area holds one housing unit per MIN_UNIT_AREA_SQFT, rounded down."""
+    assert unit_capacity(gross) == expected
+
+
+def test_unit_capacity_of_another_limit() -> None:
+    """The least gross area per unit sets the capacity."""
+    assert unit_capacity(3000.0, 400.0) == 7
+
+
+@pytest.mark.parametrize('limit', [0, -300.0, True, math.nan, math.inf, '300'])
+def test_unit_capacity_refused(limit: Any) -> None:
+    """A least gross area per unit that is not a number above zero is refused."""
+    with pytest.raises(ValueError, match='finite number above zero'):
+        unit_capacity(3000.0, limit)
+
+
+@pytest.mark.parametrize('stories', [1, 3, 3.0, np.int64(3)])
+def test_gross_area_without_floors(stories: Any) -> None:
+    """Without floors the gross area is the plan area times the story count."""
+    assert gross_area(1200.0, stories) == 1200.0 * stories
+
+
+@pytest.mark.parametrize(
+    ('stories', 'expected'),
+    [(10, 500.0 * 2 + 80.0 * 8), (12, 500.0 * 2 + 80.0 * 10), (1, 500.0)],
+)
+def test_gross_area_with_floors(stories: int, expected: float) -> None:
+    """A podium of 2 floors under a tower of 10 counts each floor once."""
+    floors = [(2, 500.0), (10, 80.0)]
+    assert gross_area(500.0, stories, floors) == expected
+    assert gross_area(500.0, stories, floors) <= 500.0 * stories
+
+
+@pytest.mark.parametrize(
+    ('plan', 'stories'),
+    [
+        (1200.0, 0),
+        (1200.0, -1),
+        (1200.0, math.nan),
+        (0.0, 2),
+        (None, 2),
+        (1200.0, True),
+    ],
+)
+def test_gross_area_refused(plan: Any, stories: Any) -> None:
+    """A plan area or story count that is not a number above zero is refused."""
+    with pytest.raises(ValueError, match='finite numbers above zero'):
+        gross_area(plan, stories)
+
+
+@pytest.mark.parametrize(
+    'floors',
+    [
+        [(10, 80.0), (2, 500.0)],
+        [(2, 500.0), (2, 80.0)],
+        [(math.nan, 80.0), (2, 500.0)],
+        [(2, 500.0), ('10', 80.0)],
+        [(2, 500.0), (10, '80')],
+        [(2, 500.0), (10, -80.0)],
+        [(2, 500.0), (10, math.nan)],
+        [(2, None), (10, 80.0)],
+        [(0, 500.0), (10, 80.0)],
+        [(1.5, 500.0), (10, 80.0)],
+        [(2, 500.0, 1)],
+    ],
+)
+def test_gross_area_refuses_bad_rows(floors: list) -> None:
+    """Rows that gross_area does not take are refused."""
+    with pytest.raises(
+        ValueError, match='whole numbers of one or more in ascending'
+    ):
+        gross_area(500.0, 10, floors)
+
+
+@pytest.mark.parametrize(
+    ('occupancy', 'units', 'capacity', 'expected'),
+    [
+        ('RES3C', 6, 4, ('RES3B', 4)),
+        ('RES3D', None, 4, ('RES3B', None)),
+        ('RES3', None, 4, ('RES3', None)),
+        ('RES3', None, 1, ('RES1', None)),
+        ('RES3A', 2, 0, ('RES1', 1)),
+        ('RES2', 1, 0, ('RES2', 1)),
+        ('RES3C', 7, 12, ('RES3C', 7)),
+        ('RES3C', 8, 6, ('RES3C', 6)),
+        (None, 9, 4, (None, 4)),
+        (None, None, 4, (None, None)),
+        ('RES3C', 6, np.int64(4), ('RES3B', 4)),
+        ('RES3C', 6, np.float64(4.0), ('RES3B', 4)),
+    ],
+)
+def test_fit_to_capacity(
+    occupancy: str | None, units: float | None, capacity: int, expected: tuple
+) -> None:
+    """A dwelling's class and units are lowered to what its capacity holds."""
+    assert fit_to_capacity(occupancy, units, capacity) == expected
+
+
+def test_fit_to_capacity_refused() -> None:
+    """An occupancy class that is not a housing class is refused."""
+    with pytest.raises(ValueError, match='not a housing occupancy class'):
+        fit_to_capacity('COM1', 4, 10)
+
+
+@pytest.mark.parametrize('capacity', [math.nan, None, True, 4.7, '4'])
+def test_fit_to_capacity_refuses_a_capacity_that_is_not_a_whole_number(
+    capacity: Any,
+) -> None:
+    """A capacity that is not a whole number, a bool among them, is refused."""
+    with pytest.raises(ValueError, match='must be a whole number'):
+        fit_to_capacity('RES3D', 30, capacity)
+
+
+@pytest.mark.parametrize('capacity', [10, np.int64(10), np.float64(10.0), 10.0])
+def test_fit_to_capacity_cuts_to_an_int(capacity: Any) -> None:
+    """A whole capacity of any numeric type cuts a unit count to a Python int."""
+    occupancy, units = fit_to_capacity('RES3D', 30, capacity)
+    assert (occupancy, units) == ('RES3D', 10)
+    assert type(units) is int

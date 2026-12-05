@@ -32,7 +32,7 @@
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
 """
-Housing unit counts, occupancy classes, occupancy groups and occupancy tiers.
+Housing units, occupancy classes, groups and tiers, gross areas and unit capacities.
 
 .. autosummary::
 
@@ -40,14 +40,20 @@ Housing unit counts, occupancy classes, occupancy groups and occupancy tiers.
       unit_contribution
       point_class
       stated_number
+      whole_number
       unit_range
       occupancy_tier
+      are_valid_floor_rows
+      gross_area
+      unit_capacity
+      fit_to_capacity
 """
 
 from __future__ import annotations
 
 import math
 import sys
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -115,6 +121,9 @@ UNIT_MIDPOINTS = {
 
 WHOLE_UNIT_MIDPOINTS = {c: math.floor(m + 0.5) for c, m in UNIT_MIDPOINTS.items()}
 
+# The least gross area per housing unit, in square feet.
+MIN_UNIT_AREA_SQFT = 300.0
+
 
 def stated_number(value: object) -> float | int | None:
     """
@@ -133,6 +142,23 @@ def stated_number(value: object) -> float | int | None:
         return None
     number = value.item() if isinstance(value, np.number) else value
     return number if abs(number) <= sys.float_info.max else None
+
+
+def whole_number(value: object) -> int | None:
+    """
+    Return a feature value that states a whole number, or None.
+
+    Args:
+        value (object):
+            A raw feature value.
+
+    Returns:
+        int or None:
+            The whole number that :func:`stated_number` reads from the value, of any
+            numeric type, as an ``int``; None where it reads none or a fraction.
+    """
+    number = stated_number(value)
+    return int(number) if number is not None and float(number).is_integer() else None
 
 
 def count_band(units: float) -> str:
@@ -276,3 +302,168 @@ def point_class(occupancy_class: str, units: float | None) -> str:
     if family in COUNTED_FAMILIES and units is not None:
         return count_band(units)
     return occupancy_class
+
+
+def are_valid_floor_rows(floors: object) -> bool:
+    """
+    Tell whether the rows of a building are rows that :func:`gross_area` takes.
+
+    Args:
+        floors (object):
+            The rows of a building of stacked footprints.
+
+    Returns:
+        bool:
+            Whether they are a sequence of pairs of a floor count and a plan area,
+            the floor counts whole numbers of one or more in ascending order and the
+            plan areas numbers above zero.
+    """
+    if not isinstance(floors, Sequence) or any(
+        not isinstance(row, Sequence) or len(row) != 2  # noqa: PLR2004
+        for row in floors
+    ):
+        return False
+    counts = [whole_number(count) for count, _ in floors]
+    areas = [stated_number(area) for _, area in floors]
+    return (
+        all(count is not None and count >= 1 for count in counts)
+        and all(lower < upper for lower, upper in zip(counts, counts[1:]))
+        and all(area is not None and area > 0 for area in areas)
+    )
+
+
+def gross_area(
+    plan_area: float, stories: float, floors: Sequence[tuple[float, float]] = ()
+) -> float:
+    """
+    Return the gross area of a building from its plan area and story count.
+
+    Args:
+        plan_area (float):
+            The area that the story count multiplies, in the unit the result takes.
+            With ``floors``, it is checked and the rows give the area.
+        stories (float):
+            The number of floors over the plan area, which also caps the floor
+            counts of ``floors``.
+        floors (Sequence[tuple[float, float]], optional):
+            For a building of stacked footprints whose parts give different floor
+            counts, one row per floor count in ascending order: the floor count and
+            the plan area, in the unit of ``plan_area``, of the parts that reach it
+            or have no known floor count. Empty by default.
+
+    Returns:
+        float:
+            The plan area times the story count without ``floors``. With
+            ``floors``, the sum of each row's area times its floors above the row
+            below, where the story count caps every row's floor count and is the
+            top of the last, so that each floor is counted once over the parts
+            that reach it.
+
+    Raises:
+        ValueError:
+            If the plan area or the story count is not a finite number above zero,
+            or ``floors`` holds rows that :func:`are_valid_floor_rows` refuses.
+    """
+    if any(stated_number(v) is None or v <= 0 for v in (plan_area, stories)):
+        msg = (
+            'A gross area needs a plan area and a story count that are finite '
+            f'numbers above zero, not {plan_area!r} and {stories!r}.'
+        )
+        raise ValueError(msg)
+    if not are_valid_floor_rows(floors):
+        msg = (
+            'The rows must be pairs of a floor count and a plan area, the floor '
+            'counts whole numbers of one or more in ascending order and the plan '
+            f'areas numbers above zero, not {floors!r}.'
+        )
+        raise ValueError(msg)
+    if not floors:
+        return float(plan_area * stories)
+    levels = [min(count, stories) for count, _ in floors[:-1]]
+    levels.append(stories)
+    return float(
+        sum(
+            area * (level - below)
+            for (_, area), level, below in zip(floors, levels, [0, *levels])
+        )
+    )
+
+
+def unit_capacity(
+    gross_area_sqft: float | None, min_unit_area_sqft: float = MIN_UNIT_AREA_SQFT
+) -> int | None:
+    """
+    Return the whole number of housing units a gross area holds.
+
+    Args:
+        gross_area_sqft (float | None):
+            The gross area, in square feet, whose housing units are counted.
+        min_unit_area_sqft (float, optional):
+            The least gross area per housing unit in square feet. Defaults to
+            :data:`MIN_UNIT_AREA_SQFT`.
+
+    Returns:
+        int | None:
+            The gross area divided by ``min_unit_area_sqft``, rounded down, or
+            ``None`` where the gross area is not a finite number above zero.
+
+    Raises:
+        ValueError:
+            If ``min_unit_area_sqft`` is not a finite number above zero.
+    """
+    if stated_number(min_unit_area_sqft) is None or min_unit_area_sqft <= 0:
+        msg = (
+            'The least gross area per housing unit must be a finite number above '
+            f'zero, not {min_unit_area_sqft!r}.'
+        )
+        raise ValueError(msg)
+    gross = stated_number(gross_area_sqft)
+    if gross is None or gross <= 0:
+        return None
+    return math.floor(gross / min_unit_area_sqft)
+
+
+def fit_to_capacity(
+    occupancy: str | None, units: float | None, capacity: int
+) -> tuple[str | None, float | None]:
+    """
+    Return the occupancy class and unit count of a dwelling within its capacity.
+
+    A capacity below one counts as one, so that a dwelling keeps at least one unit.
+
+    Args:
+        occupancy (str | None):
+            A housing occupancy class of :data:`HOUSING_CLASSES`, or ``None``.
+        units (float | None):
+            The dwelling's stated unit count, or ``None`` where it states none.
+        capacity (int):
+            The whole number of housing units the building's gross area holds, as
+            :func:`unit_capacity` gives it, of any numeric type. A building without
+            a capacity, for which :func:`unit_capacity` gives ``None``, is not
+            passed.
+
+    Returns:
+        tuple[str | None, float | None]:
+            The occupancy class, which becomes the count band of the capacity
+            (:func:`count_band`) where its least unit count exceeds the capacity,
+            and the unit count, which becomes the capacity, as an ``int``, where it
+            exceeds it. Every other value is returned as given.
+
+    Raises:
+        ValueError:
+            If the occupancy is not ``None`` and not a housing occupancy class, or
+            the capacity is not a whole number.
+    """
+    if occupancy is not None and occupancy not in HOUSING_CLASSES:
+        msg = f'{occupancy!r} is not a housing occupancy class.'
+        raise ValueError(msg)
+    number = whole_number(capacity)
+    if number is None:
+        msg = f'A unit capacity must be a whole number, not {capacity!r}.'
+        raise ValueError(msg)
+    most = max(number, 1)
+    if occupancy is not None and unit_range(occupancy)[0] > most:
+        occupancy = count_band(most)
+    if units is not None and units > most:
+        units = most
+    return occupancy, units
