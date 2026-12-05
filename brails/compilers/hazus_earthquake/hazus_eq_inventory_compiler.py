@@ -278,11 +278,13 @@ from brails.utils.unit_count_rules import (
     TIER_LODGING,
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
+    WHOLE_UNIT_MIDPOINTS,
     count_band,
     occupancy_tier,
     stated_number,
     unit_range,
 )
+from brails.utils.world_values import collapse_realizations
 from brails.validators.schema_validator import SchemaValidator
 
 if TYPE_CHECKING:
@@ -2914,6 +2916,7 @@ class HazusEQInventoryCompiler:
             imputer,
             allocation,
             roles,
+            report,
         )
         report.set_timing('s05_imputation', time.perf_counter() - started)
         del merged, allocation
@@ -4913,7 +4916,7 @@ class HazusEQInventoryCompiler:
             frozenset(claims), frozenset(reclassed_claims), frozenset(nonresidential)
         )
 
-    def _impute_from_donors(
+    def _impute_from_donors(  # noqa: C901
         self,
         sources: _WorldSources,
         logs: dict[str, pd.DataFrame],
@@ -4924,6 +4927,7 @@ class HazusEQInventoryCompiler:
         imputer: ObservedDonorImputer,
         allocation: UnitBudgetResult,
         roles: _LocalRoles,
+        report: CompilationReport,
     ) -> _ImputationOutcome:
         """
         Run s05: fill what is still missing from observed donors.
@@ -4957,6 +4961,9 @@ class HazusEQInventoryCompiler:
                 replaces is no donor, since its occupancy class is not known before
                 the budget, and the check of a copy to a target that a local record
                 names ``NONRESIDENTIAL`` refuses an occupancy class of another tier.
+            report (CompilationReport):
+                The report, which receives a row for each unit count the step fills
+                or replaces, in the world it fills or replaces it.
 
         Returns:
             _ImputationOutcome:
@@ -5034,6 +5041,58 @@ class HazusEQInventoryCompiler:
             ):
                 asset.features.pop(UNITS_KEY, None)
 
+        values = {
+            asset_id: asset.features
+            for asset_id, asset in imputation.imputed.inventory.items()
+        }
+        # A target whose donor is a claim copies no unit count, a target whose
+        # residential occupancy class comes from the footprints can hold none after
+        # the budget, and a donor of another occupancy class can give it one outside
+        # the range of its own.
+        midpoints: dict[str, list] = {}
+        reasons: dict[tuple[str, int], str] = {}
+        for asset_id, target in targets.inventory.items():
+            for world in range(n_computed):
+                # Each feature's value in the world, and whether it was copied.
+                found = {}
+                for key in (OCCUPANCY_KEY, UNITS_KEY):
+                    for copied, held in (
+                        (True, values.get(asset_id, {})),
+                        (False, target.features),
+                    ):
+                        value = held.get(key)
+                        value = value[world] if isinstance(value, list) else value
+                        if not is_missing_value(value):
+                            found[key] = (value, copied)
+                            break
+                occupancy = found.get(OCCUPANCY_KEY, (None,))[0]
+                if occupancy not in UNIT_COUNT_CLASSES:
+                    continue
+                low, high = unit_range(occupancy)
+                units, copied = found.get(UNITS_KEY, (None, True))
+                if units is None or (
+                    copied and not low <= units <= (units if high is None else high)
+                ):
+                    midpoints.setdefault(asset_id, [None] * n_computed)[world] = (
+                        WHOLE_UNIT_MIDPOINTS[occupancy]
+                    )
+                    reasons[asset_id, world] = (
+                        'a dwelling without a unit count takes the midpoint unit '
+                        'count of its occupancy class'
+                        if units is None
+                        else 'a copied unit count outside the range of the '
+                        "dwelling's occupancy class is replaced by the midpoint "
+                        'unit count of that occupancy class'
+                    )
+        for asset_id, filled in midpoints.items():
+            given = values.get(asset_id, {}).get(UNITS_KEY)
+            given = given if isinstance(given, list) else [given] * n_computed
+            values[asset_id] = {
+                **values.get(asset_id, {}),
+                UNITS_KEY: collapse_realizations(
+                    [old if new is None else new for new, old in zip(filled, given)]
+                ),
+            }
         kept = sorted((a for a in merged.inventory if a not in dropped_ids), key=str)
         sources.add_part(
             'imputed',
@@ -5041,14 +5100,24 @@ class HazusEQInventoryCompiler:
             _build_inventory(
                 kept,
                 centroids,
-                {
-                    asset_id: asset.features
-                    for asset_id, asset in imputation.imputed.inventory.items()
-                },
+                values,
                 n_pw=n_computed,
                 vector_features=imputation.imputed.vector_features,
             ),
         )
+        for world in range(n_computed):
+            for asset_id in sorted(midpoints, key=str):
+                if midpoints[asset_id][world] is not None:
+                    report.record_action(
+                        asset_id,
+                        UNITS_KEY,
+                        stage=STAGE_S05_IMPUTATION,
+                        action='derived',
+                        world=world,
+                        new=midpoints[asset_id][world],
+                        source='imputed',
+                        reason=reasons[asset_id, world],
+                    )
         return _ImputationOutcome(imputer, targets, imputation.log)
 
     def _draw_residential_years(

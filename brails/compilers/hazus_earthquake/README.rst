@@ -464,34 +464,42 @@ groups, and ``budget_gaps`` records them under ``units_beyond_census``.
 ``s05_imputation``
 ~~~~~~~~~~~~~~~~~~
 
-The step fills the occupancy class, the unit count and the story count that are
-still missing. It reads the same merged inventory as ``s04``, with the budget's
-values. The observed donors are the footprints that have an observed occupancy
-class and hold a story count, except a claim whose occupancy class the budget
-replaces, such as a bare ``RES3``, since that occupancy class is not known before the
-budget. A claim donates no unit count, since its unit count before the budget is
-missing or a minimum. Nor does a donor whose occupancy class is not a residential
-occupancy class, since its unit count counts rooms, beds or nothing the compiler
-reads. Every other footprint the budget kept is a target. ``ObservedDonorImputer``,
-with the settings of "The imputer's settings" above, copies each of those three
-features that a target lacks from one observed donor in each world, as the section
-"Donors" of ``brails/compilers/README.rst`` describes. For a target whose residential
-status the budget decided, the imputer takes that status from the budget. For the
-other targets, the imputer's own status round decides it, in each world: a first draw
-from the donors within the cap that gives the target a residential status. The
-imputer checks each copy for an implausible pair of occupancy class and story count
-(see "Pair re-draw" below) and, for a target that a local record names
-``NONRESIDENTIAL``, for an occupancy class of a tier other than the nonresidential
-one. It gives a target whose copy fails this check a repair draw of up to
-``max_attempts`` attempts, 5 unless ``imputer_options`` sets another, each with a
-donor other than the rejected one and those already tried, and each checked again. A
-target whose repair finds no donor that passes keeps its first values. An implausible
-pair then stays, since ``s07`` only logs a pair with an imputed member, and so does
-an occupancy class of another tier on a target that a local record names
-``NONRESIDENTIAL``. A target with an observed occupancy class that is not a
-residential occupancy class keeps no imputed unit count. The values are frozen as
-``s05_imputation``, a part of the ``imputed`` source, and the imputer's draws are the
-log ``imputer``. The step excludes no building.
+The step fills the occupancy class, the unit count and the story count that are still
+missing. It reads the same merged inventory as ``s04``, with the budget's values. The
+observed donors are the footprints that have an observed occupancy class and hold a
+story count, except a claim whose occupancy class the budget replaces, such as a bare
+``RES3``, since that occupancy class is not known before the budget. A claim donates
+no unit count, since its unit count before the budget is missing or a minimum. Nor
+does a donor whose occupancy class is not a residential occupancy class, since its
+unit count counts rooms, beds or nothing the compiler reads. Every other footprint
+the budget kept is a target. ``ObservedDonorImputer``, with the settings of "The
+imputer's settings" above, copies each of those three features that a target lacks
+from one observed donor in each world, as the section "Donors" of
+``brails/compilers/README.rst`` describes. For a target whose residential status the
+budget decided, the imputer takes that status from the budget. For the other targets,
+the imputer's own status round decides it, in each world: a first draw from the
+donors within the cap that gives the target a residential status. The imputer checks
+each copy for an implausible pair of occupancy class and story count (see "Pair
+re-draw" below) and, for a target that a local record names ``NONRESIDENTIAL``, for
+an occupancy class of a tier other than the nonresidential one. It gives a target
+whose copy fails this check a repair draw of up to ``max_attempts`` attempts, 5
+unless ``imputer_options`` sets another, each with a donor other than the rejected
+one and those already tried, and each checked again. A target whose repair finds no
+donor that passes keeps its first values. An implausible pair then stays, since
+``s07`` only logs a pair with an imputed member, and so does an occupancy class of
+another tier on a target that a local record names ``NONRESIDENTIAL``. A target with
+an observed occupancy class that is not a residential occupancy class keeps no
+imputed unit count. A target of a residential occupancy class that holds no unit
+count in a world, or holds there one that it copied from a donor and that lies
+outside the range of its occupancy class, takes there the midpoint unit count of its
+occupancy class, rounded to whole units (``WHOLE_UNIT_MIDPOINTS`` in
+``brails/utils/unit_count_rules.py``), with a ``derived`` row in the report. A target
+whose donor is a claim holds none, and so does a target whose residential occupancy
+class comes from the footprints, that the budget leaves without units and that no
+donor gives one. A target of such an occupancy class whose donor has another one can
+copy a unit count outside its range. The values are frozen as ``s05_imputation``, a
+part of the ``imputed`` source, and the imputer's draws are the log ``imputer``. The
+step excludes no building.
 
 The run then freezes the view ``s05_view``. From the imputer's log it freezes
 the computed stage ``s05_donors``: the donor whose values each target kept in

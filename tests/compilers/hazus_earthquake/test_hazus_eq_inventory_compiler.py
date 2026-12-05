@@ -2369,11 +2369,6 @@ class TestYearsAndTypes:
         """Each refusal is recorded at its stage, with its category."""
         local = build_inputs().local
         for asset_id, features in (
-            # mobile homes without a unit count, donors whose unit count the budget
-            # sets only later: n04 copies one and holds no unit count, which the
-            # year sampler refuses
-            ('q02', {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1}),
-            ('q04', {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1}),
             # a year the design level inferer cannot read
             ('h05', {YEAR_BUILT_KEY: 'unknown'}),
             # a type without height classes
@@ -2386,7 +2381,6 @@ class TestYearsAndTypes:
         ).compile(study_area._replace(local=local))
         rows = result.report.exclusions.set_index(['asset_id', 'world'])
         for asset_id, stage in (
-            ('n04', 's06_residential_year'),
             ('h05', 's08_design_level'),
             ('h07', 's08_height_class'),
         ):
@@ -3453,3 +3447,48 @@ def test_no_unread_count_no_notice(compiled: object) -> None:
     """Without a unit count of lodging or group quarters, no notice names one."""
     notices = compiled(n_worlds=3).report.summary()['notices']
     assert not [n for n in notices if 'lodging or group quarters' in n]
+
+
+def test_footprint_class_takes_a_unit_count(study_area: CompilerInputs) -> None:
+    """A target of an occupancy class from the footprints takes a unit count."""
+    footprints = AssetInventory()
+    for asset_id, asset in study_area.footprints.inventory.items():
+        features = dict(asset.features)
+        # f01 has no NSI point, and no donor lies within the imputer's cap of it.
+        if asset_id == 'f01':
+            features[OCCUPANCY_KEY] = 'RES1'
+        footprints.add_asset(asset_id, Asset(asset_id, asset.coordinates, features))
+    result = HazusEQInventoryCompiler(
+        seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
+    ).compile(study_area._replace(footprints=footprints, local=None))
+    for world in range(3):
+        features = features_in(result.inventory, world)['f01']
+        assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == ('RES1', 1)
+    rows = result.report.records
+    rows = rows[(rows['stage'] == 's05_imputation') & (rows['asset_id'] == 'f01')]
+    assert list(rows['world']) == [0, 1, 2]
+    assert all('without a unit count' in reason for reason in rows['reason'])
+
+
+def test_footprint_class_replaces_a_copied_count(study_area: CompilerInputs) -> None:
+    """A unit count copied outside the range of the target's class is replaced."""
+    footprints = AssetInventory()
+    for asset_id, asset in study_area.footprints.inventory.items():
+        features = dict(asset.features)
+        # n04 has no NSI point, and the houses near it are its donors.
+        if asset_id == 'n04':
+            features[OCCUPANCY_KEY] = 'RES3C'
+        footprints.add_asset(asset_id, Asset(asset_id, asset.coordinates, features))
+    result = HazusEQInventoryCompiler(
+        seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
+    ).compile(study_area._replace(footprints=footprints, local=None))
+    for world in range(3):
+        features = features_in(result.inventory, world)['n04']
+        assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == ('RES3C', 7)
+    rows = result.report.records
+    rows = rows[(rows['stage'] == 's05_imputation') & (rows['asset_id'] == 'n04')]
+    assert list(rows['world']) == [0, 1, 2]
+    for reason in rows['reason']:
+        assert 'copied' in reason
+        assert 'outside the range' in reason
+        assert 'replaced' in reason

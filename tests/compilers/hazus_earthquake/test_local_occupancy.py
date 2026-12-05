@@ -44,6 +44,7 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     STAGE_S02_COUNT_CLASS,
     STAGE_S02_NSI_JOIN,
     STAGE_S04_UNIT_BUDGET,
+    STAGE_S05_IMPUTATION,
     CompilationResult,
     HazusEQInventoryCompiler,
     _read_local_record,
@@ -76,6 +77,7 @@ from brails.utils.unit_count_rules import (
     TIER_LODGING,
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
+    WHOLE_UNIT_MIDPOINTS,
     occupancy_tier,
     unit_range,
 )
@@ -459,13 +461,13 @@ def test_masked_points(compiled: CompilationResult) -> None:
 
 
 def test_unit_counts_in_range(compiled: CompilationResult) -> None:
-    """Every unit count of a residential occupancy class lies in its range."""
+    """Each building of a residential occupancy class holds a unit count in range."""
     for world in range(N_WORLDS):
         realization = compiled.inventory.get_world_realization(world)
         for asset in realization.inventory.values():
             occupancy = asset.features.get(OCCUPANCY_KEY)
             units = asset.features.get(UNITS_KEY)
-            if occupancy in UNIT_COUNT_CLASSES and units is not None:
+            if occupancy in UNIT_COUNT_CLASSES:
                 low, high = unit_range(occupancy)
                 assert low <= units <= (units if high is None else high)
 
@@ -491,3 +493,26 @@ def test_own_unit_count_of_a_bare_res3() -> None:
     """A bare RES3 takes the band of its own unit count over the one NSI states."""
     reading = _read_local_record({OCCUPANCY_KEY: 'RES3', UNITS_KEY: 6}, None, 12)
     assert reading.derived == (STAGE_S02_COUNT_CLASS, 'RES3C')
+
+
+def test_no_dwelling_without_units(compiled: CompilationResult) -> None:
+    """A dwelling without a unit count takes its occupancy class's midpoint count."""
+    rows = compiled.report.records
+    rows = rows[rows['stage'] == STAGE_S05_IMPUTATION]
+    # The targets whose donor is a claim, which donates no unit count.
+    log = compiled.logs['budget']
+    claims = set(log.loc[log['outcome'] == OUTCOME_CLAIM, 'asset_id'])
+    assert len(rows)
+    donors = compiled.logs['imputer']
+    for row in rows.itertuples(index=False):
+        occupancy, _, units, _ = outcome(compiled, row.asset_id, row.world)
+        assert (row.action, row.feature, units) == (
+            'derived',
+            UNITS_KEY,
+            WHOLE_UNIT_MIDPOINTS[occupancy],
+        )
+        assert 'without a unit count' in row.reason
+        picked = donors[
+            (donors['asset_id'] == row.asset_id) & (donors['world'] == row.world)
+        ]
+        assert set(picked['donor_id'].dropna()) & claims
