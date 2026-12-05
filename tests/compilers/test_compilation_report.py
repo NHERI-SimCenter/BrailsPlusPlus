@@ -48,6 +48,8 @@ from brails.compilers.compilation_report import (
     DROPPED_CATEGORY,
     EXCLUSION_COLUMNS,
     EXCLUSION_DTYPES,
+    LOCAL_RECORD_COLUMNS,
+    LOCAL_VALUE_COLUMNS,
     RECORD_COLUMNS,
     RECORD_DTYPES,
     STORY_COUNT_RES1_COLUMNS,
@@ -729,6 +731,312 @@ def test_an_empty_report_saves(tmp_path: Path) -> None:
         RECORD_COLUMNS
     )
     assert pd.read_parquet(tmp_path / 'empty_exclusions.parquet').empty
+
+
+@pytest.fixture
+def local_report() -> CompilationReport:
+    """
+    Return a report of two worlds holding six local records.
+
+    Returns:
+        CompilationReport:
+            The report, after ``set_local``.
+    """
+    report = new_report(11)
+    report.set_world_count(2)
+    # c is dropped, d excluded in world 1 only and e in both.
+    for world in (0, 1):
+        report.record_exclusion(
+            'c', world=world, stage='allocate', category='dropped', detail='small'
+        )
+        report.record_exclusion(
+            'e', world=world, stage='validate', category='fails_schema'
+        )
+    report.record_exclusion('d', world=1, stage='screen', category='unsupported')
+    # Per record: its asset, match, rekeyed, occupancy group, states_use, claim and
+    # masked_nsi, then its tier and units in worlds 0 and 1. L1 and L2 share a merged
+    # asset; L3 is a claim in world 1 only.
+    rows = {
+        'L1': ('a', 'outline', False, None, True, (False, False), False),
+        'L2': ('a', 'overture_id', True, None, True, (False, False), True),
+        'L3': ('b', 'none', False, 'NONRESIDENTIAL', False, (False, True), False),
+        'L4': (
+            'c',
+            'outline',
+            False,
+            'NONRESIDENTIAL',
+            False,
+            (False, False),
+            False,
+        ),
+        'L5': ('d', 'outline', False, 'RES4', True, (False, False), False),
+        'L6': ('e', 'outline', False, 'HOUSING', True, (False, False), False),
+    }
+    outcomes = {
+        'L1': (('housing', 4), ('housing', 4)),
+        'L2': (('housing', 4), ('housing', 4)),
+        'L3': (('housing', 2), ('nonresidential', None)),
+        'L4': ((None, None), (None, None)),
+        'L5': (('lodging', 120), ('lodging', 120)),
+        'L6': (('housing', 1), ('housing', 1)),
+    }
+    records = pd.DataFrame(
+        [
+            {
+                'asset_id': asset_id,
+                'local_id': local_id,
+                'world': world,
+                'match': match,
+                'rekeyed': rekeyed,
+                'occupancy_group': group,
+                'states_use': states_use,
+                'claim': claim[world],
+                'masked_nsi': masked,
+                'tier': outcomes[local_id][world][0],
+                'units': outcomes[local_id][world][1],
+            }
+            for local_id, (
+                asset_id,
+                match,
+                rekeyed,
+                group,
+                states_use,
+                claim,
+                masked,
+            ) in rows.items()
+            for world in (0, 1)
+        ],
+        dtype=object,
+    )
+    values = pd.DataFrame(
+        [
+            ('L1', 'a', 'OccupancyClass', False, False, 'equal'),
+            ('L2', 'a', 'OccupancyClass', True, False, 'differs'),
+            ('L5', 'd', 'OccupancyClass', False, False, None),
+            ('L1', 'a', 'NumberOfUnits', False, True, None),
+            ('L4', 'c', 'NumberOfStories', False, False, None),
+            ('L3', 'b', 'NumberOfStories', False, False, 'differs'),
+        ],
+        columns=['local_id', 'asset_id', 'feature', 'set_aside', 'withheld', 'nsi'],
+    )
+    nsi = pd.DataFrame(
+        [
+            (1, 'a', 'compatible', True, 2.0),
+            (2, 'a', 'compatible', True, None),
+            (3, 'b', 'masked', True, 3.5),
+            (4, None, 'unlinked', False, 1.0),
+            (5, 'f', 'compatible', False, 1.0),
+        ],
+        columns=['fd_id', 'asset_id', 'placement', 'local', 'units'],
+    )
+    # Each local height is on an asset of one record; z holds no record.
+    heights = pd.DataFrame(
+        [
+            ('d', 'sbfo', 2, False, None),
+            ('b', 'sbfo', 1, True, 'nsi'),
+            ('e', 'sbfo', None, False, None),
+            ('z', 'sbfo', 1, True, None),
+        ],
+        columns=['asset_id', 'height_source', 'stories', 'written', 'replaced'],
+    )
+    report.set_local(
+        records,
+        values,
+        sources=[{'source': 'city', 'kept': 6, 'outside': 0}],
+        footprints={
+            'kept': 5,
+            'outline': 1,
+            'overture_id': 1,
+            'overlap': 0,
+            'remainders': 0,
+        },
+        nsi=nsi,
+        heights=heights,
+    )
+    return report
+
+
+def test_the_local_section_counts_the_local_records(
+    local_report: CompilationReport,
+) -> None:
+    """set_local gives the summary a local section with every count it documents."""
+    local = local_report.summary()['local']
+    assert local == {
+        'sources': [{'source': 'city', 'kept': 6, 'outside': 0}],
+        'footprints': {
+            'kept': 5,
+            'removed': {'outline': 1, 'overture_id': 1, 'overlap': 0},
+            'remainders': 0,
+        },
+        'nsi': {
+            'compatible': {'points': 3, 'units': 3.0},
+            'compatible_local': {'points': 2, 'units': 2.0},
+            'masked': {'points': 1, 'units': 3.5},
+            'unlinked': {'points': 1, 'units': 1.0},
+        },
+        'records': 6,
+        'match': {'none': 1, 'outline': 4, 'overture_id': 1},
+        'rekeyed': 1,
+        'claims': 1,
+        'masked_nsi': 1,
+        'states_no_use': 2,
+        'dropped': {'total': 1, 'states_use': 0, 'by_detail': {'small': 1}},
+        'excluded': {
+            'every': 1,
+            'some': 1,
+            'by_stage': {
+                'screen': {'unsupported': 1},
+                'validate': {'fails_schema': 1},
+            },
+        },
+        'by_group': {
+            'HOUSING': {
+                'records': 1,
+                'by_world': {
+                    world: {
+                        'housing': 1,
+                        'lodging': 0,
+                        'none': 0,
+                        'nonresidential': 0,
+                    }
+                    for world in (0, 1)
+                },
+            },
+            'NONRESIDENTIAL': {
+                'records': 2,
+                'by_world': {
+                    0: {'housing': 1, 'lodging': 0, 'none': 1, 'nonresidential': 0},
+                    1: {'housing': 0, 'lodging': 0, 'none': 1, 'nonresidential': 1},
+                },
+            },
+            'RES4': {
+                'records': 1,
+                'by_world': {
+                    world: {
+                        'housing': 0,
+                        'lodging': 1,
+                        'none': 0,
+                        'nonresidential': 0,
+                    }
+                    for world in (0, 1)
+                },
+            },
+        },
+        # The building of L1 and L2 counts once, d's only in world 0, where it is
+        # not excluded, and e's in neither.
+        'units': {
+            0: {'housing': 6.0, 'lodging': 120.0},
+            1: {'housing': 4.0, 'lodging': 0.0},
+        },
+        'heights': {'given': 3, 'stories': 2, 'written': 1, 'replaced_nsi': 1},
+        'values': {
+            'NumberOfStories': {
+                'given': 2,
+                'kept': 1,
+                'dropped': 1,
+                'set_aside': 0,
+                'withheld': 0,
+                'nsi_equal': 0,
+                'nsi_differs': 1,
+            },
+            'NumberOfUnits': {
+                'given': 1,
+                'kept': 0,
+                'dropped': 0,
+                'set_aside': 0,
+                'withheld': 1,
+                'nsi_equal': 0,
+                'nsi_differs': 0,
+            },
+            'OccupancyClass': {
+                'given': 3,
+                'kept': 2,
+                'dropped': 0,
+                'set_aside': 1,
+                'withheld': 0,
+                'nsi_equal': 1,
+                'nsi_differs': 1,
+            },
+        },
+    }
+
+
+def test_the_local_section_follows_the_selection(
+    local_report: CompilationReport, tmp_path: Path
+) -> None:
+    """The local section counts the assets and worlds read, and save writes it."""
+    whole = local_report.summary()['local']
+    first = local_report.summary(worlds=[0])['local']
+    assert first['claims'] == 0
+    assert list(first['units']) == [0]
+    assert list(first['by_group']['NONRESIDENTIAL']['by_world']) == [0]
+    assert first['excluded']['every'] == 1
+    assert first['excluded']['some'] == 0
+    assert local_report.summary(worlds=[1])['local']['claims'] == 1
+
+    local_report.set_boundary(['a', 'b', 'c'], footprints=6)
+    inside = local_report.summary()['local']
+    assert inside['records'] == 4
+    assert inside['excluded'] == {'every': 0, 'some': 0, 'by_stage': {}}
+    assert inside['units'][0] == {'housing': 6.0, 'lodging': 0.0}
+    assert inside['nsi'] == whole['nsi']
+    assert local_report.summary(keep_outside=True)['local'] == whole
+
+    local_report.save(tmp_path / 'report.parquet')
+    saved = json.loads((tmp_path / 'report_summary.json').read_text('utf-8'))
+    assert saved['local'] == json.loads(json.dumps(inside))
+
+
+def test_the_local_section_needs_set_local_and_its_columns() -> None:
+    """Only set_local gives a local section, and a frame lacking a column raises."""
+    report = new_report(11)
+    report.set_world_count(2)
+    assert 'local' not in report.summary()
+    records = pd.DataFrame(columns=list(LOCAL_RECORD_COLUMNS[:6]))
+    with pytest.raises(
+        ValueError, match=r"records lacks the columns \['states_use'"
+    ):
+        report.set_local(records, pd.DataFrame())
+    full = pd.DataFrame(columns=list(LOCAL_RECORD_COLUMNS))
+    with pytest.raises(ValueError, match=r"values lacks the columns \['local_id'"):
+        report.set_local(full, pd.DataFrame())
+    report.set_local(full, pd.DataFrame(columns=list(LOCAL_VALUE_COLUMNS)))
+    local = report.summary()['local']
+    assert local['records'] == 0
+    assert local['footprints'] == {}
+    assert local['units'] == {
+        0: {'housing': 0.0, 'lodging': 0.0},
+        1: {'housing': 0.0, 'lodging': 0.0},
+    }
+    assert local['nsi']['unlinked'] == {'points': 0, 'units': 0.0}
+    assert local['values'] == {}
+
+
+def test_set_local_refuses_values_and_counts_it_does_not_know() -> None:
+    """A value outside a column's values, or footprints without a count, raises."""
+    report = new_report(11)
+    report.set_world_count(1)
+    row = dict.fromkeys(LOCAL_RECORD_COLUMNS)
+    row.update(asset_id='a', local_id='L1', world=0, match='id')
+    values = pd.DataFrame(columns=list(LOCAL_VALUE_COLUMNS))
+    with pytest.raises(
+        ValueError, match=r"tier of the frame records holds \['home'"
+    ):
+        report.set_local(pd.DataFrame([{**row, 'tier': 'home'}]), values)
+    with pytest.raises(
+        ValueError, match=r"footprints lacks the counts \['remainders'"
+    ):
+        report.set_local(
+            pd.DataFrame([row]),
+            values,
+            footprints={'kept': 1, 'outline': 0, 'overture_id': 0, 'overlap': 0},
+        )
+    # A flag that a merge leaves missing reads as false.
+    report.set_local(
+        pd.DataFrame([{**row, 'claim': np.nan, 'rekeyed': np.nan}]), values
+    )
+    local = report.summary()['local']
+    assert (local['claims'], local['rekeyed']) == (0, 0)
 
 
 def test_save_logs_writes_each_log_by_name(tmp_path: Path) -> None:

@@ -54,7 +54,7 @@ import pandas as pd
 from brails.types.asset_inventory import SOURCE_CODES
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
 # What a step did to a feature: ``withheld``, a value kept out of a draw or removed
 # from its source; ``restored``, a withheld value put back after a failed attempt;
@@ -128,6 +128,75 @@ STORY_COUNT_KINDS = ('floored', 'missing')
 # the limit was not used, of :meth:`CompilationReport.set_story_counts`.
 STORY_COUNT_RES1_COLUMNS = ('asset_id', 'from_height')
 
+# The columns of the frames :meth:`CompilationReport.set_local` takes: one row per
+# local record and world, per local record and feature, per NSI point, and per asset
+# with a local height. A flag column counts a row only where it holds True; a missing
+# value counts as false.
+LOCAL_RECORD_COLUMNS = (
+    'asset_id',  # the asset the record reached
+    'local_id',  # the record's id
+    'world',
+    'match',  # how the record found its footprint
+    'rekeyed',  # flag: the record took a new id, a kept footprint holding its own
+    'occupancy_group',  # where the record states no occupancy class, else None
+    'states_use',  # flag: the record states a use
+    'claim',  # flag: the unit budget holds the record as a claim in the world
+    'masked_nsi',  # flag: an NSI point on the record's footprint was masked
+    'tier',  # a LOCAL_TIER_* of the building's occupancy class, or None
+    'units',  # the building's unit count in the world, or None
+)
+LOCAL_VALUE_COLUMNS = (
+    'local_id',
+    'asset_id',
+    'feature',  # the feature of which the record holds a value
+    'set_aside',  # flag: the stacked merge did not keep the value
+    'withheld',  # flag: the compilation withheld the value
+    'nsi',  # LOCAL_NSI_EQUAL or LOCAL_NSI_DIFFERS where NSI gives one, else None
+)
+LOCAL_NSI_COLUMNS = (
+    'fd_id',
+    'asset_id',  # the footprint the point is linked to, or None
+    'placement',  # a LOCAL_PLACEMENT_*
+    'local',  # flag: the footprint holds a local record
+    'units',  # the point's housing units, or None for a point that is not housing
+)
+LOCAL_HEIGHT_COLUMNS = (
+    'asset_id',
+    'height_source',
+    'stories',  # the story count the height gives, or None
+    'written',  # flag: that story count became the building's
+    'replaced',  # LOCAL_REPLACED_NSI where it replaced NSI's story count, else None
+)
+
+# The ways a footprint is removed for a local polygon, and the counts of footprints
+# :meth:`CompilationReport.set_local` takes: those kept, those removed in each way,
+# and the remainders of cut outlines.
+LOCAL_REMOVED_BY = ('outline', 'overture_id', 'overlap')
+LOCAL_FOOTPRINT_KEYS = ('kept', *LOCAL_REMOVED_BY, 'remainders')
+
+# The values of the column tier of the local records, the tier of the occupancy class
+# of the building a record reached in a world, by occupancy_tier of
+# brails/utils/unit_count_rules.py.
+LOCAL_TIER_HOUSING = 'housing'
+LOCAL_TIER_LODGING = 'lodging'
+LOCAL_TIER_NONRESIDENTIAL = 'nonresidential'
+
+# The values of the column placement of the NSI points: linked to a footprint of the
+# same tier, by occupancy_tier of brails/utils/unit_count_rules.py, or without a
+# local use, masked by a local footprint of another tier, or linked to no footprint.
+LOCAL_PLACEMENT_COMPATIBLE = 'compatible'
+LOCAL_PLACEMENT_MASKED = 'masked'
+LOCAL_PLACEMENT_UNLINKED = 'unlinked'
+
+# The values of the column nsi of the local values: NSI's value of the feature on the
+# same building equals the local value or differs from it.
+LOCAL_NSI_EQUAL = 'equal'
+LOCAL_NSI_DIFFERS = 'differs'
+
+# The value of the column replaced of the local heights where the story count of the
+# height replaced NSI's.
+LOCAL_REPLACED_NSI = 'nsi'
+
 
 def _check_in_set(value: str, valid: Collection[str], kind: str) -> str:
     """
@@ -162,8 +231,9 @@ class CompilationReport:
 
     A report holds one row per action taken on a feature and one row per asset
     excluded from a world, with the run's timings, notices, input coverage, schema
-    check and the story counts it changed. The section "The compilation report" of
-    the README beside this module states what the rows hold and what :meth:`summary`
+    check, the story counts it changed and, after :meth:`set_local`, what became of
+    the records of a local inventory. The section "The compilation report" of the
+    README beside this module states what the rows hold and what :meth:`summary`
     counts.
 
     A row names one of the steps the compiler gave the constructor, and an exclusion
@@ -247,6 +317,7 @@ class CompilationReport:
         self._schema_check: object = None
         self._schema_refusals: pd.DataFrame | None = None
         self._story_counts: tuple | None = None
+        self._local: dict[str, object] | None = None
         self._timings: dict[tuple[str, int | None], float] = {}
         self._computed: int | None = None
         self._manifest_stages: list[str] = []
@@ -490,6 +561,109 @@ class CompilationReport:
             nsi_res1_above_limit[list(STORY_COUNT_RES1_COLUMNS)].copy(),
         )
 
+    def set_local(
+        self,
+        records: pd.DataFrame,
+        values: pd.DataFrame,
+        *,
+        sources: Sequence[Mapping[str, object]] = (),
+        footprints: Mapping[str, int] | None = None,
+        nsi: pd.DataFrame | None = None,
+        heights: pd.DataFrame | None = None,
+    ) -> None:
+        """
+        Store what became of the records of a local inventory.
+
+        :meth:`summary` then counts them as ``local``, over the assets and worlds it
+        reads, as the section "The summary" of the README beside this module states.
+        The units of a building count in a world only where it is not excluded there.
+
+        Args:
+            records (pandas.DataFrame):
+                One row per local record and world, with the columns of
+                :data:`LOCAL_RECORD_COLUMNS`.
+            values (pandas.DataFrame):
+                One row per local record and feature it holds a value of, with the
+                columns of :data:`LOCAL_VALUE_COLUMNS`.
+            sources (Sequence[Mapping[str, object]], optional):
+                One mapping per source of the local inventory, with ``source``, the
+                source's name, ``kept``, its records in the area compiled, and
+                ``outside``, its records read outside that area.
+            footprints (Mapping[str, int], optional):
+                The counts of footprints under the keys of
+                :data:`LOCAL_FOOTPRINT_KEYS`. ``None`` or an empty mapping gives no
+                counts.
+            nsi (pandas.DataFrame, optional):
+                One row per NSI point of the whole area compiled, with the columns of
+                :data:`LOCAL_NSI_COLUMNS`. ``None`` gives no point.
+            heights (pandas.DataFrame, optional):
+                One row per asset that holds a local height, with the columns of
+                :data:`LOCAL_HEIGHT_COLUMNS`. ``None`` gives no height.
+
+        Raises:
+            ValueError:
+                If a frame lacks one of its columns, ``footprints`` lacks one of its
+                counts, or ``tier``, ``nsi``, ``placement`` or ``replaced`` holds a
+                value other than a missing one and those of its constants
+                (:data:`LOCAL_TIER_HOUSING` and the like); the message names them.
+        """
+        frames = {}
+        for name, frame, columns in (
+            ('records', records, LOCAL_RECORD_COLUMNS),
+            ('values', values, LOCAL_VALUE_COLUMNS),
+            ('nsi', nsi, LOCAL_NSI_COLUMNS),
+            ('heights', heights, LOCAL_HEIGHT_COLUMNS),
+        ):
+            if frame is None:
+                frames[name] = pd.DataFrame(columns=list(columns), dtype=object)
+                continue
+            missing = [column for column in columns if column not in frame]
+            if missing:
+                msg = f'The frame {name} lacks the columns {missing}.'
+                raise ValueError(msg)
+            frames[name] = frame.copy()
+        for name, column, allowed in (
+            (
+                'records',
+                'tier',
+                (LOCAL_TIER_HOUSING, LOCAL_TIER_LODGING, LOCAL_TIER_NONRESIDENTIAL),
+            ),
+            ('values', 'nsi', (LOCAL_NSI_EQUAL, LOCAL_NSI_DIFFERS)),
+            (
+                'nsi',
+                'placement',
+                (
+                    LOCAL_PLACEMENT_COMPATIBLE,
+                    LOCAL_PLACEMENT_MASKED,
+                    LOCAL_PLACEMENT_UNLINKED,
+                ),
+            ),
+            ('heights', 'replaced', (LOCAL_REPLACED_NSI,)),
+        ):
+            held = frames[name][column]
+            other = sorted(set(held[held.notna()]) - set(allowed), key=str)
+            if other:
+                msg = (
+                    f'The column {column} of the frame {name} holds {other}, which '
+                    f'are not among {list(allowed)}.'
+                )
+                raise ValueError(msg)
+        missing = [
+            key for key in LOCAL_FOOTPRINT_KEYS if key not in (footprints or {})
+        ]
+        if footprints and missing:
+            msg = f'footprints lacks the counts {missing}.'
+            raise ValueError(msg)
+        self._local = {
+            **frames,
+            'sources': [dict(source) for source in sources],
+            'footprints': {
+                key: operator.index(footprints[key]) for key in LOCAL_FOOTPRINT_KEYS
+            }
+            if footprints
+            else {},
+        }
+
     def set_timing(
         self, stage: str, seconds: float, *, world: int | None = None
     ) -> None:
@@ -702,14 +876,14 @@ class CompilationReport:
         ):
             by_world.setdefault(int(world), {})[category] = count
 
-        every = some = None
+        every = some = groups = None
         if selected is not None:
             groups = self.exclusion_groups(
                 worlds=selected, keep_outside=keep_outside
             )
-            groups = groups.drop_duplicates(['asset_id', 'group'])['group']
-            every = int((groups == 'every').sum())
-            some = int((groups == 'some').sum())
+            grouped = groups.drop_duplicates(['asset_id', 'group'])['group']
+            every = int((grouped == 'every').sum())
+            some = int((grouped == 'some').sum())
         dropped = exclusions.loc[
             exclusions['category'] == DROPPED_CATEGORY, 'asset_id'
         ]
@@ -784,6 +958,10 @@ class CompilationReport:
                     ),
                 },
             }
+        if self._local is not None:
+            summary['local'] = self._summarize_local(
+                exclusions, groups, selected, keep_outside=keep_outside
+            )
         if self._inside is not None:
             summary['boundary'] = {
                 'footprints': self._footprints,
@@ -905,6 +1083,232 @@ class CompilationReport:
             if selected is not None and 'world' in log.columns:
                 kept = log[log['world'].isin(selected)]
             kept.to_parquet(directory / f'{stem}_{name}.parquet', index=False)
+
+    def _summarize_local(
+        self,
+        exclusions: pd.DataFrame,
+        groups: pd.DataFrame | None,
+        selected: list[int] | None,
+        *,
+        keep_outside: bool,
+    ) -> dict[str, object]:
+        """
+        Count what became of the local records, for the key ``local`` of the summary.
+
+        Args:
+            exclusions (pandas.DataFrame):
+                The exclusion rows :meth:`summary` reads, of the assets and worlds it
+                selected.
+            groups (pandas.DataFrame or None):
+                The rows of :meth:`exclusion_groups` for the same selection, or
+                ``None`` where the worlds are not known.
+            selected (list[int] or None):
+                The worlds the summary reads, or ``None`` where they are not known.
+            keep_outside (bool):
+                Whether to count the records of the assets outside the boundary of
+                :meth:`set_boundary` too.
+
+        Returns:
+            dict[str, object]:
+                The counts the section "The summary" of the README beside this
+                module lists under ``local``.
+        """
+        local = self._local
+        records = self._select_inside(local['records'], keep_outside=keep_outside)
+        if selected is not None:
+            records = records[records['world'].isin(selected)]
+        worlds = selected if selected is not None else sorted(set(records['world']))
+        # One row per record, with each flag true where it holds in a world read.
+        flags = ['rekeyed', 'claim', 'masked_nsi']
+        counted = records.drop_duplicates('local_id')[
+            ['local_id', 'asset_id', 'match', 'states_use']
+        ].merge(
+            records.assign(**{flag: records[flag].isin([True]) for flag in flags})
+            .groupby('local_id', sort=False)[flags]
+            .any()
+            .reset_index(),
+            on='local_id',
+        )
+        counted['states_use'] = counted['states_use'].isin([True])
+
+        dropped = counted.merge(
+            exclusions.loc[
+                exclusions['category'] == DROPPED_CATEGORY, ['asset_id', 'detail']
+            ].drop_duplicates(),
+            on='asset_id',
+        )
+        excluded = counted.merge(
+            exclusions.loc[
+                exclusions['category'] != DROPPED_CATEGORY,
+                ['asset_id', 'stage', 'category'],
+            ].drop_duplicates(),
+            on='asset_id',
+        ).drop_duplicates(['local_id', 'stage', 'category'])
+        by_stage: dict[str, dict[str, int]] = {}
+        for (stage, category), count in sorted(
+            Counter(zip(excluded['stage'], excluded['category'])).items()
+        ):
+            by_stage.setdefault(stage, {})[category] = count
+        every = some = None
+        if groups is not None:
+            grouped = counted.merge(
+                groups.loc[groups['group'] != 'dropped', ['asset_id', 'group']],
+                on='asset_id',
+            )
+            every = int(
+                grouped.loc[grouped['group'] == 'every', 'local_id'].nunique()
+            )
+            some = int(grouped.loc[grouped['group'] == 'some', 'local_id'].nunique())
+
+        tiers = (
+            LOCAL_TIER_HOUSING,
+            LOCAL_TIER_LODGING,
+            None,
+            LOCAL_TIER_NONRESIDENTIAL,
+        )
+        by_group = {}
+        for group, rows in records[records['occupancy_group'].notna()].groupby(
+            'occupancy_group', sort=True
+        ):
+            by_group[group] = {
+                'records': int(rows['local_id'].nunique()),
+                'by_world': {
+                    int(world): {
+                        tier or 'none': int(
+                            (
+                                (rows['world'] == world)
+                                & (
+                                    rows['tier'].isna()
+                                    if tier is None
+                                    else rows['tier'] == tier
+                                )
+                            ).sum()
+                        )
+                        for tier in tiers
+                    }
+                    for world in worlds
+                },
+            }
+
+        # Each building once per world, however many records reached it, where the
+        # world's output holds it.
+        excluded_in = set(zip(exclusions['asset_id'], exclusions['world']))
+        buildings = records.drop_duplicates(['asset_id', 'world'])
+        buildings = buildings[
+            pd.Series(
+                [
+                    (asset_id, world) not in excluded_in
+                    for asset_id, world in zip(
+                        buildings['asset_id'], buildings['world']
+                    )
+                ],
+                index=buildings.index,
+                dtype=bool,
+            )
+        ]
+        units = {
+            int(world): {
+                tier: float(
+                    pd.to_numeric(
+                        buildings.loc[
+                            (buildings['world'] == world)
+                            & (buildings['tier'] == tier),
+                            'units',
+                        ]
+                    ).sum()
+                )
+                for tier in (LOCAL_TIER_HOUSING, LOCAL_TIER_LODGING)
+            }
+            for world in worlds
+        }
+
+        heights = counted[['local_id', 'asset_id']].merge(
+            local['heights'], on='asset_id'
+        )
+        values = local['values'][
+            local['values']['local_id'].isin(counted['local_id'])
+        ]
+        by_feature = {}
+        for feature, rows in values.groupby('feature', sort=True):
+            gone = rows['local_id'].isin(dropped['local_id'])
+            aside = rows['set_aside'].isin([True])
+            withheld = rows['withheld'].isin([True])
+            by_feature[feature] = {
+                'given': len(rows),
+                'kept': int((~(gone | aside | withheld)).sum()),
+                'dropped': int(gone.sum()),
+                'set_aside': int(aside.sum()),
+                'withheld': int(withheld.sum()),
+                'nsi_equal': int((rows['nsi'] == LOCAL_NSI_EQUAL).sum()),
+                'nsi_differs': int((rows['nsi'] == LOCAL_NSI_DIFFERS).sum()),
+            }
+
+        points = local['nsi']
+        placement = points['placement']
+        compatible = placement == LOCAL_PLACEMENT_COMPATIBLE
+        nsi = {
+            name: {
+                'points': int(mask.sum()),
+                'units': float(pd.to_numeric(points.loc[mask, 'units']).sum()),
+            }
+            for name, mask in (
+                ('compatible', compatible),
+                ('compatible_local', compatible & points['local'].isin([True])),
+                ('masked', placement == LOCAL_PLACEMENT_MASKED),
+                ('unlinked', placement == LOCAL_PLACEMENT_UNLINKED),
+            )
+        }
+        footprints = local['footprints']
+        return {
+            'sources': [dict(source) for source in local['sources']],
+            'footprints': {
+                'kept': footprints['kept'],
+                'removed': {key: footprints[key] for key in LOCAL_REMOVED_BY},
+                'remainders': footprints['remainders'],
+            }
+            if footprints
+            else {},
+            'nsi': nsi,
+            'records': len(counted),
+            'match': dict(sorted(Counter(counted['match']).items())),
+            'rekeyed': int(counted['rekeyed'].sum()),
+            'claims': int(counted['claim'].sum()),
+            'masked_nsi': int(counted['masked_nsi'].sum()),
+            'states_no_use': int((~counted['states_use']).sum()),
+            'dropped': {
+                'total': int(dropped['local_id'].nunique()),
+                'states_use': int(
+                    dropped.loc[dropped['states_use'], 'local_id'].nunique()
+                ),
+                'by_detail': dict(
+                    sorted(
+                        Counter(
+                            dropped.drop_duplicates(['local_id', 'detail'])['detail']
+                        ).items()
+                    )
+                ),
+            },
+            'excluded': {'every': every, 'some': some, 'by_stage': by_stage},
+            'by_group': by_group,
+            'units': units,
+            'heights': {
+                'given': int(heights['local_id'].nunique()),
+                'stories': int(
+                    heights.loc[heights['stories'].notna(), 'local_id'].nunique()
+                ),
+                'written': int(
+                    heights.loc[
+                        heights['written'].isin([True]), 'local_id'
+                    ].nunique()
+                ),
+                'replaced_nsi': int(
+                    heights.loc[
+                        heights['replaced'] == LOCAL_REPLACED_NSI, 'local_id'
+                    ].nunique()
+                ),
+            },
+            'values': by_feature,
+        }
 
     def _select_inside(
         self, frame: pd.DataFrame, *, keep_outside: bool

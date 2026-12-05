@@ -481,6 +481,42 @@ rows. Its keys are these:
   footprint height. The others took a story count as a building without one does. A
   building whose NSI story count its local height replaced is not counted, whatever
   that story count.
+- ``local``, only after ``set_local``, with which a caller hands the report what
+  became of the records of a local inventory. It counts the records of the assets the
+  summary reads, and holds:
+
+  - ``sources`` and ``footprints``: the records of each source kept in the area
+    compiled and read outside it, and the footprints kept, removed for the local
+    polygons in each way, and returned from cut outlines, as the caller gave them
+  - ``records``: the records counted
+  - ``rekeyed``: the records that took a new id
+  - ``claims``: the records that the unit budget holds as a claim in a world read
+  - ``masked_nsi``: the records whose footprint had an NSI point masked
+  - ``states_no_use``: the records that state no use
+  - ``match``: the records by how they found their footprint
+  - ``dropped``: the records dropped, by the ``detail`` of their exclusion row, and
+    those of them that state a use
+  - ``excluded``: the records excluded in every world and in some, by stage and
+    category
+  - ``by_group``: for the records without an occupancy class, by their occupancy
+    group (``OccupancyGroup``, the use a record states without an occupancy class:
+    ``HOUSING``, ``RES4``, ``RES5``, ``RES6`` or ``NONRESIDENTIAL``), how many end
+    each world with a housing, lodging (``RES4`` to ``RES6``) or nonresidential
+    occupancy class, or with none, counting a record whether or not its building is
+    excluded in that world (``excluded`` counts those records)
+  - ``units``: per world, the housing units of the records' buildings not excluded
+    in that world, and, apart, the rooms and beds of lodging, which are not housing
+    units
+  - ``nsi``: the NSI points of the whole area linked to a footprint of the same tier
+    (housing, lodging or nonresidential) or to one without a local use, those of them
+    on a local footprint, the points masked by a local footprint of another tier, and
+    the unlinked points, each with their housing units
+  - ``heights``: the local heights given, those that gave a story count, those whose
+    story count became the building's and those whose story count replaced NSI's
+  - ``values``: per feature (occupancy class, unit count, story count, building type
+    and the other output features), the local values given, kept, dropped, set aside
+    and withheld, and how many equal NSI's value of the same building or differ from
+    it
 
 Counts are keyed in sorted order. ``save`` writes a setting or a schema
 check result that JSON cannot hold as its ``str`` text, and JSON writes the
