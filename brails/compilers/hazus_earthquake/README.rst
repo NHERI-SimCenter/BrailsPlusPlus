@@ -917,16 +917,16 @@ polygon that encloses an area, or with a polygon that is not valid, such as one 
 outline crosses itself or is not closed, and two records whose outlines are equal. A
 record built as an ``Asset`` with vertices outside longitude and latitude holds no
 coordinates and is refused as one without a polygon. In both readings it refuses a
-local inventory that holds an ``OccupancyClass`` of ``RES``, ``NONRES``, ``HOUSING``
-or ``NONRESIDENTIAL``, an ``OccupancyGroup`` outside its five values or one that
-contradicts the record's occupancy class, a story count or unit count that is not a
-whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is neither true nor
-false, or a unit count outside the range of its housing occupancy class. Each message
-says why the local inventory is refused. The compiler repairs no record.
-``from_place`` keeps the records of each source whose outline has its centroid in the
-area read, and only then checks them, so no check reaches a record whose centroid
-lies outside it. A polygon whose outline crosses itself can have its centroid outside
-the area read while the outline lies in it, and it is then left out without a word.
+local inventory that holds an ``OccupancyClass`` that the Hazus tables do not hold,
+an ``OccupancyGroup`` outside its five values or one that contradicts the record's
+occupancy class, a story count or unit count that is not a whole number of 1 or more,
+a ``NumberOfUnitsIsMinimum`` that is neither true nor false, or a unit count outside
+the range of its housing occupancy class. Each message says why the local inventory
+is refused. The compiler repairs no record. ``from_place`` keeps the records of each
+source whose outline has its centroid in the area read, and only then checks them, so
+no check reaches a record whose centroid lies outside it. A polygon whose outline
+crosses itself can have its centroid outside the area read while the outline lies in
+it, and it is then left out without a word.
 
 Some local values act on more than their own feature:
 

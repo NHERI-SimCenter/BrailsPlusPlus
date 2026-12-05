@@ -54,6 +54,9 @@ from brails.constants import (
     UNITS_IS_MINIMUM_KEY,
     UNITS_KEY,
 )
+from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
+    get_hazus_base_replacement_cost,
+)
 from brails.types.asset_inventory import Asset, AssetInventory
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
     FOOTPRINTS,
@@ -152,6 +155,34 @@ def test_group_as_class(*, polygons: bool) -> None:
     with pytest.raises(ValueError, match='not an occupancy class') as refusal:
         COMPILER._check_inputs(with_local(records, polygons=polygons))
     assert all(str(refusal.value).count(repr(value)) == 1 for value in values)
+
+
+@pytest.mark.parametrize('polygons', [False, True])
+def test_class_the_tables_lack(*, polygons: bool) -> None:
+    """An OccupancyClass the Hazus tables do not hold is refused and named once."""
+    values = ['res1', 'RES 1', 'COM11']
+    records = {f'h0{n}': {OCCUPANCY_KEY: value} for n, value in enumerate(values, 1)}
+    records['h04'] = {OCCUPANCY_KEY: 'COM11'}
+    with pytest.raises(ValueError, match='not an occupancy class') as refusal:
+        COMPILER._check_inputs(with_local(records, polygons=polygons))
+    assert all(str(refusal.value).count(repr(value)) == 1 for value in values)
+
+
+@pytest.mark.parametrize(
+    'occupancy', [*get_hazus_base_replacement_cost()[0], 'RES3']
+)
+def test_class_of_the_tables(occupancy: str) -> None:
+    """Every occupancy class of the Hazus tables, and the bare RES3, passes."""
+    COMPILER._check_inputs(with_local({'h01': {OCCUPANCY_KEY: occupancy}}))
+
+
+def test_class_the_tables_lack_with_a_group() -> None:
+    """An occupancy class the tables lack is refused, not its occupancy group."""
+    inputs = with_local(
+        {'h01': {OCCUPANCY_KEY: 'res1', OCCUPANCY_GROUP_KEY: 'HOUSING'}}
+    )
+    with pytest.raises(ValueError, match="not an occupancy class.*'res1'"):
+        COMPILER._check_inputs(inputs)
 
 
 @pytest.mark.parametrize(

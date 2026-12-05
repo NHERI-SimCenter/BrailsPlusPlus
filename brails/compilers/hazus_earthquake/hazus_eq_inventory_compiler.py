@@ -188,6 +188,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_eq_structure_type_inferer im
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     WEST_COAST,
+    get_hazus_base_replacement_cost,
     get_hazus_general_type_membership,
     get_hazus_height_classes_by_type,
     get_hazus_state_region_mapping,
@@ -266,6 +267,7 @@ from brails.utils.unit_count_rules import (
     HOUSING_CLASSES,
     HOUSING_GROUP,
     LODGING_CLASSES,
+    MULTI_FAMILY_CLASS,
     NONRESIDENTIAL_GROUP,
     OCCUPANCY_GROUPS,
     UNIT_COUNT_CLASSES,
@@ -2968,10 +2970,10 @@ class HazusEQInventoryCompiler:
             ValueError:
                 If the local inventory is given with ``merge_stacked``, or if it
                 holds more than one possible world, a feature of
-                :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` of ``RES``,
-                ``NONRES``, ``HOUSING`` or ``NONRESIDENTIAL``, an ``OccupancyGroup``
-                outside :data:`OCCUPANCY_GROUPS` or one that contradicts the
-                record's ``OccupancyClass``, a story count or unit count that is not
+                :data:`RESERVED_LOCAL_FEATURES`, an ``OccupancyClass`` that the
+                Hazus tables do not hold, an ``OccupancyGroup`` outside
+                :data:`OCCUPANCY_GROUPS` or one that contradicts the record's
+                ``OccupancyClass``, a story count or unit count that is not
                 a whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is not
                 a bool, or a unit count outside the range of its housing occupancy
                 class; if, read by the ids of the footprints, it holds a record whose
@@ -3015,11 +3017,13 @@ class HazusEQInventoryCompiler:
             )
             raise ValueError(msg)
 
+        # The classes of the Hazus replacement cost table, and the bare RES3.
+        classes = (*get_hazus_base_replacement_cost()[0], MULTI_FAMILY_CLASS)
         not_classes = [
             asset.features[OCCUPANCY_KEY]
             for _, asset in records
-            if asset.features.get(OCCUPANCY_KEY)
-            in ('RES', 'NONRES', HOUSING_GROUP, NONRESIDENTIAL_GROUP)
+            if not is_missing_value(asset.features.get(OCCUPANCY_KEY))
+            and asset.features[OCCUPANCY_KEY] not in classes
         ]
         if not_classes:
             msg = (
