@@ -54,6 +54,7 @@ import pandas as pd
 from sklearn.neighbors import BallTree
 
 from brails.constants import (
+    AREA_FROM_CALLER,
     AREA_FROM_GROSS_AREA,
     AREA_FROM_PLAN_AREA,
     AREA_FROM_STORIES,
@@ -72,11 +73,14 @@ from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
 from brails.utils.source_updates import WITHHELD_COLUMNS
 from brails.utils.unit_converter import UNIT_TO_METER
 from brails.utils.unit_count_rules import (
+    MIN_UNIT_AREA_SQFT,
     UNIT_COUNT_CLASSES,
     UNIT_MIDPOINTS,
     WHOLE_UNIT_MIDPOINTS,
+    stated_number,
     unit_contribution,
     unit_range,
+    whole_number,
 )
 from brails.utils.world_values import collapse_realizations
 
@@ -358,6 +362,7 @@ class _BudgetSite(NamedTuple):
             The whole number of units the gross area holds.
         gross_source (str):
             Where the gross area comes from:
+            :data:`~brails.constants.AREA_FROM_CALLER`,
             :data:`~brails.constants.AREA_FROM_GROSS_AREA`,
             :data:`~brails.constants.AREA_FROM_STORIES` or
             :data:`~brails.constants.AREA_FROM_PLAN_AREA`.
@@ -448,8 +453,10 @@ class ACSUnitBudget:
     class of :data:`BIN_CLASSES`, drops the small targets left and passes the others
     on as nonresidential. No dwelling holds more units than its capacity, the units
     its gross area holds at :attr:`min_unit_area_sqft` square feet per unit, and no
-    claim more than its capacity or its least unit count, whichever is larger. The
-    README beside this module states the method, the tables and the defaults.
+    claim more than its capacity or its least unit count, whichever is larger. A
+    caller may give the gross areas of footprints, which then replace the areas the
+    budget reads from their features. The README beside this module states the
+    method, the tables and the defaults.
 
     The counts are those of the whole block group, so the footprints of a block group
     must be passed whole.
@@ -469,7 +476,7 @@ class ACSUnitBudget:
         threshold_sqft: float = 1000.0,
         mh_park_radius_m: float = DEFAULT_MH_PARK_RADIUS_M,
         moe_factor: float = 2.0,
-        min_unit_area_sqft: float = 300.0,
+        min_unit_area_sqft: float = MIN_UNIT_AREA_SQFT,
         drop_without_acs: bool = False,
         per_bin: bool = False,
         mh_min_area_sqft: float = DEFAULT_MIN_AREA_SQFT,
@@ -592,6 +599,8 @@ class ACSUnitBudget:
         claims: Mapping[Hashable, UnitClaim] | None = None,
         priority: Collection[Hashable] = (),
         nonresidential: Collection[Hashable] = (),
+        world: int | None = None,
+        gross_areas: Mapping[Hashable, float] | None = None,
     ) -> UnitBudgetResult:
         """
         Allocate the budgets of the block groups the footprints lie in.
@@ -625,6 +634,19 @@ class ACSUnitBudget:
             nonresidential (Collection[Hashable], optional):
                 The targets that never become dwellings or mobile homes, which are
                 passed on as nonresidential and never dropped. Empty by default.
+            world (int, optional):
+                The index of a single world for the call to compute alone, with
+                ``n_worlds`` left at 1. The imputed values, the withheld rows, the
+                residential status, the dropped and passed-on targets, the log and
+                the diagnostic rows are then those of that world in a call over more
+                worlds, and the gaps are that world's alone. The diagnostic rows
+                carry this index in their column ``world``. ``None``, the default,
+                computes worlds 0 to ``n_worlds - 1``.
+            gross_areas (Mapping[Hashable, float], optional):
+                The gross areas in square feet of footprints of either inventory,
+                which replace the areas read from their features, for their capacity
+                and for their weight in each world's order. ``None``, the default,
+                names none.
 
         Returns:
             UnitBudgetResult:
@@ -632,15 +654,18 @@ class ACSUnitBudget:
 
         Raises:
             ValueError:
-                If ``n_worlds`` is below 1, an inventory holds more than one possible
-                world, the two inventories share an asset, a claim names an asset
-                that is not a reached footprint, a claim's occupancy classes are
-                neither values of :data:`BIN_CLASSES` nor :data:`MOBILE_HOME_CLASS`
-                alone, a claim's ``least`` is not an integer of at least 1,
-                a :data:`MOBILE_HOME_CLASS` claim's ``least`` is above 1,
-                ``priority`` or ``nonresidential`` names an asset that is not a
-                target, ``priority`` and ``nonresidential`` share an asset, or a
-                footprint's coordinates are not a footprint
+                If ``n_worlds`` is not a whole number of one or more, ``world`` is
+                not a whole number of zero or more or is given with ``n_worlds``
+                other than 1, an inventory holds more than one possible world, the
+                two inventories share an asset, ``gross_areas`` names an asset of
+                neither inventory or gives an area that is not a finite number above
+                zero, a claim names an asset that is not a reached footprint, a
+                claim's occupancy classes are neither values of :data:`BIN_CLASSES`
+                nor :data:`MOBILE_HOME_CLASS` alone, a claim's ``least`` is not an
+                integer of at least 1, a :data:`MOBILE_HOME_CLASS` claim's ``least``
+                is above 1, ``priority`` or ``nonresidential`` names an asset that is
+                not a target, ``priority`` and ``nonresidential`` share an asset, or
+                a footprint's coordinates are not a footprint
                 :meth:`AssetInventory.has_area` reads.
 
         Warns:
@@ -649,9 +674,25 @@ class ACSUnitBudget:
                 no dwelling with room or claims hold units beyond the census, unless
                 the budget was built with ``warn_gaps=False``.
         """
-        if n_worlds < 1:
-            msg = 'n_worlds must be at least 1.'
+        count = whole_number(n_worlds)
+        if count is None or count < 1:
+            msg = (
+                f'n_worlds must be a whole number of one or more, not {n_worlds!r}.'
+            )
             raise ValueError(msg)
+        if world is not None:
+            index = whole_number(world)
+            if index is None or index < 0:
+                msg = f'world must be a whole number of zero or more, not {world!r}.'
+                raise ValueError(msg)
+            if count != 1:
+                msg = (
+                    'A call for one world computes that world alone, so n_worlds '
+                    f'must be 1, not {n_worlds}.'
+                )
+                raise ValueError(msg)
+            world = index
+        n_worlds = count
         for name, inventory in (('targets', targets), ('reached', reached)):
             if inventory.n_pw != 1:
                 msg = f'The {name} inventory must hold one possible world.'
@@ -722,19 +763,41 @@ class ACSUnitBudget:
         if both:
             msg = f'priority and nonresidential share assets: {both[:10]}.'
             raise ValueError(msg)
+        areas = dict(gross_areas or {})
+        unknown = sorted(
+            (
+                a
+                for a in areas
+                if a not in targets.inventory and a not in reached.inventory
+            ),
+            key=str,
+        )
+        if unknown:
+            msg = (
+                'gross_areas names assets that are neither targets nor reached '
+                f'footprints: {unknown[:10]}.'
+            )
+            raise ValueError(msg)
+        for asset_id, area in areas.items():
+            if stated_number(area) is None or area <= 0:
+                msg = (
+                    f'The gross area given for {asset_id!r} is {area!r}, not a '
+                    'finite number above zero.'
+                )
+                raise ValueError(msg)
 
-        target_sites = self._sites(targets)
+        target_sites = self._sites(targets, areas)
         call = _BudgetCall(
             reached,
             target_sites,
-            self._sites(reached),
+            self._sites(reached, areas),
             self._chances(targets, reached, target_sites, claims, nonresidential),
             relabel_sources,
             claims,
             drawn,
             priority,
             nonresidential,
-            _BudgetAllocation(n_worlds),
+            _BudgetAllocation(n_worlds, 0 if world is None else int(world)),
         )
         for group in self._groups(call):
             self._settle_claims(call, group)
@@ -787,7 +850,9 @@ class ACSUnitBudget:
     # ------------------------------------------------------------------
     # Inputs
 
-    def _sites(self, inventory: AssetInventory) -> dict[Hashable, _BudgetSite]:
+    def _sites(
+        self, inventory: AssetInventory, gross_areas: Mapping[Hashable, float]
+    ) -> dict[Hashable, _BudgetSite]:
         """
         Locate and measure every asset.
 
@@ -797,6 +862,10 @@ class ACSUnitBudget:
         Args:
             inventory (AssetInventory):
                 The assets.
+            gross_areas (Mapping[Hashable, float]):
+                The gross areas in square feet the caller gives, which replace the
+                areas read from the assets' features, for the capacity and for the
+                weight in each world's order.
 
         Returns:
             dict[Hashable, _BudgetSite]:
@@ -829,12 +898,7 @@ class ACSUnitBudget:
             held = {
                 key: float(value)
                 for key in (GROSS_AREA_KEY, STORIES_KEY)
-                if isinstance(
-                    value := asset.features.get(key),
-                    (int, float, np.integer, np.floating),
-                )
-                and not isinstance(value, bool)
-                and math.isfinite(value)
+                if (value := stated_number(asset.features.get(key))) is not None
                 and value > 0
             }
             stories = None if GROSS_AREA_KEY in held else held.get(STORIES_KEY)
@@ -848,6 +912,9 @@ class ACSUnitBudget:
                 if stories is None
                 else AREA_FROM_STORIES
             )
+            if asset_id in gross_areas:
+                stories, gross_sqft = None, float(gross_areas[asset_id])
+                source = AREA_FROM_CALLER
             sites[asset_id] = _BudgetSite(
                 area,
                 block_group,
@@ -1393,7 +1460,7 @@ class ACSUnitBudget:
                     keys,
                     seed=self.seed,
                     purpose=PURPOSE_UNIT_BUDGET,
-                    world=world,
+                    world=state.first_world + world,
                 )
                 areas = np.array([sites[a].gross_m2 for a in ids])
                 with np.errstate(divide='ignore'):
@@ -1652,6 +1719,9 @@ class _BudgetAllocation:
     Attributes:
         n_worlds (int):
             The number of worlds.
+        first_world (int):
+            The index of the first world, which keys its order and labels its
+            diagnostic rows.
         classes (dict):
             Per asset given an occupancy class, the occupancy class per world.
         units (dict):
@@ -1666,15 +1736,19 @@ class _BudgetAllocation:
     names.
     """
 
-    def __init__(self, n_worlds: int) -> None:
+    def __init__(self, n_worlds: int, first_world: int) -> None:
         """
         Start an empty allocation.
 
         Args:
             n_worlds (int):
                 The number of worlds.
+            first_world (int):
+                The index the first world takes, which keys its order and labels its
+                diagnostic rows.
         """
         self.n_worlds = n_worlds
+        self.first_world = first_world
         self.class_kept: set = set()
         self.classes: dict[Hashable, list] = {}
         self.units: dict[Hashable, list] = {}
@@ -1894,7 +1968,9 @@ class _BudgetAllocation:
         """
         lower = estimate - factor * margin
         upper = estimate + factor * margin
-        for world, (generated, reserved, beyond) in enumerate(placed):
+        for world, (generated, reserved, beyond) in enumerate(
+            placed, start=self.first_world
+        ):
             total = reached_units + generated + reserved + beyond
             values = (
                 block_group,

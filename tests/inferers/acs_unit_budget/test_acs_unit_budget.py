@@ -46,6 +46,8 @@ import pandas as pd
 import pytest
 
 from brails.constants import (
+    AREA_FROM_CALLER,
+    AREA_FROM_GROSS_AREA,
     BLOCK_GROUP_KEY,
     DEFAULT_MIN_AREA_SQFT,
     GROSS_AREA_KEY,
@@ -541,6 +543,114 @@ class TestCandidacy:
         assert log.loc['t6', 'rank'] == 2
         assert log.loc['b1', 'probability'] == 0.0
         assert log.loc['b1', 'rank'] > log.loc['t0', 'rank']
+
+
+class TestOneWorld:
+    """A call for one world gives that world of a call over several, but the gaps."""
+
+    @pytest.mark.parametrize('fixture', ['main', 'claims', 0, 1, 2])
+    def test_equals_that_world_of_several(self, fixture: str | int) -> None:
+        """allocate(world=w) gives every part of world w of a call but the gaps."""
+        if fixture == 'main':
+            rows, mh_parks, targets, reached = scene()
+            options: dict[str, Any] = {'relabel_sources': RELABEL}
+        elif fixture == 'claims':
+            # Two RES3C claims in a residual of 9: which one takes 9 varies by world.
+            rows, mh_parks = table({BG_A: {'006': (9, 2)}}), []
+            targets = inventory({})
+            reached = inventory(
+                {a: build_footprint(100 * i, 0, 3000.0) for i, a in enumerate('ab')}
+            )
+            options = {'claims': {a: UnitClaim(('RES3C',)) for a in 'ab'}}
+        else:
+            rows, mh_parks, targets, reached = random_scene(random.Random(fixture))
+            options = {}
+        allocate = budget(rows, mh_parks).allocate
+        several = allocate(targets, reached, n_worlds=6, **options)
+        in_several = features_of(several.imputed)
+        if isinstance(fixture, str):
+            assert any(
+                isinstance(value, list)
+                for features in in_several.values()
+                for value in features.values()
+            )
+        for world in range(6):
+            one = allocate(targets, reached, world=world, **options)
+            assert one.imputed.n_pw == 1
+            assert features_of(one.imputed) == {
+                asset_id: {key: world_value(v, world) for key, v in features.items()}
+                for asset_id, features in in_several.items()
+            }
+            pd.testing.assert_frame_equal(one.withheld, several.withheld)
+            assert one.residential == several.residential
+            assert one.dropped == several.dropped
+            assert one.nonresidential == several.nonresidential
+            pd.testing.assert_frame_equal(one.log, several.log)
+            assert one.seed == several.seed
+            rows_of_world = several.diagnostic[several.diagnostic['world'] == world]
+            pd.testing.assert_frame_equal(
+                one.diagnostic, rows_of_world.reset_index(drop=True)
+            )
+
+    def test_gaps_of_that_world_alone(self) -> None:
+        """One world's gaps are its alone, and their largest are the call's."""
+        rows = table({BG_A: {'006': (9, 2)}})
+        # Capacities of 6 and 30 units.
+        reached = inventory(
+            {
+                'a': build_footprint(0, 0, 1800.0),
+                'b': build_footprint(100, 0, 9000.0),
+            }
+        )
+        claims = {a: UnitClaim(('RES3C',)) for a in 'ab'}
+        allocate = budget(rows, [], warn_gaps=False).allocate
+        several = gap_kinds(
+            allocate(inventory({}), reached, n_worlds=8, claims=claims)
+        )
+        each = [
+            gap_kinds(allocate(inventory({}), reached, world=w, claims=claims))
+            for w in range(8)
+        ]
+        assert any(gaps != several for gaps in each)
+        assert several == {
+            key: tuple(
+                max(gaps.get(key, (0, 0))[i] for gaps in each) for i in range(2)
+            )
+            for key in set().union(*each)
+        }
+
+    @pytest.mark.parametrize(
+        ('world', 'n_worlds', 'match'),
+        [
+            (1, 2, 'n_worlds must be 1'),
+            (-1, 1, 'whole number of zero or more'),
+            (True, 1, 'whole number of zero or more'),
+            (1.5, 1, 'whole number of zero or more'),
+            (None, 2.5, 'whole number of one or more'),
+            (None, True, 'whole number of one or more'),
+        ],
+    )
+    def test_refused(self, world: Any, n_worlds: Any, match: str) -> None:
+        """A world or world count that is not whole, or both given, raises."""
+        rows, mh_parks, targets, reached = scene()
+        with pytest.raises(ValueError, match=match):
+            budget(rows, mh_parks).allocate(
+                targets, reached, n_worlds=n_worlds, world=world
+            )
+
+    @pytest.mark.parametrize(
+        ('given', 'read'),
+        [({'n_worlds': 2.0}, {'n_worlds': 2}), ({'world': 1.0}, {'world': 1})],
+    )
+    def test_whole_floats_are_taken(
+        self, given: dict[str, Any], read: dict[str, Any]
+    ) -> None:
+        """A world count or world of 2.0 or 1.0 is read as 2 or 1."""
+        rows, mh_parks, targets, reached = scene()
+        allocate = budget(rows, mh_parks).allocate
+        assert features_of(allocate(targets, reached, **given).imputed) == (
+            features_of(allocate(targets, reached, **read).imputed)
+        )
 
 
 class TestDropped:
@@ -1149,6 +1259,51 @@ class TestCapacity:
         area = log.loc['z', 'plan_area_sqft']
         assert log.loc['z', 'capacity'] == math.floor(area * 3 / 300)
 
+    def test_gross_area_given(self) -> None:
+        """A gross area the caller gives sets the capacity in place of GrossArea."""
+        rows = table({BG_A: {'002': (1, 1), '006': (9, 2)}})
+        targets = inventory(
+            {
+                'g': asset(0, 0, **in_bg(**{GROSS_AREA_KEY: 30000.0, STORIES: 3})),
+                'z': asset(100, 0, **in_bg(**{GROSS_AREA_KEY: 30000.0})),
+            }
+        )
+        reached = inventory({'c': build_footprint(200, 0, 9000.0)})
+        log = (
+            budget(rows, [])
+            .allocate(
+                targets,
+                reached,
+                claims={'c': UnitClaim(('RES3C',))},
+                gross_areas={'g': 3000.0, 'c': 900.0},
+            )
+            .log.set_index('asset_id')
+        )
+        assert log.loc['g', 'capacity'] == 10
+        assert log.loc['g', 'gross_area_source'] == AREA_FROM_CALLER
+        assert math.isnan(log.loc['g', 'stories'])
+        assert log.loc['z', 'capacity'] == 100
+        assert log.loc['z', 'gross_area_source'] == AREA_FROM_GROSS_AREA
+        assert log.loc['c', 'capacity'] == 3
+        assert log.loc['c', 'gross_area_source'] == AREA_FROM_CALLER
+
+    @pytest.mark.parametrize(
+        ('gross_areas', 'match'),
+        [
+            ({'t0': 0.0}, 'not a finite number above zero'),
+            ({'t0': math.nan}, 'not a finite number above zero'),
+            ({'t0': True}, 'not a finite number above zero'),
+            ({'nowhere': 3000.0}, 'neither targets nor reached'),
+        ],
+    )
+    def test_gross_area_refused(self, gross_areas: dict, match: str) -> None:
+        """A given gross area not above zero, or of no footprint, raises."""
+        rows, mh_parks, targets, reached = scene()
+        with pytest.raises(ValueError, match=match):
+            budget(rows, mh_parks).allocate(
+                targets, reached, gross_areas=gross_areas
+            )
+
     def test_reservation_by_capacity(self) -> None:
         """A large bin goes to a footprint that holds it, not the higher-ranked."""
         rows = table({BG_A: {'002': (4, 1), '008': (25, 5)}})
@@ -1240,6 +1395,25 @@ class TestCapacityOrder:
         tall = features_of(result.imputed)['tall'][OCC]
         # The tall footprint goes first with chance 10 / 11 per world.
         assert sum(occupancy == 'RES3C' for occupancy in tall) >= 32
+
+    def test_order_weights_a_given_gross_area(self) -> None:
+        """A gross area the caller gives weights the order, not the stories."""
+        rows = table({BG_A: {'002': (1, 1), '006': (7, 2)}})
+        targets = inventory(
+            {
+                'tall': asset(0, 0, 14.0, **in_bg(**{STORIES: 10})),
+                'low': empty(100, 0, 14),
+            }
+        )
+        # Both still have room for the 7 units, and low now has the larger area.
+        result = budget(rows, []).allocate(
+            targets,
+            inventory({}),
+            n_worlds=40,
+            gross_areas={'tall': 2200.0, 'low': 22000.0},
+        )
+        low = features_of(result.imputed)['low'][OCC]
+        assert sum(occupancy == 'RES3C' for occupancy in low) >= 32
 
     def test_mobile_home_needs_capacity(self) -> None:
         """A target too small for one unit does not become a mobile home."""

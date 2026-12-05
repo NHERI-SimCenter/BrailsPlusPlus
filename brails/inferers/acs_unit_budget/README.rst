@@ -45,7 +45,8 @@ gives each target the probability that it holds housing (step 1). ``targets`` an
 (``RES1``) footprints that the budget may make mobile homes, each with the label of
 the source whose record gives the footprint its occupancy class, such as an
 assessor's roll (step 2). The sections "Claims" and "Targets a caller names" explain
-``claims``, ``priority`` and ``nonresidential``.
+``claims``, ``priority`` and ``nonresidential``, and the sections "Possible worlds"
+and "Scope" explain ``world`` and ``gross_areas``.
 
 In each world, ``result.imputed`` gives the occupancy classes and unit counts the
 budget sets on dwellings, mobile homes and claims. ``result.dropped`` and
@@ -131,10 +132,11 @@ Step 1: measuring the footprints
 
 A footprint's gross area is its ``GrossArea`` in square feet where that is positive,
 otherwise its plan area times its story count, ``NumberOfStories``, where that is
-positive, and otherwise its plan area alone. Its capacity is its gross area divided
-by ``min_unit_area_sqft``, rounded down. The budget also measures the great-circle
-distance in meters from the footprint's centroid to the nearest mobile-home park
-point.
+positive, and otherwise its plan area alone. Where the caller gives a footprint's
+gross area in ``gross_areas``, the budget takes that area instead. A footprint's
+capacity is its gross area divided by ``min_unit_area_sqft``, rounded down. The
+budget also measures the great-circle distance in meters from the footprint's
+centroid to the nearest mobile-home park point.
 
 For example, a footprint of 2,000 sq ft of plan area with a story count of 3 and no
 ``GrossArea`` has a gross area of 6,000 sq ft and, at the default 300 sq ft per unit,
@@ -423,6 +425,11 @@ the worlds. The order is drawn from uniform random numbers keyed by each footpri
 id, the seed and the world, so the same inputs and seed give the same worlds,
 whatever the order of the inventories.
 
+With ``world``, a call computes one world alone. Every part of its result but the
+gaps is that of the world in a call over several worlds, and the gaps are that
+world's alone. A caller whose gross areas differ by world can therefore call the
+budget once per world, and the dwellings can then differ by world as well.
+
 Scope
 -----
 
@@ -462,7 +469,10 @@ capacity and guards against placing more units in a building than its gross area
 hold. Gross area includes walls, corridors and shared space, so the value is meant to
 rule out only implausible densities. The budget reads a footprint's gross area from
 its ``GrossArea`` feature, in square feet. The NSI footprint join writes that feature
-from NSI records, and any other source of gross areas can supply it. A footprint with
-neither ``GrossArea`` nor a story count counts as one story, which errs toward too
-few units in a tall building rather than too many in a low one. The log's
+from NSI records, and any other source of gross areas can supply it. ``gross_areas``
+lets a caller give the gross area of footprints, which then replaces the area the
+budget reads from their features, both for their capacity and for their weight in
+each world's order (step 5), and the log names its source ``caller``. A footprint
+with neither ``GrossArea`` nor a story count counts as one story, which errs toward
+too few units in a tall building rather than too many in a low one. The log's
 ``gross_area_source`` column shows which footprints this applied to.

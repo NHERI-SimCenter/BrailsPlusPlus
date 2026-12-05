@@ -959,7 +959,7 @@ class TestUnitBudgetGrossArea:
             [],
             imputer=ObservedDonorImputer(seed=1),
         )
-        sites = budget._sites(buildings)
+        sites = budget._sites(buildings, {})
         for asset_id in records:
             area, source_name = footprint_gross_area(
                 asset_id, buildings.inventory[asset_id]
@@ -976,7 +976,7 @@ class TestUnitBudgetGrossArea:
             [],
             imputer=ObservedDonorImputer(seed=1),
         )
-        assert budget._sites(buildings)['g'].gross_source == AREA_FROM_GROSS_AREA
+        assert budget._sites(buildings, {})['g'].gross_source == AREA_FROM_GROSS_AREA
         area, source_name = footprint_gross_area('g', buildings.inventory['g'])
         assert source_name == AREA_FROM_STORIES
         assert area == pytest.approx(plan_sqft(buildings, 'g') * 3)

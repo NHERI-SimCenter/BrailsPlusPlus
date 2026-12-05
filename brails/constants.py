@@ -168,12 +168,14 @@ STORIES_FROM_HEIGHT_KEY = 'StoriesFromHeight'
 
 # Where a building's gross area comes from, as each gross area log records it:
 # its GROSS_AREA_KEY, its plan area times its STORIES_KEY, its plan area as one
-# story, the feature a caller names as holding it, or, for a merged footprint whose
-# parts give different floor counts, the floors of its parts, each counted once.
+# story, the feature a caller names as holding it, the area a caller gives for it,
+# or, for a merged footprint whose parts give different floor counts, the floors of
+# its parts, each counted once.
 AREA_FROM_GROSS_AREA = 'gross_area'
 AREA_FROM_STORIES = 'stories'
 AREA_FROM_PLAN_AREA = 'plan_area'
 AREA_FROM_FEATURE = 'feature'
+AREA_FROM_CALLER = 'caller'
 AREA_FROM_PARTS = 'parts'
 
 # The year of the TIGER/Line release read when no vintage is given.
