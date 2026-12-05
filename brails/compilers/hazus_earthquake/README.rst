@@ -810,9 +810,10 @@ are read by id: each record is keyed by the id of a footprint, and its geometry 
 not read. With ``local_polygons=True`` they are read by polygon: each record is a
 building with its own polygon, the footprint of that building, and the inventory need
 not hold every building of the area, since ``CompilerInputs.footprints`` adds the
-buildings it lacks. The records use the feature names of the compiled inventory, such
-as ``OccupancyClass``, ``NumberOfUnits`` and ``NumberOfStories``, and a record holds
-a feature only where its value is known.
+buildings it lacks. ``from_place`` sets ``local_polygons`` when given ``local``. The
+records use the feature names of the compiled inventory, such as ``OccupancyClass``,
+``NumberOfUnits`` and ``NumberOfStories``, and a record holds a feature only where
+its value is known.
 
 The compiler reads a value that BRAILS++ treats as missing (``None``, NaN, an empty
 string or ``NA``) as no value, and the building then takes the feature from the next
@@ -922,6 +923,10 @@ contradicts the record's occupancy class, a story count or unit count that is no
 whole number of 1 or more, a ``NumberOfUnitsIsMinimum`` that is neither true nor
 false, or a unit count outside the range of its housing occupancy class. Each message
 says why the local inventory is refused. The compiler repairs no record.
+``from_place`` keeps the records of each source whose outline has its centroid in the
+area read, and only then checks them, so no check reaches a record whose centroid
+lies outside it. A polygon whose outline crosses itself can have its centroid outside
+the area read while the outline lies in it, and it is then left out without a word.
 
 Some local values act on more than their own feature:
 
@@ -969,7 +974,8 @@ These limits hold:
   which no earlier step excluded it.
 - The compiler refuses a local inventory when the run merges stacked footprints,
   since the stacked-footprint merge would re-key the footprints after the local
-  records are keyed to them.
+  records are keyed to them. Given ``local``, ``from_place`` asks for no merge,
+  which a compiler built with ``merge_stacked=True`` overrides.
 - A local ``PlanArea`` is written as the output's ``PlanArea``, while ``s12``
   computes the gross area from the footprint's outline. A local ``Excluded``
   is overwritten by ``s15``.
@@ -1044,20 +1050,28 @@ first:
 3. It widens the place, together with the block groups with land that overlap it, by
    ``buffer_m``, and refuses that area read where it intersects more than
    ``max_block_groups`` block groups.
-4. It reads the Overture footprints of the area read once, keyed by geohash. The
+4. Given ``local``, one or several inventories or GeoJSON files, it cuts each source
+   to the area read on its own, reading each file once. It refuses an id found in
+   two sources and a record of the area read that is not a building with a valid
+   polygon (see "Local inputs"). A source that is neither an inventory nor a path,
+   and a path that is not a file, are refused before the Census API key is checked.
+5. It reads the Overture footprints of the area read once, keyed by geohash. The
    place and the block groups that hold a footprint inside it, widened by
    ``buffer_m``, make the area compiled. Footprints outside it are left out, and so
    are those in no block group, with a notice. A notice also names a building inside
-   the place whose block group has no land and may reach past the area read.
-5. It reads the NSI points of the area compiled, widened by ``DEFAULT_JOIN_CAP_M``,
+   the place whose block group has no land and may reach past the area read. Given
+   ``local``, the local records of the area compiled that lie in a block group are
+   kept and combined into one inventory, a notice per source counts them, and the
+   inputs set ``local_polygons``.
+6. It reads the NSI points of the area compiled, widened by ``DEFAULT_JOIN_CAP_M``,
    and asks for them under the SimCenter names.
 
 The inputs carry the boundary, ``buffer_m``, the record of where the boundary comes
-from, the state, ``merge_stacked`` set on, and the notices, which the report lists.
-The census tables and the park points are left for the compiler to read, and the
-block groups are those of the area read. A compiler built without a state or
-``merge_stacked`` applies the inputs'. The docstring of ``compile_place`` states what
-it adds to the two calls.
+from, the state, the area compiled as ``area``, ``merge_stacked`` set on unless
+``local`` is given, and the notices, which the report lists. The census tables and
+the park points are left for the compiler to read, and the block groups are those of
+the area read. A compiler built without a state or ``merge_stacked`` applies the
+inputs'. The docstring of ``compile_place`` states what it adds to the two calls.
 
 The written file
 ----------------

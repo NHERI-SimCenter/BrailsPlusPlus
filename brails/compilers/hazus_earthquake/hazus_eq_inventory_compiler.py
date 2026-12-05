@@ -51,6 +51,7 @@ import json
 import math
 import numbers
 import operator
+import os
 import re
 import secrets
 import time
@@ -253,6 +254,7 @@ from brails.utils.asset_id import (
     assign_free_ranked_id,
 )
 from brails.utils.region_filter import (
+    filter_to_region,
     find_inside,
     read_boundary,
     reference_point,
@@ -273,7 +275,6 @@ from brails.utils.unit_count_rules import (
 from brails.validators.schema_validator import SchemaValidator
 
 if TYPE_CHECKING:
-    import os
     from collections.abc import Hashable, Sequence
 
     from shapely.geometry.base import BaseGeometry
@@ -698,7 +699,18 @@ class CompilerInputs(NamedTuple):
             ids of ``footprints`` and does not read their geometry. ``True`` reads
             each record as a building with its own polygon, a Polygon or
             MultiPolygon in longitude and latitude, which ``compile`` joins with
-            ``footprints``.
+            ``footprints``. :meth:`from_place` sets it when given ``local``.
+        area (shapely.geometry.Polygon | shapely.geometry.MultiPolygon | None):
+            The area compiled, in EPSG:4326, which :meth:`from_place` sets.
+            :func:`~brails.utils.region_filter.filter_to_region` cuts a local
+            inventory to it. ``compile`` does not read it.
+        local_sources (tuple[Mapping[str, object], ...] | None):
+            One mapping per local source :meth:`from_place` read, in the order
+            given: ``source``, the path as given, ``inventory k of the list`` or
+            ``the inventory``; ``kept``, the number of its records kept, those of
+            the area compiled that lie in a block group; and ``outside``, the
+            number of its records in the area read and outside the area compiled.
+            ``compile`` records it among the report's settings.
     """
 
     footprints: AssetInventory
@@ -720,9 +732,11 @@ class CompilerInputs(NamedTuple):
     merge_stacked: bool = False
     notices: tuple[str, ...] = ()
     local_polygons: bool = False
+    area: Polygon | MultiPolygon | None = None
+    local_sources: tuple[Mapping[str, object], ...] | None = None
 
     @classmethod
-    def from_place(
+    def from_place(  # noqa: C901
         cls,
         place: str | RegionBoundary | Polygon | MultiPolygon,
         *,
@@ -732,6 +746,11 @@ class CompilerInputs(NamedTuple):
         block_group_vintage: int = DEFAULT_TIGER_VINTAGE,
         max_block_groups: int | None = DEFAULT_MAX_BLOCK_GROUPS,
         compiler: HazusEQInventoryCompiler | None = None,
+        local: AssetInventory
+        | str
+        | os.PathLike[str]
+        | Sequence[AssetInventory | str | os.PathLike[str]]
+        | None = None,
     ) -> CompilerInputs:
         """
         Gather the inputs of a compilation of a place from its name or boundary.
@@ -743,8 +762,9 @@ class CompilerInputs(NamedTuple):
         buildings, widened by ``buffer_m``. The inputs hold the footprints and NSI
         points of the area compiled and the block groups of the area read, leave the
         census tables and the park points as ``None`` for the compiler to read, and
-        ask it to merge stacked footprints. The NSI points are under the SimCenter
-        names.
+        ask it to merge stacked footprints. Given ``local``, they also hold the local
+        records of the area compiled, read by polygon, and ask for no merge. The NSI
+        points are under the SimCenter names.
 
         Args:
             place (str | RegionBoundary | Polygon | MultiPolygon):
@@ -780,24 +800,39 @@ class CompilerInputs(NamedTuple):
                 are checked against that compiler only; another compiler checks them
                 in ``compile``. ``None``, the default, leaves the check to
                 ``compile``.
+            local (AssetInventory | str | PathLike | list | tuple, optional):
+                A local inventory, the path of a GeoJSON file of one, or a list or
+                tuple of them, such as one file per county. Each source is cut to
+                the area read on its own, so that its records are counted. ``None``,
+                the default, gives no local inventory.
 
         Returns:
             CompilerInputs:
                 The footprints and NSI points of the area compiled, the block groups
                 of the area read, the boundary with ``buffer_m`` and its
-                ``boundary_record``, the state, the Overture release,
-                ``merge_stacked`` set on, and the notices for the report.
+                ``boundary_record``, the state, the Overture release, the area
+                compiled, ``merge_stacked`` set on, and the notices for the report.
+                Given ``local``, the local records of the area compiled that lie in
+                a block group, ``local_polygons`` and ``local_sources`` set, and
+                ``merge_stacked`` set off.
 
         Raises:
             TypeError:
-                If ``place`` is none of the accepted types, or ``buffer_m`` is not a
-                real number.
+                If ``place`` is none of the accepted types, ``buffer_m`` is not a
+                real number, or a source of ``local`` is neither an inventory nor a
+                path, before any request.
+            FileNotFoundError:
+                If a path of ``local`` is not a file, before any request.
             ValueError:
                 If ``buffer_m`` is less than 0 or not finite, or ``overture_options``
-                sets ``'id_scheme'`` or ``'min_area'``; if
-                :func:`~brails.utils.region_filter.resolve_region` or the census
-                lookup refuses the place; if the boundary encloses no area, even as
-                repaired; if no state, or a second state, holds
+                sets ``'id_scheme'`` or ``'min_area'``; if the sources of ``local``
+                hold different numbers of possible worlds or different vector
+                features, or a record id in two of them, or a record of the area read
+                that is not a building with a valid polygon, or as
+                :func:`~brails.utils.region_filter.filter_to_region` refuses a
+                source; if :func:`~brails.utils.region_filter.resolve_region` or the
+                census lookup refuses the place; if the boundary encloses no area,
+                even as repaired; if no state, or a second state, holds
                 :data:`STATE_AREA_SHARE` of a boundary that is not a census one; if
                 the compiler cannot take the place's state, or ``compiler`` was built
                 for another state or has no seismic zone for this one; if the area
@@ -823,6 +858,28 @@ class CompilerInputs(NamedTuple):
                 'overture_options.'
             )
             raise ValueError(msg)
+        listed = isinstance(local, (list, tuple))
+        sources = list(local) if listed else [] if local is None else [local]
+        labels = []
+        for k, source in enumerate(sources, 1):
+            if isinstance(source, (str, os.PathLike)):
+                if not Path(source).is_file():
+                    msg = f'The local source {source} is not a file.'
+                    raise FileNotFoundError(msg)
+                labels.append(str(source))
+            elif isinstance(source, AssetInventory):
+                labels.append(
+                    f'inventory {k} of the list' if listed else 'the inventory'
+                )
+            else:
+                kind = type(source).__name__
+                article = 'an' if kind[0].lower() in 'aeiou' else 'a'
+                msg = (
+                    f'{f"Item {k} of local" if listed else "local"} is {article} '
+                    f'{kind}, which is neither an AssetInventory nor the path of a '
+                    'GeoJSON file.'
+                )
+                raise TypeError(msg)
         # Checked first, so that a missing or refused key stops before a download.
         ACSTableScraper().check_key(DEFAULT_ACS_VINTAGE)
 
@@ -855,6 +912,34 @@ class CompilerInputs(NamedTuple):
                 'max_block_groups=None to compile it, with the memory it needs.'
             )
             raise ValueError(msg)
+        # Each local source is read alone, so that its records can be counted.
+        parts = [filter_to_region(source, reach) for source in sources]
+        worlds = {label: part.n_pw for label, part in zip(labels, parts)}
+        if len(set(worlds.values())) > 1:
+            msg = (
+                'The local sources hold different numbers of possible worlds: '
+                + ', '.join(f'{n} in {label}' for label, n in worlds.items())
+                + '.'
+            )
+            raise ValueError(msg)
+        for label, part in zip(labels, parts):
+            if set(part.vector_features) != set(parts[0].vector_features):
+                msg = (
+                    'The local sources hold different vector features, so their '
+                    f'records cannot be combined: {part.vector_features} in {label} '
+                    f'and {parts[0].vector_features} in {labels[0]}.'
+                )
+                raise ValueError(msg)
+        held = Counter(str(a) for part in parts for a in part.inventory)
+        shared = sorted(key for key, count in held.items() if count > 1)
+        if shared:
+            msg = (
+                f'{len(shared)} local record id(s) are held by records of the area '
+                f'read in two sources or more: {shared[:10]!r}.'
+            )
+            raise ValueError(msg)
+        for part in parts:
+            _check_local_polygons(part.inventory)
 
         scraper = OvertureMapsFootprintScraper(
             {'id_scheme': 'geohash', **(overture_options or {})}
@@ -910,6 +995,41 @@ class CompilerInputs(NamedTuple):
             )
         footprints = AssetInventory()
         footprints.inventory = {a: read[a] for a in compiled.index[~unplaced]}
+        # The local records of the area compiled that lie in a block group.
+        records = AssetInventory()
+        if parts:
+            records.n_pw = parts[0].n_pw
+            records.vector_features = list(parts[0].vector_features)
+            block_group_union = shapely.union_all(
+                block_groups.to_crs(GEOGRAPHIC_CRS).geometry
+            )
+        local_sources = []
+        no_block_group = 0
+        for label, part in zip(labels, parts):
+            inside = find_inside(part.inventory, area)
+            kept = find_inside(
+                {a: part.inventory[a] for a in inside}, block_group_union
+            )
+            records.inventory.update((a, part.inventory[a]) for a in kept)
+            no_block_group += len(inside) - len(kept)
+            outside = len(part.inventory) - len(inside)
+            local_sources.append(
+                {'source': label, 'kept': len(kept), 'outside': outside}
+            )
+            notices.append(
+                f'{label}: {len(kept)} local record(s) kept in the area compiled, '
+                f'{outside} in the area read outside it.'
+            )
+        if no_block_group:
+            notices.append(
+                f'{no_block_group} local record(s) of the area compiled lie in no '
+                'block group and were left out.'
+            )
+        if local is not None:
+            notices.append(
+                'The stacked footprints are not merged, since the merge would '
+                're-key the footprints after the local records are keyed to them.'
+            )
 
         nsi_points = NSI_Parser().get_raw_data(
             GeometryRegion(_widen(area, DEFAULT_JOIN_CAP_M), name),
@@ -927,8 +1047,12 @@ class CompilerInputs(NamedTuple):
             buffer_m=buffer_m,
             boundary_record=record,
             state=state,
-            merge_stacked=True,
+            merge_stacked=local is None,
             notices=tuple(notices),
+            local=None if local is None else records,
+            local_polygons=local is not None,
+            area=area,
+            local_sources=None if local is None else tuple(local_sources),
         )
 
 
@@ -2150,7 +2274,8 @@ class HazusEQInventoryCompiler:
                 place name. Defaults to ``'census'``.
             **from_place_options:
                 The other keyword arguments of :meth:`CompilerInputs.from_place`,
-                except ``compiler``.
+                except ``compiler``. ``local``, for example, gives the local
+                inventories to compile with the place.
 
         Returns:
             CompilationResult:
@@ -2255,6 +2380,8 @@ class HazusEQInventoryCompiler:
         }
         if inputs.local is not None:
             settings['local_overlap_share'] = self.local_overlap_share
+        if inputs.local_sources is not None:
+            settings['local_sources'] = [dict(s) for s in inputs.local_sources]
         report = CompilationReport(
             self.seed,
             stages=REPORT_STAGES,

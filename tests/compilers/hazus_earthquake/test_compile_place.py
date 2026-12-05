@@ -61,6 +61,7 @@ from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
 )
 from brails.scrapers.us_census_scrapers import tiger_files
 from brails.scrapers.us_census_scrapers.tiger_line_scraper import TIGERLineScraper
+from brails.types.asset_inventory import Asset, AssetInventory
 from brails.types.census_boundary import CensusBoundary
 from brails.types.region_boundary import RegionBoundary
 from brails.utils.census_api_key import CENSUS_API_KEY_NAME
@@ -348,6 +349,25 @@ def gather(services: Services, place: object, **options: Any) -> CompilerInputs:
         },
         **options,
     )
+
+
+def local_inventory(records: dict[str, tuple[float, float]]) -> AssetInventory:
+    """
+    Return a local inventory of squares of 11 m.
+
+    Args:
+        records (dict[str, tuple[float, float]]):
+            The lower left corner of each record's square, by its id, in meters east
+            and north of the fixture origin.
+
+    Returns:
+        AssetInventory:
+            The records, without features.
+    """
+    inventory = AssetInventory()
+    for asset_id, (x, y) in records.items():
+        inventory.add_asset(asset_id, Asset(asset_id, square(x, y, 11), {}))
+    return inventory
 
 
 def called(services: Services, name: str) -> list[object]:
@@ -648,6 +668,132 @@ class TestFromPlace:
             )
         assert not called(services, 'nsi')
 
+    def test_local_sources_read_and_cut(
+        self, services: Services, tmp_path: Path
+    ) -> None:
+        """Each local source is read alone and cut to the area compiled."""
+        # The sliver brings z05 into the area read and leaves it out of the area
+        # compiled, and x01 lies in the area compiled but in no block group.
+        services.block_groups[BG_SLIVER] = SLIVER
+        given = local_inventory({'h01': (10, 10), 'z05': (5000, -1000)})
+        path = tmp_path / 'local.geojson'
+        local_inventory({'h02': (30, 10), 'x01': (1000, 1000)}).write_to_geojson(
+            str(path)
+        )
+        inputs = gather(services, polygon(PLACE), local=[given, path])
+
+        assert set(inputs.local.inventory) == {'h01', 'h02'}
+        assert inputs.local_polygons
+        assert not inputs.merge_stacked
+        assert inputs.area.covers(shapely.Point(lonlat(15, 15)))
+        assert not inputs.area.covers(shapely.Point(lonlat(5005, -995)))
+        assert inputs.local_sources == (
+            {'source': 'inventory 1 of the list', 'kept': 1, 'outside': 1},
+            {'source': str(path), 'kept': 1, 'outside': 0},
+        )
+        notices = ' '.join(inputs.notices)
+        assert (
+            'inventory 1 of the list: 1 local record(s) kept in the area compiled'
+            in (notices)
+        )
+        assert '1 local record(s) of the area compiled lie in no block group' in (
+            notices
+        )
+        assert 'stacked footprints are not merged' in notices
+
+    def test_without_local(self, services: Services) -> None:
+        """Without local, the inputs hold the area compiled and no local records."""
+        inputs = gather(services, polygon(PLACE))
+
+        assert inputs.local is None
+        assert (inputs.local_polygons, inputs.local_sources) == (False, None)
+        assert inputs.area.covers(polygon(PLACE))
+
+    @pytest.mark.parametrize(
+        ('source', 'error', 'words'),
+        [
+            ('missing.geojson', FileNotFoundError, 'missing.geojson is not a file'),
+            ({'h01': {}}, TypeError, 'Item 1 of local is a dict, which is neither'),
+        ],
+    )
+    def test_local_source_refused_before_any_request(
+        self, services: Services, source: object, error: type, words: str
+    ) -> None:
+        """A local source that cannot be read stops from_place before any request."""
+        with pytest.raises(error, match=words):
+            gather(services, polygon(PLACE), local=[source])
+        assert services.calls == []
+
+    def test_local_id_in_two_sources_refused(self, services: Services) -> None:
+        """A record id read from two local sources is refused."""
+        sources = [local_inventory({'h01': (10, 10)}) for _ in range(2)]
+        with pytest.raises(ValueError, match=r"in two sources or more: \['h01'\]"):
+            gather(services, polygon(PLACE), local=sources)
+
+    def test_local_worlds_refused(self, services: Services) -> None:
+        """Local sources of different numbers of possible worlds are refused."""
+        sources = [
+            local_inventory({'h01': (10, 10)}),
+            local_inventory({'h02': (30, 10)}),
+        ]
+        sources[1].n_pw = 2
+        with pytest.raises(ValueError, match='different numbers of possible worlds'):
+            gather(services, polygon(PLACE), local=sources)
+
+    def test_local_polygon_not_valid_refused(
+        self, services: Services, tmp_path: Path
+    ) -> None:
+        """A local file with a polygon that is not valid is refused."""
+        given = local_inventory({'h01': (10, 10)})
+        # Lobes of unequal area, whose centroid lies in the place.
+        ring = [(100, 40), (120, 50), (120, 40), (100, 43), (100, 40)]
+        given.add_asset('z09', Asset('z09', [lonlat(x, y) for x, y in ring], {}))
+        path = tmp_path / 'local.geojson'
+        given.write_to_geojson(str(path))
+        words = "without interior rings: 'z09' \\(Self-intersection"
+        with pytest.raises(ValueError, match=words):
+            gather(services, polygon(PLACE), local=path)
+
+    def test_self_crossing_outline_cut_unseen(
+        self, services: Services, tmp_path: Path
+    ) -> None:
+        """The cut to the area read can leave out a self-crossing outline unseen."""
+        given = local_inventory({'h01': (10, 10)})
+        # Lobes of nearly equal area, whose centroid lies far outside the area read.
+        ring = [(100, 40), (111, 51), (111, 40), (100, 51), (100, 40)]
+        given.add_asset('z09', Asset('z09', [lonlat(x, y) for x, y in ring], {}))
+        path = tmp_path / 'local.geojson'
+        given.write_to_geojson(str(path))
+        inputs = gather(services, polygon(PLACE), local=path)
+
+        assert set(inputs.local.inventory) == {'h01'}
+        assert inputs.local_sources == (
+            {'source': str(path), 'kept': 1, 'outside': 0},
+        )
+
+    def test_empty_local_list(self, services: Services) -> None:
+        """An empty list of local sources gives an empty local inventory."""
+        inputs = gather(services, polygon(PLACE), local=[])
+
+        assert inputs.local.inventory == {}
+        assert (inputs.local_polygons, inputs.local_sources) == (True, ())
+
+    def test_local_scalar_refused(self, services: Services) -> None:
+        """A local source that is neither an inventory nor a path is refused."""
+        with pytest.raises(TypeError, match='local is an int, which is neither'):
+            gather(services, polygon(PLACE), local=5)
+
+    def test_local_vector_features_refused(
+        self, services: Services, tmp_path: Path
+    ) -> None:
+        """Local sources of different vector features are refused."""
+        given = local_inventory({'h01': (10, 10)})
+        given.vector_features = ['Fake']
+        path = tmp_path / 'local.geojson'
+        local_inventory({'h02': (30, 10)}).write_to_geojson(str(path))
+        with pytest.raises(ValueError, match='vector features'):
+            gather(services, polygon(PLACE), local=[path, given])
+
 
 class TestCompilePlace:
     """compile_place compiles what from_place gathers, refusing a zone early."""
@@ -689,6 +835,20 @@ class TestCompilePlace:
 
         assert gather_inputs.call_args.kwargs['place_source'] == 'census'
 
+    def test_compile_place_passes_local(self) -> None:
+        """compile_place passes local to from_place."""
+        compiler = HazusEQInventoryCompiler(seismic_zone='4', seed=SEED, n_worlds=1)
+        local = [local_inventory({'h01': (10, 10)})]
+        with (
+            mock.patch.object(
+                CompilerInputs, 'from_place', return_value=build_inputs()
+            ) as gather_inputs,
+            mock.patch.object(compiler, 'compile'),
+        ):
+            compiler.compile_place('Placeville, CA', local=local)
+
+        assert gather_inputs.call_args.kwargs['local'] is local
+
     def test_zone_refused_before_footprints(self, services: Services) -> None:
         """A zone the place's state refuses stops the run before the footprints."""
         services.serve_tiger(DEFAULT_TIGER_VINTAGE)
@@ -722,3 +882,33 @@ class TestCompilePlace:
         assert (settings['state'], settings['merge_stacked']) == ('California', True)
         assert 'stacked_parts' in result.logs
         assert summary['boundary']['outside'] > 0
+
+    def test_compile_of_from_place_inputs_with_local(
+        self, services: Services
+    ) -> None:
+        """A compilation of from_place's local records joins them by polygon."""
+        given = build_inputs()
+        inputs = gather(
+            services, polygon(PLACE), local=local_inventory({'h01': (10, 10)})
+        )._replace(
+            **{
+                name: getattr(given, name)
+                for name in (
+                    'b25024_block_groups',
+                    'b25034_block_groups',
+                    'b25034_tracts',
+                    'b25127_tracts',
+                    'mh_park_points',
+                )
+            }
+        )
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+        ).compile(inputs)
+
+        settings = result.report.summary()['settings']
+        assert settings['merge_stacked'] is False
+        assert settings['local_sources'] == [
+            {'source': 'the inventory', 'kept': 1, 'outside': 0}
+        ]
+        assert list(result.logs['local_records']['reading']) == ['polygon']
