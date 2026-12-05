@@ -453,7 +453,8 @@ class ObservedDonorImputer(Imputation):
 
         With ``validate``, each target for which this run copied a feature of
         :attr:`validated` is checked after the copy. A rejected target takes one
-        repair :meth:`draw` at iteration 1. The repair re-draws only the copied
+        repair :meth:`draw` at iteration 1, which makes up to :attr:`max_attempts`
+        attempts, each checked with ``validate``. The repair re-draws only the copied
         features, excludes the rejected donor, keeps the status of the rejected draw
         and makes no nearest-first scan. Like any draw, it falls back to the target's
         block group, which may reach past the cap, once no candidate within the cap
