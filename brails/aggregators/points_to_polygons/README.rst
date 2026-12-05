@@ -181,15 +181,16 @@ What the join returns
 
 ``join`` returns an ``NSIJoinResult``. Its ``observed`` inventory holds, for each
 footprint that received a record, the values as NSI states them: the governing
-record's fields, without its position, ``resunits`` and ``fd_id``, under the names
-``to_simcenter`` gives them (``brails/scrapers/nsi_parser/nsi_conventions.py``);
-``OccupancyClass`` where the footprint takes the governing record's occupancy class;
-``NumberOfUnits`` where every housing record states its units; and ``GrossArea``
-(NSI's ``sqft``) and ``ReplacementCost`` (``fullrep``) where one record states them.
-Its ``derived`` inventory holds the values the join computes: an occupancy class set
-by the count band, a unit count that counts a record without a positive ``resunits``
-at the midpoint of its unit range, and the sums of ``GrossArea`` and
-``ReplacementCost`` where several records state them.
+record's fields, without its position, ``NumberOfUnits`` and ``fd_id``, under the
+names ``to_simcenter`` gives them
+(``brails/scrapers/nsi_parser/nsi_conventions.py``); ``OccupancyClass`` where the
+footprint takes the governing record's occupancy class; ``NumberOfUnits`` where every
+housing record states its units; and ``GrossArea`` (NSI's ``sqft``) and
+``ReplacementCost`` (``fullrep``) where one record states them. Its ``derived``
+inventory holds the values the join computes: an occupancy class set by the count
+band, a unit count that counts a record without a positive ``resunits`` at the
+midpoint of its unit range, and the sums of ``GrossArea`` and ``ReplacementCost``
+where several records state them.
 
 Every footprint in ``observed`` also holds four fields. ``NSIGoverningRecord`` is the
 ``fd_id`` of its governing record. ``NSIRecords`` lists the ``fd_id`` of every record

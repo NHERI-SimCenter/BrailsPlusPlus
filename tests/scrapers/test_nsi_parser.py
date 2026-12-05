@@ -81,6 +81,7 @@ def make_record(fd_id: int, lon: float, lat: float, **overrides: object) -> dict
         'occtype': 'RES1-2SWB',
         'bldgtype': 'W',
         'num_story': 2,
+        'resunits': 1,
         'med_yr_blt': 1955,
         'sqft': 1800.0,
         'fullrep': 650000.0,
@@ -114,6 +115,7 @@ def test_to_simcenter_renames_and_unpacks() -> None:
     assert 'YearBuilt' not in converted
     assert converted['GrossArea'] == 1800.0
     assert converted['ReplacementCost'] == 650000.0
+    assert converted['NumberOfUnits'] == 1
     # The general class passes through; nothing invents a specific type.
     assert converted['BuildingType'] == 'W'
     assert 'StructureType' not in converted

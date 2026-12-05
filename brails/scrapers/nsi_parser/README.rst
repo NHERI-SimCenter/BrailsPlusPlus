@@ -74,6 +74,9 @@ shortened.
    * - ``occtype``
      - ``OccupancyClass``
      - The occupancy type of the structure
+   * - ``resunits``
+     - ``NumberOfUnits``
+     - The estimated number of housing units at the building
    * - ``found_type``
      - ``FoundationType``
      - The foundation type, as a one-letter code

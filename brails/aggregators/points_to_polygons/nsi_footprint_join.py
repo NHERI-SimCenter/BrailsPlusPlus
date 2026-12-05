@@ -56,7 +56,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from brails.constants import GROSS_AREA_KEY, REPLACEMENT_COST_KEY
+from brails.constants import GROSS_AREA_KEY, REPLACEMENT_COST_KEY, UNITS_KEY
 from brails.scrapers.nsi_parser.nsi_conventions import to_simcenter
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
@@ -1058,7 +1058,7 @@ def _footprint_values(  # noqa: C901
         'Latitude',
         GROSS_AREA_KEY,
         REPLACEMENT_COST_KEY,
-        UNITS_FIELD,
+        UNITS_KEY,
         ID_FIELD,
     ):
         observed.pop(name, None)

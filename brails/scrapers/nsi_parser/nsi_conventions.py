@@ -109,6 +109,9 @@ NSI_RAW_SCHEMA = pa.schema(
 #
 # fullrep becomes ReplacementCost: NSI reports it as the full, not depreciated,
 # estimated replacement value of the structure.
+#
+# resunits becomes NumberOfUnits: NSI reports it as the estimated number of housing
+# units at the building.
 NSI_TO_SIMCENTER = {
     'x': 'Longitude',
     'y': 'Latitude',
@@ -118,6 +121,7 @@ NSI_TO_SIMCENTER = {
     'fullrep': 'ReplacementCost',
     'bldgtype': 'BuildingType',
     'occtype': 'OccupancyClass',
+    'resunits': 'NumberOfUnits',
     'found_type': 'FoundationType',
     'found_ht': 'FoundationHeight',
     'ground_elv': 'GroundElevation',
