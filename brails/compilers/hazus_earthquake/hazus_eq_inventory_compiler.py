@@ -158,17 +158,21 @@ from brails.imputers.residential_neighbor_year_sampler.residential_neighbor_year
     ResidentialNeighborYearSampler,
 )
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
+    BIN_CLASSES,
     DEFAULT_MH_PARK_RADIUS_M,
     DROP_PROBABILITY,
     GAP_BIN_WITHOUT_BUILDING,
     GAP_CANDIDATE_SHORTFALL,
     GAP_MOBILE_HOME_SHORTFALL,
     GAP_NO_ACS,
+    GAP_UNITS_BEYOND_CENSUS,
     GAP_UNITS_CLIPPED,
     GAP_UNITS_OVER_CAPACITY,
     GEOID_COLUMN,
+    MOBILE_HOME_CLASS,
     ACSUnitBudget,
     UnitBudgetResult,
+    UnitClaim,
 )
 from brails.inferers.acs_year_built_sampler.acs_year_built_sampler import (
     B25034_BINS,
@@ -270,14 +274,19 @@ from brails.utils.unit_count_rules import (
     MULTI_FAMILY_CLASS,
     NONRESIDENTIAL_GROUP,
     OCCUPANCY_GROUPS,
+    RES3_CLASSES,
+    TIER_LODGING,
+    TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
+    count_band,
+    occupancy_tier,
     stated_number,
     unit_range,
 )
 from brails.validators.schema_validator import SchemaValidator
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Sequence
+    from collections.abc import Collection, Hashable, Sequence
 
     from shapely.geometry.base import BaseGeometry
 
@@ -375,10 +384,10 @@ _LOCAL_RECORDS_COLUMNS = (
 MISSING_DEFAULTS_LOG = 'missing_defaults'
 
 # Every log a run can hold, in the order of the labels of the steps that write
-# them. A run holds local_records only with a local inventory, local_overlaps only
-# with local_polygons, and stacked_parts, stacked_asset_ids and stacked_floors only
-# with merge_stacked. write without detailed removes a file at the stem under any of
-# these names.
+# them. A run holds local_records and join_masked only with a local inventory,
+# local_overlaps only with local_polygons, and stacked_parts, stacked_asset_ids and
+# stacked_floors only with merge_stacked. write without detailed removes a file at
+# the stem under any of these names.
 LOG_NAMES = (
     'local_records',
     'local_overlaps',
@@ -390,6 +399,7 @@ LOG_NAMES = (
     'join_links',
     'join_unlinked',
     'join_branch_counts',
+    'join_masked',
     'stories',
     'budget',
     'budget_diagnostic',
@@ -412,11 +422,15 @@ STAGE_S01_FOOTPRINTS = 's01_footprints'
 STAGE_S01_LOCAL = 's01_local'
 STAGE_S02_NSI_JOIN = 's02_nsi_join'
 STAGE_S02_DERIVED = 's02_derived'
+STAGE_S02_COUNT_CLASS = 's02_count_class'
+STAGE_S02_GROUP_CLASS = 's02_group_class'
+STAGE_S02_WITHHELD = 's02_withheld'
 STAGE_S03_STORY_COUNTS = 's03_story_counts'
 STAGE_S03_WITHHELD = 's03_withheld'
 STAGE_S04_UNIT_BUDGET = 's04_unit_budget'
 STAGE_S04_DROPPED = 's04_dropped'
 STAGE_S04_WITHHELD = 's04_withheld'
+STAGE_S04_WITHHELD_JOIN = 's04_withheld_join'
 STAGE_S05_IMPUTATION = 's05_imputation'
 STAGE_S05_VIEW = 's05_view'
 STAGE_S05_DONORS = 's05_donors'
@@ -1436,6 +1450,58 @@ class _StoryCountsBeforeJoin(NamedTuple):
     before_join: dict[str, int]
 
 
+class _LocalReading(NamedTuple):
+    """
+    What the compilation makes of a local record's occupancy and unit count.
+
+    Attributes:
+        join_value (str | None):
+            The value ``local_occupancy`` gives the NSI join for the record's
+            footprint, ``None`` where it does not name the footprint.
+        derived (tuple[str, str] | None):
+            The part of the ``derived`` source and the occupancy class that
+            ``s02_nsi_join`` writes in it for the record, ``None`` where it writes
+            none.
+        claim (UnitClaim | None):
+            The record's claim in ``s04_unit_budget``, ``None`` where it is no claim.
+        priority (bool):
+            Whether the footprint is a target that the unit budget ranks first.
+        nonresidential (bool):
+            Whether the footprint is a target that the unit budget never makes a
+            dwelling.
+        replaced (tuple[tuple[str, str, str], ...]):
+            For each value the derived occupancy class or the claim replaces: the
+            feature, ``'local'`` or ``'join'`` for the source of the value, and the
+            reason the report gives.
+    """
+
+    join_value: str | None
+    derived: tuple[str, str] | None = None
+    claim: UnitClaim | None = None
+    priority: bool = False
+    nonresidential: bool = False
+    replaced: tuple[tuple[str, str, str], ...] = ()
+
+
+class _LocalRoles(NamedTuple):
+    """
+    The roles that ``s04_unit_budget`` gives local records, for ``s05_imputation``.
+
+    Attributes:
+        claims (frozenset[str]):
+            The footprints whose local record is a claim, so that the unit budget
+            sets its unit count and in some cases its occupancy class.
+        reclassed_claims (frozenset[str]):
+            The claims whose occupancy class the unit budget replaces.
+        nonresidential (frozenset[str]):
+            The targets that a local record names ``NONRESIDENTIAL``.
+    """
+
+    claims: frozenset[str]
+    reclassed_claims: frozenset[str]
+    nonresidential: frozenset[str]
+
+
 class _WorldSources:
     """
     The frozen parts of each source, and the records that act on them.
@@ -1557,17 +1623,177 @@ def _read_occupancy_sources(inventory: AssetInventory) -> dict[str, str | None]:
     }
 
 
+def _read_local_occupancy(
+    features: Mapping[str, Any],
+) -> tuple[str | None, str | None, int | None, bool]:
+    """
+    Read a local record's occupancy class, occupancy group and unit count.
+
+    Args:
+        features (Mapping[str, Any]):
+            The features of a record that the checks of the local inventory passed.
+
+    Returns:
+        tuple[str | None, str | None, int | None, bool]:
+            The record's ``OccupancyClass``, ``OccupancyGroup`` and unit count, each
+            ``None`` where the record holds none, and whether
+            ``NumberOfUnitsIsMinimum`` flags the unit count as a minimum.
+    """
+    occupancy, group = (
+        None if is_missing_value(features.get(key)) else features[key]
+        for key in (OCCUPANCY_KEY, OCCUPANCY_GROUP_KEY)
+    )
+    units = stated_number(features.get(UNITS_KEY))
+    flag = features.get(UNITS_IS_MINIMUM_KEY)
+    flagged = units is not None and isinstance(flag, (bool, np.bool_)) and bool(flag)
+    return occupancy, group, None if units is None else int(units), flagged
+
+
+def _read_local_record(  # noqa: C901, PLR0911
+    features: Mapping[str, Any], observed_class: str | None, join_units: object
+) -> _LocalReading:
+    """
+    Read what a local record's occupancy and unit count make of its footprint.
+
+    The table of the section "Local inputs" of the README beside this module states
+    the reading, row by row in the order of the conditions below. What the join is
+    given does not depend on the join's values, so a caller before the join passes
+    ``None`` for both.
+
+    Args:
+        features (Mapping[str, Any]):
+            The features of a record that the checks of the local inventory passed.
+        observed_class (str | None):
+            The footprint's occupancy class from NSI or the derived source, ``None``
+            where neither holds one. The reading uses it only for a record without
+            an occupancy class whose occupancy group is ``HOUSING``,
+            ``NONRESIDENTIAL`` or none, and for such a record it is the occupancy
+            class that the NSI join wrote.
+        join_units (object):
+            The unit count that NSI states for the footprint and the join wrote,
+            ``None`` where it wrote none.
+
+    Returns:
+        _LocalReading:
+            What the join is given, the occupancy class ``s02_nsi_join`` derives and
+            the record's role in ``s04_unit_budget``.
+    """
+    occupancy, group, units, flagged = _read_local_occupancy(features)
+    lower = 'a unit count flagged as a minimum is a lower bound'
+    flagged_units = ((UNITS_KEY, 'local', lower), (UNITS_KEY, 'join', lower))
+    bin_classes = tuple(BIN_CLASSES.values())
+    # The housing occupancy classes that can hold a unit count flagged as a minimum.
+    holding = (
+        tuple(
+            c
+            for c in UNIT_COUNT_CLASSES
+            if unit_range(c)[1] is None or unit_range(c)[1] >= units
+        )
+        if flagged
+        else ()
+    )
+    if occupancy is not None:
+        counted = units is not None or join_units is not None
+        if occupancy in UNIT_COUNT_CLASSES:
+            if counted and (occupancy == MOBILE_HOME_CLASS or not flagged):
+                return _LocalReading(occupancy)
+            if flagged:
+                return _LocalReading(
+                    occupancy,
+                    claim=UnitClaim((occupancy,), units),
+                    replaced=flagged_units,
+                )
+            return _LocalReading(occupancy, claim=UnitClaim((occupancy,)))
+        if occupancy == MULTI_FAMILY_CLASS:
+            if counted and not flagged:
+                return _LocalReading(
+                    occupancy,
+                    derived=(
+                        STAGE_S02_COUNT_CLASS,
+                        count_band(units if units is not None else join_units),
+                    ),
+                    replaced=(
+                        (
+                            OCCUPANCY_KEY,
+                            'local',
+                            'a bare RES3 takes the occupancy class whose band holds '
+                            'its unit count',
+                        ),
+                    ),
+                )
+            subclass = (
+                OCCUPANCY_KEY,
+                'local',
+                'a bare RES3 takes the RES3 subclass the unit budget gives it',
+            )
+            if flagged:
+                return _LocalReading(
+                    occupancy,
+                    claim=UnitClaim(
+                        tuple(c for c in holding if c in RES3_CLASSES), units
+                    ),
+                    replaced=(subclass, *flagged_units),
+                )
+            return _LocalReading(
+                occupancy, claim=UnitClaim(RES3_CLASSES), replaced=(subclass,)
+            )
+        return _LocalReading(occupancy)
+    if group in LODGING_CLASSES:
+        return _LocalReading(group, derived=(STAGE_S02_GROUP_CLASS, group))
+    if group == NONRESIDENTIAL_GROUP:
+        return _LocalReading(group, nonresidential=observed_class is None)
+    # The group HOUSING or none, where the unit count is the record's own.
+    if units is not None and not flagged:
+        band = count_band(units)
+        return _LocalReading(band, derived=(STAGE_S02_COUNT_CLASS, band))
+    if flagged:
+        if observed_class in holding:
+            return _LocalReading(
+                HOUSING_GROUP,
+                claim=UnitClaim((observed_class,), units),
+                replaced=flagged_units,
+            )
+        replaced = flagged_units
+        if observed_class is not None:
+            replaced = (
+                (
+                    OCCUPANCY_KEY,
+                    'join',
+                    'the occupancy class cannot hold the unit count flagged as a '
+                    'minimum',
+                ),
+                *flagged_units,
+            )
+        return _LocalReading(
+            HOUSING_GROUP,
+            claim=UnitClaim(tuple(c for c in holding if c in bin_classes), units),
+            replaced=replaced,
+        )
+    if group == HOUSING_GROUP:
+        if observed_class is not None and join_units is not None:
+            return _LocalReading(group)
+        return _LocalReading(
+            group,
+            claim=UnitClaim(
+                (observed_class,) if observed_class is not None else bin_classes
+            ),
+        )
+    return _LocalReading(None, priority=observed_class is None)
+
+
 def _select_observed_donors(
     inventory: AssetInventory,
     occupancy_source: Mapping[str, str | None],
+    reclassed_claims: Collection[str],
     *,
     vector_features: Sequence[str] | None = None,
 ) -> AssetInventory:
     """
     Select the observed donors of a merged world.
 
-    An observed donor is a footprint whose occupancy class comes from one of
-    :data:`_OCCUPANCY_SOURCE_LABELS` and that holds a story count.
+    An observed donor is a footprint that holds a story count and an occupancy class
+    from one of :data:`_OCCUPANCY_SOURCE_LABELS`, except a claim whose occupancy
+    class the unit budget replaces.
 
     Args:
         inventory (AssetInventory):
@@ -1575,6 +1801,9 @@ def _select_observed_donors(
         occupancy_source (Mapping[str, str | None]):
             The source of each asset's occupancy class in ``inventory``, as
             :func:`_read_occupancy_sources` reads it.
+        reclassed_claims (Collection[str]):
+            The claims whose occupancy class the unit budget replaces, such as a
+            bare ``RES3``, as ``s04_unit_budget`` reads them.
         vector_features (Sequence[str], optional):
             The features whose values are vectors in the result. ``None`` declares
             those of ``inventory``.
@@ -1589,6 +1818,7 @@ def _select_observed_donors(
             asset_id
             for asset_id, asset in inventory.inventory.items()
             if occupancy_source[asset_id] in _OCCUPANCY_SOURCE_LABELS
+            and asset_id not in reclassed_claims
             and not is_missing_value(asset.features.get(STORIES_KEY))
         ],
         vector_features=vector_features,
@@ -1696,10 +1926,10 @@ def _is_plausible_pair(
     """
     Say whether an imputed occupancy class and story count may stand together.
 
-    The compiler passes this function to :meth:`ObservedDonorImputer.impute_stage` as
-    ``validate``, and the imputer calls it with the asset id, the world and the
-    features once it has copied a donor's values. It therefore takes all three
-    arguments and reads only ``features``.
+    The check the compiler passes to :meth:`ObservedDonorImputer.impute_stage` as
+    ``validate`` calls this function with the asset id, the world and the features, a
+    donor's values in place. It keeps the imputer's signature for ``validate`` and
+    reads only ``features``.
 
 
     Args:
@@ -2591,7 +2821,9 @@ class HazusEQInventoryCompiler:
         report.set_timing('s03_story_counts', time.perf_counter() - started)
 
         started = time.perf_counter()
-        self._join_nsi_to_footprints(inputs, sources, logs, centroids)
+        self._join_nsi_to_footprints(
+            inputs, sources, logs, centroids, report, n_computed
+        )
         report.set_timing('s02_nsi_join', time.perf_counter() - started)
         # The story counts changed at entry, by source and kind, and their warning.
         corrections = logs['story_count_corrections']
@@ -2658,7 +2890,7 @@ class HazusEQInventoryCompiler:
         merged = sources.merge_world(0)
         occupancy_source = _read_occupancy_sources(merged)
         imputer = ObservedDonorImputer(**self.imputer_options, seed=self.seed)
-        allocation = self._allocate_units(
+        allocation, roles = self._allocate_units(
             inputs,
             sources,
             logs,
@@ -2681,6 +2913,7 @@ class HazusEQInventoryCompiler:
             occupancy_source,
             imputer,
             allocation,
+            roles,
         )
         report.set_timing('s05_imputation', time.perf_counter() - started)
         del merged, allocation
@@ -3552,7 +3785,8 @@ class HazusEQInventoryCompiler:
                 area reaching each floor count of a merged footprint whose parts
                 differ. Its ``local_records`` names the local polygons.
             report (CompilationReport):
-                The report, whose notices count the merges.
+                The report, whose notices count the merges and the local unit counts
+                that the unit budget does not read.
             stories_inferer (StoriesFromHeightInferer):
                 The inferer of story counts from footprint heights that s03 reads,
                 from which a part of a merged footprint without a floor count takes
@@ -3693,6 +3927,38 @@ class HazusEQInventoryCompiler:
                         GROSS_AREA_KEY
                     ]
             sources.add_part('local', STAGE_S01_LOCAL, local)
+            tiers = Counter(
+                occupancy_tier(occupancy or group)
+                for occupancy, group, units, _ in (
+                    _read_local_occupancy(asset.features)
+                    for asset in local.inventory.values()
+                )
+                if units is not None and (occupancy or group) is not None
+            )
+            lodging, other = tiers[TIER_LODGING], tiers[TIER_NONRESIDENTIAL]
+            if lodging == 1:
+                report.note(
+                    '1 local record of lodging or group quarters holds a unit '
+                    'count, which counts rooms or beds. The unit budget does not '
+                    'read it, and the output keeps it.'
+                )
+            elif lodging:
+                report.note(
+                    f'{lodging} local records of lodging or group quarters hold a '
+                    'unit count, which counts rooms or beds. The unit budget does '
+                    'not read these counts, and the output keeps them.'
+                )
+            if other == 1:
+                report.note(
+                    '1 local record of a nonresidential use holds a unit count. The '
+                    'unit budget does not read it, and the output keeps it.'
+                )
+            elif other:
+                report.note(
+                    f'{other} local records of a nonresidential use hold a unit '
+                    'count. The unit budget does not read these counts, and the '
+                    'output keeps them.'
+                )
         return centroids
 
     def _read_inputs_before_s01(
@@ -3968,18 +4234,22 @@ class HazusEQInventoryCompiler:
         report.set_timing('s01_acs_tables', time.perf_counter() - started)
         return inputs
 
-    def _join_nsi_to_footprints(
+    def _join_nsi_to_footprints(  # noqa: C901
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
         logs: dict[str, pd.DataFrame],
         centroids: Mapping[str, list[list[float]]],
+        report: CompilationReport,
+        n_computed: int,
     ) -> None:
         """
         Run s02: join the NSI points to the frozen footprints.
 
         Before the join, each NSI point's story count is read as a whole number of
-        one or more, or removed. The points given are not changed.
+        one or more, or removed. The points given are not changed. The section
+        "s02_nsi_join" of the README beside this module states what the step passes
+        for a local inventory and the occupancy classes it derives from local values.
 
         Args:
             inputs (CompilerInputs):
@@ -3987,14 +4257,23 @@ class HazusEQInventoryCompiler:
             sources (_WorldSources):
                 The sources, to which the join's observed and derived values are
                 added as :data:`STAGE_S02_NSI_JOIN` and :data:`STAGE_S02_DERIVED`,
-                with centroids as their coordinates.
+                with centroids as their coordinates. With a local inventory, the
+                occupancy classes derived from local values are added as
+                :data:`STAGE_S02_COUNT_CLASS` and :data:`STAGE_S02_GROUP_CLASS`, and
+                the local occupancy classes they replace as the record
+                :data:`STAGE_S02_WITHHELD`.
             logs (dict[str, pandas.DataFrame]):
-                The logs, which receive the join's links, unlinked points and branch
-                counts, and in ``story_count_corrections`` the story counts from NSI
-                changed.
+                The logs, which receive the join's links, unlinked points, branch
+                counts and, with a local inventory, masked records, and in
+                ``story_count_corrections`` the story counts from NSI changed.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
+            report (CompilationReport):
+                The report, which receives the withheld local occupancy classes of
+                every world.
+            n_computed (int):
+                The number of worlds computed.
         """
         # The copy shares every point whose story count stays as given.
         points = copy(inputs.nsi_points)
@@ -4006,9 +4285,21 @@ class HazusEQInventoryCompiler:
             if features != asset.features:
                 points.inventory[fd_id] = copy(asset)
                 points.inventory[fd_id].features = features
+        local_occupancy = None
+        if inputs.local is not None:
+            local = sources.freeze.read(STAGE_S01_LOCAL).inventory
+            local_occupancy = {}
+            for asset_id, asset in local.items():
+                value = _read_local_record(asset.features, None, None).join_value
+                if value is not None:
+                    local_occupancy[asset_id] = value
         result = NSIFootprintJoin(
             cap_m=self.join_cap_m, seed=self.seed, projected_crs=self.projected_crs
-        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), points)
+        ).join(
+            sources.freeze.read(STAGE_S01_FOOTPRINTS),
+            points,
+            local_occupancy=local_occupancy,
+        )
         corrections = logs['story_count_corrections']
         logs['story_count_corrections'] = pd.DataFrame(
             [*corrections.itertuples(index=False, name=None), *rows],
@@ -4029,6 +4320,71 @@ class HazusEQInventoryCompiler:
                     ]
         sources.add_part('nsi', STAGE_S02_NSI_JOIN, result.observed)
         sources.add_part('derived', STAGE_S02_DERIVED, result.derived)
+        if inputs.local is None:
+            return
+
+        logs['join_masked'] = result.masked
+        parts: dict[str, dict[str, dict[str, str]]] = {
+            STAGE_S02_COUNT_CLASS: {},
+            STAGE_S02_GROUP_CLASS: {},
+        }
+        withheld: dict[str, dict[str, str]] = {}
+        # (asset id, feature, value, derived occupancy class, reason) per local
+        # value withheld
+        replaced = []
+        for asset_id in sorted(local, key=str):
+            joined = [
+                part.inventory[asset_id].features
+                for part in (result.observed, result.derived)
+                if asset_id in part.inventory
+            ]
+            observed_class = next(
+                (
+                    features[OCCUPANCY_KEY]
+                    for features in joined
+                    if not is_missing_value(features.get(OCCUPANCY_KEY))
+                ),
+                None,
+            )
+            join_units = (
+                result.observed.inventory[asset_id].features.get(UNITS_KEY)
+                if asset_id in result.observed.inventory
+                else None
+            )
+            features = local[asset_id].features
+            reading = _read_local_record(features, observed_class, join_units)
+            if reading.derived is None:
+                continue
+            stage, occupancy = reading.derived
+            parts[stage][asset_id] = {OCCUPANCY_KEY: occupancy}
+            for feature, _, reason in reading.replaced:
+                withheld.setdefault(asset_id, {})[feature] = 'local'
+                replaced.append(
+                    (asset_id, feature, features[feature], occupancy, reason)
+                )
+        for stage, values in parts.items():
+            sources.add_part(
+                'derived',
+                stage,
+                _build_inventory(sorted(values, key=str), centroids, values),
+            )
+        sources.add_withheld(
+            STAGE_S02_WITHHELD,
+            _build_inventory(sorted(withheld, key=str), centroids, withheld),
+        )
+        for world in range(n_computed):
+            for asset_id, feature, old, new, reason in replaced:
+                report.record_action(
+                    asset_id,
+                    feature,
+                    stage=STAGE_S02_NSI_JOIN,
+                    action='withheld',
+                    world=world,
+                    old=old,
+                    new=new,
+                    source='local',
+                    reason=reason,
+                )
 
     def _infer_story_counts(
         self,
@@ -4209,11 +4565,13 @@ class HazusEQInventoryCompiler:
         occupancy_source: Mapping[str, str | None],
         imputer: ObservedDonorImputer,
         boundary_assets: frozenset[str] | None,
-    ) -> UnitBudgetResult:
+    ) -> tuple[UnitBudgetResult, _LocalRoles]:
         """
         Run s04: the unit budget, which drops footprints left without units.
 
-        The section "The run" of the README beside this module states the procedure.
+        The section "The run" of the README beside this module states the procedure,
+        and the section "Local inputs" states which local records the step passes as
+        claims and which targets it names.
 
         Args:
             inputs (CompilerInputs):
@@ -4222,8 +4580,11 @@ class HazusEQInventoryCompiler:
             sources (_WorldSources):
                 The sources, to which the budget's values are added as the part
                 :data:`STAGE_S04_UNIT_BUDGET`, the dropped footprints as the record
-                :data:`STAGE_S04_DROPPED`, and the occupancy classes it relabels as
-                the record :data:`STAGE_S04_WITHHELD`.
+                :data:`STAGE_S04_DROPPED`, the occupancy classes it relabels and the
+                local values its claims replace as the record
+                :data:`STAGE_S04_WITHHELD`, and, with a local inventory, the join's
+                values its claims replace as the record
+                :data:`STAGE_S04_WITHHELD_JOIN`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``budget``, ``budget_diagnostic``,
                 ``budget_gaps`` and ``budget_nonresidential``.
@@ -4231,8 +4592,8 @@ class HazusEQInventoryCompiler:
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             report (CompilationReport):
-                The report, which receives the relabeled classes and the dropped
-                footprints of every world, and a notice of the budget's gaps.
+                The report, which receives the replaced values and the dropped
+                footprints of every world, and notices of the budget's gaps.
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
@@ -4248,17 +4609,91 @@ class HazusEQInventoryCompiler:
                 the gaps counts, or ``None`` without a boundary.
 
         Returns:
-            UnitBudgetResult:
-                The budget's allocation, whose values s05's targets carry.
+            tuple[UnitBudgetResult, _LocalRoles]:
+                The budget's allocation, whose values s05's targets carry, and the
+                roles of the local records.
         """
+        claims: dict[str, UnitClaim] = {}
+        reclassed_claims = set()
+        priority, nonresidential, derived = [], [], set()
+        # (asset id, feature, source label, value, reason) per value the budget
+        # replaces
+        replaced: list[tuple[str, str, str, Any, str]] = []
+        if inputs.local is not None:
+            local = sources.freeze.read(STAGE_S01_LOCAL).inventory
+            # The sources of the NSI join, which hold a unit count of the join that a
+            # local unit count hides from the merged inventory.
+            joined = {
+                label: compose_source_parts(
+                    sources.freeze,
+                    sources.parts[label],
+                    world=0,
+                    withheld=sources.withheld,
+                    label=label,
+                ).inventory
+                for label in ('nsi', 'derived')
+            }
+            for asset_id in sorted(local, key=str):
+                features = merged.inventory[asset_id].features
+                codes = read_source_string(asset_id, features)
+                class_source = SOURCE_LABELS.get(
+                    codes[_CODE_POSITION[OCCUPANCY_KEY]]
+                )
+                observed_class = (
+                    features.get(OCCUPANCY_KEY) if class_source in joined else None
+                )
+                join_units = (
+                    features.get(UNITS_KEY)
+                    if SOURCE_LABELS.get(codes[_CODE_POSITION[UNITS_KEY]]) == 'nsi'
+                    else None
+                )
+                record = local[asset_id].features
+                reading = _read_local_record(record, observed_class, join_units)
+                if reading.priority:
+                    priority.append(asset_id)
+                if reading.nonresidential:
+                    nonresidential.append(asset_id)
+                if reading.derived is not None:
+                    derived.add(asset_id)
+                if reading.claim is None:
+                    continue
+                claims[asset_id] = reading.claim
+                for feature, origin, reason in reading.replaced:
+                    if feature == OCCUPANCY_KEY:
+                        reclassed_claims.add(asset_id)
+                    if origin == 'local':
+                        if not is_missing_value(record.get(feature)):
+                            replaced.append(
+                                (asset_id, feature, 'local', record[feature], reason)
+                            )
+                    elif feature == OCCUPANCY_KEY:
+                        replaced.append(
+                            (asset_id, feature, class_source, observed_class, reason)
+                        )
+                    else:
+                        replaced.extend(
+                            (
+                                asset_id,
+                                feature,
+                                label,
+                                part[asset_id].features[feature],
+                                reason,
+                            )
+                            for label, part in joined.items()
+                            if asset_id in part
+                            and not is_missing_value(
+                                part[asset_id].features.get(feature)
+                            )
+                        )
+
         # A footprint has an observed occupancy class where one of
-        # _OCCUPANCY_SOURCE_LABELS holds its class.
+        # _OCCUPANCY_SOURCE_LABELS holds its class, and a claim is reached as well.
         with_occupancy_source = _select_assets(
             merged,
             (
                 a
                 for a, source in occupancy_source.items()
-                if source in _OCCUPANCY_SOURCE_LABELS
+                if source in _OCCUPANCY_SOURCE_LABELS or a in claims
             ),
             vector_features=DEFAULT_VECTOR_FEATURES,
         )
@@ -4267,14 +4702,14 @@ class HazusEQInventoryCompiler:
             (
                 a
                 for a, source in occupancy_source.items()
-                if source not in _OCCUPANCY_SOURCE_LABELS
+                if source not in _OCCUPANCY_SOURCE_LABELS and a not in claims
             ),
             vector_features=DEFAULT_VECTOR_FEATURES,
         )
         relabel = {
             a: source
             for a, source in occupancy_source.items()
-            if source in _RELABELED_SOURCES
+            if source in _RELABELED_SOURCES and a not in derived
         }
         parks = inputs.mh_park_points
         if isinstance(parks, AssetInventory):
@@ -4295,6 +4730,9 @@ class HazusEQInventoryCompiler:
             with_occupancy_source,
             n_worlds=n_computed,
             relabel_sources=relabel,
+            claims=claims,
+            priority=priority,
+            nonresidential=nonresidential,
         )
         logs['budget'] = allocation.log
         logs['budget_diagnostic'] = allocation.diagnostic
@@ -4359,9 +4797,40 @@ class HazusEQInventoryCompiler:
                 'The log budget_gaps lists the units and buildings by block group.'
             )
             report.note(' '.join(sentences))
+        beyond = gaps[gaps['kind'] == GAP_UNITS_BEYOND_CENSUS]
+        if len(beyond):
+            claimed = int(beyond['count'].sum())
+            in_groups = beyond['block_group'].nunique()
+            held = int(beyond['units'].sum())
+            report.note(
+                f'In {in_groups} block group{"s" * (in_groups != 1)}, {claimed} '
+                f'local record{"s" * (claimed != 1)} '
+                f'hold{"s" * (claimed == 1)} {held} '
+                f'unit{"s" * (held != 1)} more than the census counts for '
+                'buildings of their size, as the log budget_gaps records under '
+                f'{GAP_UNITS_BEYOND_CENSUS}.'
+            )
+        replaced[:0] = [
+            (
+                row.asset_id,
+                row.feature,
+                row.source,
+                row.value,
+                'a footprint near a mobile-home park point made a mobile home',
+            )
+            for row in allocation.withheld.itertuples(index=False)
+        ]
+        # A record withholds a feature of an asset from one source, so the join's
+        # values that a claim replaces have a record of their own.
         withheld: dict[str, dict[str, str]] = {}
-        for row in allocation.withheld.itertuples(index=False):
-            withheld.setdefault(row.asset_id, {})[row.feature] = row.source
+        withheld_join: dict[str, dict[str, str]] = {}
+        for asset_id, feature, source, _, _ in replaced:
+            record = (
+                withheld_join
+                if source != 'local' and asset_id in claims
+                else withheld
+            )
+            record.setdefault(asset_id, {})[feature] = source
         dropped_ids = set(allocation.dropped)
         no_acs = set(
             allocation.gaps.loc[allocation.gaps['kind'] == GAP_NO_ACS, 'block_group']
@@ -4381,6 +4850,13 @@ class HazusEQInventoryCompiler:
             STAGE_S04_WITHHELD,
             _build_inventory(sorted(withheld, key=str), centroids, withheld),
         )
+        if inputs.local is not None:
+            sources.add_withheld(
+                STAGE_S04_WITHHELD_JOIN,
+                _build_inventory(
+                    sorted(withheld_join, key=str), centroids, withheld_join
+                ),
+            )
         sources.add_part(
             'imputed',
             STAGE_S04_UNIT_BUDGET,
@@ -4397,23 +4873,18 @@ class HazusEQInventoryCompiler:
         )
 
         for world in range(n_computed):
-            for row in allocation.withheld.itertuples(index=False):
-                new = allocation.imputed.inventory[row.asset_id].features.get(
-                    row.feature
-                )
+            for asset_id, feature, source, old, reason in replaced:
+                new = allocation.imputed.inventory[asset_id].features.get(feature)
                 report.record_action(
-                    row.asset_id,
-                    row.feature,
-                    stage='s04_unit_budget',
+                    asset_id,
+                    feature,
+                    stage=STAGE_S04_UNIT_BUDGET,
                     action='withheld',
                     world=world,
-                    old=row.value,
+                    old=old,
                     new=new[world] if isinstance(new, list) else new,
-                    source=row.source,
-                    reason=(
-                        'a footprint near a mobile-home park point made a mobile '
-                        'home'
-                    ),
+                    source=source,
+                    reason=reason,
                 )
             for asset_id in sorted(dropped_ids, key=str):
                 block_group = merged.inventory[asset_id].features.get(
@@ -4438,7 +4909,9 @@ class HazusEQInventoryCompiler:
                     diagnosis=DIAGNOSIS_NOT_SELECTED,
                     detail=detail,
                 )
-        return allocation
+        return allocation, _LocalRoles(
+            frozenset(claims), frozenset(reclassed_claims), frozenset(nonresidential)
+        )
 
     def _impute_from_donors(
         self,
@@ -4450,6 +4923,7 @@ class HazusEQInventoryCompiler:
         occupancy_source: Mapping[str, str | None],
         imputer: ObservedDonorImputer,
         allocation: UnitBudgetResult,
+        roles: _LocalRoles,
     ) -> _ImputationOutcome:
         """
         Run s05: fill what is still missing from observed donors.
@@ -4478,6 +4952,11 @@ class HazusEQInventoryCompiler:
                 The imputer s04's budget was given.
             allocation (UnitBudgetResult):
                 The allocation of s04, whose values the targets carry.
+            roles (_LocalRoles):
+                The roles s04 gave local records. A claim whose occupancy class s04
+                replaces is no donor, since its occupancy class is not known before
+                the budget, and the check of a copy to a target that a local record
+                names ``NONRESIDENTIAL`` refuses an occupancy class of another tier.
 
         Returns:
             _ImputationOutcome:
@@ -4485,8 +4964,24 @@ class HazusEQInventoryCompiler:
         """
         # Every footprint the budget kept that is not an observed donor is a target.
         donors = _select_observed_donors(
-            merged, occupancy_source, vector_features=DEFAULT_VECTOR_FEATURES
+            merged,
+            occupancy_source,
+            roles.reclassed_claims,
+            vector_features=DEFAULT_VECTOR_FEATURES,
         )
+        # A claim's unit count before the budget is missing or a minimum, and one on
+        # an occupancy class outside UNIT_COUNT_CLASSES counts no housing units, so
+        # neither donor gives one.
+        for asset_id, asset in list(donors.inventory.items()):
+            if UNITS_KEY in asset.features and (
+                asset_id in roles.claims
+                or asset.features.get(OCCUPANCY_KEY) not in UNIT_COUNT_CLASSES
+            ):
+                donors.inventory[asset_id] = Asset(
+                    asset_id,
+                    asset.coordinates,
+                    {k: v for k, v in asset.features.items() if k != UNITS_KEY},
+                )
         dropped_ids = set(allocation.dropped)
         # Each target holds a copy of its merged features, updated with the features
         # the unit budget allocated.
@@ -4510,7 +5005,17 @@ class HazusEQInventoryCompiler:
             donors,
             n_worlds=n_computed,
             status=allocation.residential,
-            validate=_is_plausible_pair,
+            # A copy passes when its occupancy class and story count are a plausible
+            # pair and, on a target that a local record names NONRESIDENTIAL, its
+            # occupancy class is missing or of the nonresidential tier.
+            validate=lambda asset_id, world, features: (
+                _is_plausible_pair(asset_id, world, features)
+                and (
+                    asset_id not in roles.nonresidential
+                    or is_missing_value(features.get(OCCUPANCY_KEY))
+                    or occupancy_tier(features[OCCUPANCY_KEY]) == TIER_NONRESIDENTIAL
+                )
+            ),
         )
         imputer_log = imputation.log.copy()
         imputer_log['values'] = [
@@ -4690,7 +5195,9 @@ class HazusEQInventoryCompiler:
                 stage: {} for stage in stages
             }
             # The re-draw draws from the observed donors of the view.
-            donors = _select_observed_donors(frozen, _read_occupancy_sources(frozen))
+            donors = _select_observed_donors(
+                frozen, _read_occupancy_sources(frozen), ()
+            )
             redraw = PairRedraw(imputer, donors, stories, world=world).redraw(
                 merged_world
             )

@@ -61,6 +61,7 @@ from brails.constants import (
     FOOTPRINT_PROVIDER_KEY,
     GEOGRAPHIC_CRS,
     GROSS_AREA_KEY,
+    OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
     REPLACEMENT_COST_KEY,
     STORIES_KEY,
@@ -79,6 +80,7 @@ from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
     SOURCES_KEY,
 )
 from brails.types.asset_inventory import Asset, AssetInventory
+from brails.utils.unit_count_rules import NONRESIDENTIAL_GROUP
 
 METRIC_CRS = 'EPSG:32610'
 X0, Y0 = 550_000.0, 4_180_000.0
@@ -247,7 +249,7 @@ NSI_RECORDS: dict[int, tuple[str, float, float, dict[str, Any]]] = {
     19: ('r03', 5, 5, _HOUSE),
     20: ('r04', 5, 5, _HOUSE),
     21: ('r05', 5, 5, _HOUSE),
-    22: ('l01', 5, 5, {**_HOUSE, 'occtype': 'COM1', 'resunits': None}),
+    22: ('l01', 5, 5, _HOUSE),
     28: ('c05', 10, 10, {'occtype': 'COM1', 'bldgtype': 'C'}),
     24: ('q01', 5, 5, _HOUSE),
     25: ('q02', 5, 5, {'occtype': 'COM1', 'num_story': 1, 'bldgtype': 'C'}),
@@ -294,7 +296,7 @@ LOCAL = {
     'h04': {BUILDING_TYPE_KEY: 'W'},
     'q03': {STRUCTURE_TYPE_KEY: 'C1', YEAR_BUILT_KEY: 1960, BUILDING_TYPE_KEY: 'W'},
     'u08': {STRUCTURE_TYPE_KEY: 'URM', YEAR_BUILT_KEY: 1980},
-    'c01': {UNITS_KEY: 4},
+    'c01': {OCCUPANCY_GROUP_KEY: NONRESIDENTIAL_GROUP, UNITS_KEY: 4},
 }
 
 

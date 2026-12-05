@@ -236,7 +236,10 @@ outline. Where a local inventory is given, the step freezes it as
 ``s01_local``, the one part of the source labeled ``local``. A local asset
 in it takes its footprint's centroid as its coordinates, and a ``GrossArea``
 it holds is copied to ``LocalGrossArea``, which the output keeps (see
-``s12_gross_area``). The step files no row in the report.
+``s12_gross_area``). On a local record of lodging or group quarters, a unit count is
+a count of rooms or beds, and on a record of a nonresidential use it counts no
+housing units. The unit budget reads neither, the output keeps both, and a notice
+counts the records of each kind that hold one. The step files no row in the report.
 
 The step reads each story count that the footprints state in ``NumberOfStories`` as a
 whole number of one or more, or as missing. Text that is a plain decimal number, such
@@ -316,8 +319,24 @@ takes the compiler's ``join_cap_m`` as its cap and measures distances in its
 ``NumberOfStories`` as ``s01_footprints`` reads a story count of the footprints, so
 that every story count NSI gives the compilation is a whole number of one or more or
 missing. The method, which record goes to which footprint and which record governs,
-is stated in ``brails/aggregators/points_to_polygons/README.rst``. The step passes no
-``local_occupancy``, so every footprint is joined by its NSI records alone.
+is stated in ``brails/aggregators/points_to_polygons/README.rst``. Where a local
+inventory is given, the step passes ``local_occupancy``, which names each local
+footprint whose record states a use. A record with an occupancy class is passed as
+that occupancy class, a bare ``RES3`` included: the occupancy class ``RES3`` without
+a subclass letter. A record without one is passed as its occupancy group
+(``OccupancyGroup``) where that is ``NONRESIDENTIAL``, ``RES4``, ``RES5`` or
+``RES6``. A record of the group ``HOUSING`` or of no group is passed as the occupancy
+class whose band holds its unit count, or as ``HOUSING`` where that unit count is
+flagged as a minimum or where the record states the group ``HOUSING`` and no unit
+count. The join's README sorts uses into three tiers: housing, lodging and group
+quarters, and nonresidential uses. On a footprint it names, the join *masks* the NSI
+records of a tier other than the record's: a commercial NSI record inside a local
+house, for one. A masked record gives the footprint no occupancy class, unit count,
+story count, area or value, though ``NSIOccupancyClass`` and ``NSIRecords`` can still
+name it, and the log ``join_masked`` lists the masked records. Their housing units
+reach no building. The census counts of the block group still include them, so
+``s04_unit_budget`` can place them on other footprints, and they are lost where no
+footprint can take them.
 
 The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
@@ -332,7 +351,20 @@ areas and replacement costs of several records. It is frozen as ``s02_derived``,
 part of the source labeled ``derived``. A ``GrossArea`` in either inventory is copied
 to ``NSIGrossArea``, which ``s13_replacement_cost`` divides by. The join's links,
 unlinked records and counts of records by branch are the logs ``join_links``,
-``join_unlinked`` and ``join_branch_counts``. The step files no row in the report.
+``join_unlinked`` and ``join_branch_counts``.
+
+Where a local record holds no occupancy class, no occupancy group other than
+``HOUSING`` and a unit count not flagged as a minimum, the step gives it the
+occupancy class whose band holds that unit count, as the join does for NSI's unit
+counts: a unit count of 5 gives ``RES3C``. A bare ``RES3`` whose unit count is not
+flagged as a minimum takes its occupancy class in the same way, from its own unit
+count or, where it holds none, from the unit count NSI states for its footprint.
+These occupancy classes are frozen as ``s02_count_class``, a part of the ``derived``
+source, and each bare ``RES3`` they replace is withheld in the record
+``s02_withheld``, with a ``withheld`` row under ``s02_nsi_join`` in every world. A
+record whose only occupancy is the group ``RES4``, ``RES5`` or ``RES6`` takes that
+occupancy class in ``s02_group_class``, another part of the ``derived`` source. The
+step files no other row in the report.
 
 A footprint whose only housing record in NSI holds one unit takes the occupancy class
 ``RES1`` of a single-family house, or ``RES2`` where that record is a mobile home,
@@ -377,22 +409,27 @@ world. The step excludes no building.
 
 The step reads the merged inventory after ``s03`` and the source of each
 footprint's occupancy class. A footprint has an observed occupancy class when
-the local inventory, NSI or the NSI join's derived values give it one. The
-other footprints are the budget's targets. ``ACSUnitBudget``, configured by the
-compiler's ``budget_options``, distributes among them the housing units that
-table B25024 counts in their block group, less the units of the footprints that
-already have an occupancy class, as
-``brails/inferers/acs_unit_budget/README.rst`` states. Near a mobile-home park
-point, it makes some footprints mobile homes. It converts only targets and
-footprints whose single-family occupancy class came from NSI or the join. It
-gives other targets a residential occupancy class and a unit count, and it
-drops the small targets that it does not make dwellings. To judge how many
-units a footprint can hold, the budget takes its gross area to be its
-``GrossArea`` where that is a positive number, a local one included, otherwise
-its plan area times its story count where that is a positive number, and
-otherwise its plan area alone. A local gross area can therefore change the
-occupancy classes and unit counts this step gives and the draws of the steps
-after it.
+the local inventory, NSI, the NSI join's derived values or the occupancy classes that
+``s02_nsi_join`` derives from local values give it one. With a local inventory, the
+step also gives the budget its *claims*: local records whose unit count, and in some
+cases occupancy class, the budget sets (see "Local inputs" below). The other
+footprints are the budget's targets. ``ACSUnitBudget``, configured by the compiler's
+``budget_options``, distributes among the targets and the claims the housing units
+that table B25024 counts in their block group, less the units of the footprints that
+already have an occupancy class, as ``brails/inferers/acs_unit_budget/README.rst``
+states. Near a mobile-home park point, it makes some footprints mobile homes. It
+converts only targets and footprints whose single-family occupancy class came from
+NSI or the join, other than claims. It gives other targets a residential occupancy
+class and a unit count, and it drops the small targets that it does not make
+dwellings. With a local inventory, the step names two kinds of target: records that
+state no use and records of the group ``NONRESIDENTIAL``, each without an NSI
+occupancy class. The budget ranks the first ahead of every other target, and it never
+makes the second dwellings or drops them. To judge how many units a footprint can
+hold, the budget takes its gross area to be its ``GrossArea`` where that is a
+positive number, a local one included, otherwise its plan area times its story count
+where that is a positive number, and otherwise its plan area alone. A local gross
+area can therefore change the occupancy classes and unit counts this step gives and
+the draws of the steps after it.
 
 In a block group with B25024 counts, the same targets become dwellings, and
 the same targets are dropped, in every world. Which dwelling receives which
@@ -403,22 +440,26 @@ group the budget drops a target only under its option ``drop_without_acs``,
 and then only a small target whose residential probability is below
 ``DROP_PROBABILITY``.
 
-The step freezes three stages. ``s04_dropped`` is the record of the dropped
-footprints, which leave every source and every world. ``s04_withheld`` is the
-record of the occupancy classes the mobile-home rule replaces, each withheld
-from its source. ``s04_unit_budget`` is a part of the ``imputed`` source and
-holds the budget's values in each world. The report holds a ``withheld`` row
-under ``s04_unit_budget`` for each replaced occupancy class, and a row in the
-category ``dropped``, with the diagnosis ``not_selected``, for each dropped
-footprint, both in every world. The budget's logs are ``budget``,
-``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``. Where the
-footprints of a block group cannot hold the housing units the census counts, or the
-buildings those units need, a notice in the report says how many housing units,
-mobile homes included, found no footprint and how many of the buildings found none,
-in how many block groups and, with a boundary, in how many of them with footprints
-inside it and with how many of those units. The census counts housing units by the
-number of units in their building, and the buildings are those the units need at
-the middle of each size bin. The log ``budget_gaps`` lists them.
+The step freezes three stages, and a fourth with a local inventory. ``s04_dropped``
+is the record of the dropped footprints, which leave every source and every world.
+``s04_withheld`` is the record of the occupancy classes the mobile-home rule replaces
+and of the local values that a claim replaces, each withheld from its source, and
+``s04_withheld_join`` the record of the join's values that a claim replaces.
+``s04_unit_budget`` is a part of the ``imputed`` source and holds the budget's values
+in each world. The report holds a ``withheld`` row under ``s04_unit_budget`` for each
+replaced value, and a row in the category ``dropped``, with the diagnosis
+``not_selected``, for each dropped footprint, both in every world. The budget's logs
+are ``budget``, ``budget_diagnostic``, ``budget_gaps`` and ``budget_nonresidential``.
+Where the footprints of a block group cannot hold the housing units the census
+counts, or the buildings those units need, a notice in the report says how many
+housing units, mobile homes included, found no footprint and how many of the
+buildings found none, in how many block groups and, with a boundary, in how many of
+them with footprints inside it and with how many of those units. The census counts
+housing units by the number of units in their building, and the buildings are those
+the units need at the middle of each size bin. The log ``budget_gaps`` lists them.
+Where claims take units beyond the census counts of their size bins, another notice
+gives how many local records do, how many such units they take and in how many block
+groups, and ``budget_gaps`` records them under ``units_beyond_census``.
 
 ``s05_imputation``
 ~~~~~~~~~~~~~~~~~~
@@ -426,24 +467,31 @@ the middle of each size bin. The log ``budget_gaps`` lists them.
 The step fills the occupancy class, the unit count and the story count that are
 still missing. It reads the same merged inventory as ``s04``, with the budget's
 values. The observed donors are the footprints that have an observed occupancy
-class and hold a story count. Every other footprint the budget kept is a
-target. ``ObservedDonorImputer``, with the settings of "The imputer's settings"
-above, copies each of those three features that a target lacks from one
-observed donor in each world, as the section "Donors" of
-``brails/compilers/README.rst`` describes. For a target whose residential
-status the budget decided, the imputer takes that status from the budget. For
-the other targets, the imputer's own status round decides it, in each world: a
-first draw from the donors within the cap that gives the target a residential
-status. The imputer checks each copy for an implausible pair of occupancy class
-and story count (see "Pair re-draw" below), and it gives a target whose copy
-fails this check a repair draw of up to ``max_attempts`` attempts, 5 unless
-``imputer_options`` sets another, each with a donor other than the rejected one and
-those already tried, and each checked again. A target whose repair finds no donor
-that passes keeps its first values, and its pair stays implausible, since ``s07``
-only logs a pair with an imputed member. A target with an observed occupancy class
-that is not a residential occupancy class keeps no imputed unit count. The values are
-frozen as ``s05_imputation``, a part of the ``imputed`` source, and the imputer's
-draws are the log ``imputer``. The step excludes no building.
+class and hold a story count, except a claim whose occupancy class the budget
+replaces, such as a bare ``RES3``, since that occupancy class is not known before the
+budget. A claim donates no unit count, since its unit count before the budget is
+missing or a minimum. Nor does a donor whose occupancy class is not a residential
+occupancy class, since its unit count counts rooms, beds or nothing the compiler
+reads. Every other footprint the budget kept is a target. ``ObservedDonorImputer``,
+with the settings of "The imputer's settings" above, copies each of those three
+features that a target lacks from one observed donor in each world, as the section
+"Donors" of ``brails/compilers/README.rst`` describes. For a target whose residential
+status the budget decided, the imputer takes that status from the budget. For the
+other targets, the imputer's own status round decides it, in each world: a first draw
+from the donors within the cap that gives the target a residential status. The
+imputer checks each copy for an implausible pair of occupancy class and story count
+(see "Pair re-draw" below) and, for a target that a local record names
+``NONRESIDENTIAL``, for an occupancy class of a tier other than the nonresidential
+one. It gives a target whose copy fails this check a repair draw of up to
+``max_attempts`` attempts, 5 unless ``imputer_options`` sets another, each with a
+donor other than the rejected one and those already tried, and each checked again. A
+target whose repair finds no donor that passes keeps its first values. An implausible
+pair then stays, since ``s07`` only logs a pair with an imputed member, and so does
+an occupancy class of another tier on a target that a local record names
+``NONRESIDENTIAL``. A target with an observed occupancy class that is not a
+residential occupancy class keeps no imputed unit count. The values are frozen as
+``s05_imputation``, a part of the ``imputed`` source, and the imputer's draws are the
+log ``imputer``. The step excludes no building.
 
 The run then freezes the view ``s05_view``. From the imputer's log it freezes
 the computed stage ``s05_donors``: the donor whose values each target kept in
@@ -752,14 +800,15 @@ freezing" of ``brails/compilers/README.rst`` defines:
 
 - Parts, each holding the values one step adds to one source:
   ``s01_footprints`` (``footprint``), ``s01_local`` (``local``),
-  ``s02_nsi_join`` (``nsi``), ``s02_derived``, ``s03_story_counts``,
-  ``s07_derived``, ``s08_derived`` and ``s10_derived`` (``derived``),
-  ``s04_unit_budget``, ``s05_imputation``, ``s07_pair_redraw`` and
-  ``s09_nonresidential_year`` (``imputed``), and ``s06_residential_year``,
-  ``s08_structure`` and ``s10_nonresidential_structure`` (``drawn``).
+  ``s02_nsi_join`` (``nsi``), ``s02_derived``, ``s02_count_class``,
+  ``s02_group_class``, ``s03_story_counts``, ``s07_derived``, ``s08_derived`` and
+  ``s10_derived`` (``derived``), ``s04_unit_budget``, ``s05_imputation``,
+  ``s07_pair_redraw`` and ``s09_nonresidential_year`` (``imputed``), and
+  ``s06_residential_year``, ``s08_structure`` and ``s10_nonresidential_structure``
+  (``drawn``).
 - Records: ``s04_dropped``, the dropped footprints, and the records of
-  withheld values ``s03_withheld``, ``s04_withheld``, ``s07_withheld`` and the
-  six frozen right after ``s10``.
+  withheld values ``s02_withheld``, ``s03_withheld``, ``s04_withheld``,
+  ``s04_withheld_join``, ``s07_withheld`` and the six frozen right after ``s10``.
 - Views: ``s05_view``, ``s08_view`` and ``s15_output``, the compiled
   inventory.
 - Computed stages, whose values no merge takes: ``s05_donors``, the donors
@@ -823,11 +872,14 @@ source. In each merged inventory the sources take precedence in the order of
 ``PRECEDENCE``: local values first, then the footprints, NSI, the derived values (the
 NSI join's sums and the values later steps compute from a building's other features),
 the imputed values and the drawn values. A local value therefore stays in every
-merged inventory, and no step replaces one with a value of its own. There are two
-exceptions. From ``s11`` on, the merged inventory leaves a local ``GrossArea`` out,
-the output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
-``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
-world, over a local one.
+merged inventory, and no step replaces one with a value of its own. There are four
+exceptions. A bare ``RES3`` takes a ``RES3`` subclass, and a unit count flagged as a
+minimum on ``RES1``, ``RES3A`` to ``RES3F``, a bare ``RES3`` or a record of the group
+``HOUSING`` or of no group is replaced by the unit budget's unit count, which is at
+least as large, as the table below states. From ``s11`` on, the merged inventory
+leaves a local ``GrossArea`` out, the output's ``GrossArea`` is the area of ``s12``,
+and the local one is kept as ``LocalGrossArea``. And ``s15`` writes ``Excluded`` for
+every building in every world, over a local one.
 
 With ``local_polygons``, ``compile`` joins the local polygons with the footprints
 before ``s01_footprints``. A footprint is left out where its outline equals a local
@@ -894,8 +946,7 @@ quarters; and ``NONRESIDENTIAL`` for any other use. Only the occupancy class
 ``RES2`` states that a building is a mobile home. Where a record holds both, the
 occupancy class is read, and the occupancy group must agree with it: ``HOUSING``
 with a housing occupancy class, ``RES4`` to ``RES6`` with the same occupancy class,
-and ``NONRESIDENTIAL`` with any other occupancy class. ``compile`` checks the
-occupancy group and does not otherwise read it.
+and ``NONRESIDENTIAL`` with any other occupancy class.
 
 A story count ``NumberOfStories`` and a unit count ``NumberOfUnits`` are whole
 numbers of 1 or more. A whole number held as a float, such as ``2.0``, is read as
@@ -929,6 +980,77 @@ source whose outline has its centroid in the area read, and only then checks the
 no check reaches a record whose centroid lies outside it. A polygon whose outline
 crosses itself can have its centroid outside the area read while the outline lies in
 it, and it is then left out without a word.
+
+The compilation reads a record's occupancy class, occupancy group and unit count
+together, in ``s02_nsi_join`` and ``s04_unit_budget``, as the table below states. The
+unit budget takes a claim's units from the census counts of its block group where
+they leave units for it, and otherwise gives it units beyond the census, as the
+section "Claims" of ``brails/inferers/acs_unit_budget/README.rst`` states. A
+*minimum* is a unit count that ``NumberOfUnitsIsMinimum`` flags as a lower bound. A
+unit count NSI states for a footprint is one the NSI join writes from the counts that
+every housing record states, not a total it fills at the midpoint of an occupancy
+class.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Local record
+     - Read as
+   * - **With an occupancy class.** The unit count is the record's own or, where it
+       has none, the one NSI states for its footprint.
+     -
+   * - ``RES2`` with a unit count, or ``RES1`` or ``RES3A`` to ``RES3F`` with a unit
+       count that is not a minimum
+     - that occupancy class and that unit count
+   * - ``RES1`` or ``RES3A`` to ``RES3F`` with a minimum
+     - a claim of that occupancy class, with at least the minimum and the least unit
+       count of the occupancy class: a ``RES3C`` flagged at 3 takes at least 5 units
+   * - ``RES1``, ``RES2`` or ``RES3A`` to ``RES3F`` without a unit count
+     - a claim of that occupancy class
+   * - bare ``RES3`` with a unit count that is not a minimum
+     - the occupancy class whose band holds the unit count
+   * - bare ``RES3`` with a minimum
+     - a claim of the ``RES3`` subclasses whose greatest unit count, if they have
+       one, is not below the minimum, with at least the minimum
+   * - bare ``RES3`` without a unit count
+     - a claim of ``RES3A`` to ``RES3F``
+   * - any other occupancy class
+     - that occupancy class. A unit count is kept and not read.
+   * - **Without an occupancy class, of the group** ``RES4``, ``RES5``, ``RES6``
+       **or** ``NONRESIDENTIAL``.
+     -
+   * - ``RES4``, ``RES5`` or ``RES6``
+     - that occupancy class. A unit count is kept and not read.
+   * - ``NONRESIDENTIAL``
+     - the occupancy class of its nonresidential NSI records, or, without one, a
+       target that the budget never makes a dwelling and never drops. A unit count
+       is kept and not read.
+   * - **Without an occupancy class, of the group** ``HOUSING`` **or of no
+       group.** The unit count is the record's own.
+     -
+   * - a unit count that is not a minimum
+     - the occupancy class whose band holds the unit count
+   * - a minimum
+     - a claim of the occupancy class the NSI join writes for the footprint where
+       that occupancy class can hold the minimum, and otherwise of those of ``RES1``
+       and ``RES3A`` to ``RES3F`` whose greatest unit count, if they have one, is not
+       below the minimum, with at least the minimum
+   * - the group ``HOUSING`` and no unit count
+     - the occupancy class and unit count the NSI join writes where NSI states a
+       unit count. Where the NSI join writes an occupancy class and no unit count, a
+       claim of that occupancy class, which over several NSI records is the
+       occupancy class whose band holds the sum of their unit counts, each at the
+       midpoint of its occupancy class, and without an occupancy class of the NSI
+       join, a claim of ``RES1`` and ``RES3A`` to ``RES3F``.
+   * - no group and no unit count
+     - the values of its NSI records, or, without an NSI occupancy class, a target
+       that the budget ranks ahead of every footprint the local inventory does not
+       hold
+
+Where a claim or a derived occupancy class replaces a local value or a value of the
+NSI join, the value is withheld from its source, with a ``withheld`` row in the
+report, as ``s02_nsi_join`` and ``s04_unit_budget`` state.
 
 Some local values act on more than their own feature:
 

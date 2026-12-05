@@ -168,10 +168,14 @@ FREEZE_ORDER = (
     's01_local',
     's02_nsi_join',
     's02_derived',
+    's02_count_class',
+    's02_group_class',
+    's02_withheld',
     's03_story_counts',
     's03_withheld',
     's04_dropped',
     's04_withheld',
+    's04_withheld_join',
     's04_unit_budget',
     's05_imputation',
     's05_view',
@@ -1493,7 +1497,7 @@ class TestStoriesUnitsAndImputation:
             HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(study_area)
-        # l01 is a local RES1 over the COM1 of its NSI point.
+        # l01 is a local RES1 over the house of its NSI point.
         assert 'l01' in allocated.call_args.args[2].inventory
         assert 'l01' not in allocated.call_args.args[1].inventory
         assert 'l01' in imputed.call_args.args[2].inventory
@@ -1519,7 +1523,9 @@ class TestStoriesUnitsAndImputation:
             HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(study_area)
-        assert impute.call_args.kwargs['validate'] is hc._is_plausible_pair
+        validate = impute.call_args.kwargs['validate']
+        assert not validate('a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 4})
+        assert validate('a', 0, {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1})
 
     def test_every_footprint_dropped(
         self, study_area: CompilerInputs, tmp_path: Path
@@ -2363,8 +2369,11 @@ class TestYearsAndTypes:
         """Each refusal is recorded at its stage, with its category."""
         local = build_inputs().local
         for asset_id, features in (
-            # residential, without a unit count: the year sampler refuses it
-            ('q02', {OCCUPANCY_KEY: 'RES1'}),
+            # mobile homes without a unit count, donors whose unit count the budget
+            # sets only later: n04 copies one and holds no unit count, which the
+            # year sampler refuses
+            ('q02', {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1}),
+            ('q04', {OCCUPANCY_KEY: 'RES2', STORIES_KEY: 1}),
             # a year the design level inferer cannot read
             ('h05', {YEAR_BUILT_KEY: 'unknown'}),
             # a type without height classes
@@ -2377,7 +2386,7 @@ class TestYearsAndTypes:
         ).compile(study_area._replace(local=local))
         rows = result.report.exclusions.set_index(['asset_id', 'world'])
         for asset_id, stage in (
-            ('q02', 's06_residential_year'),
+            ('n04', 's06_residential_year'),
             ('h05', 's08_design_level'),
             ('h07', 's08_height_class'),
         ):
@@ -3421,3 +3430,26 @@ class TestBudgetGapsNotice:
         assert not kinds & {GAP_CANDIDATE_SHORTFALL, GAP_UNITS_OVER_CAPACITY}
         notices = result.report.summary()['notices']
         assert not [n for n in notices if 'budget_gaps' in n]
+
+    def test_units_beyond_the_census(self) -> None:
+        """Units of local records beyond the census make a notice of their own."""
+        inputs = build_inputs()
+        # A RES3C without a unit count in the block group of p01, which holds the
+        # census's 8 units of the bin of 5 to 9 units.
+        x, y, side = FOOTPRINTS['u01'][:3]
+        inputs.local.add_asset(
+            'u01', Asset('u01', square(x, y, side), {OCCUPANCY_KEY: 'RES3C'})
+        )
+        result = HazusEQInventoryCompiler(
+            seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
+        ).compile(inputs)
+        notices = result.report.summary()['notices']
+        (notice,) = [n for n in notices if 'more than the census' in n]
+        for words in ('1 block group,', '1 local record holds 5 units'):
+            assert words in notice
+
+
+def test_no_unread_count_no_notice(compiled: object) -> None:
+    """Without a unit count of lodging or group quarters, no notice names one."""
+    notices = compiled(n_worlds=3).report.summary()['notices']
+    assert not [n for n in notices if 'lodging or group quarters' in n]
