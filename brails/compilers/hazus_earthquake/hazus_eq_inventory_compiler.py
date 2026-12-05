@@ -56,7 +56,7 @@ import secrets
 import time
 import warnings
 from collections.abc import Mapping
-from copy import deepcopy
+from copy import copy, deepcopy
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -3144,8 +3144,8 @@ class HazusEQInventoryCompiler:
         """
         Run s02: join the NSI points to the frozen footprints.
 
-        After the join, the story count each footprint takes from NSI is read as a
-        whole number of one or more, or removed.
+        Before the join, each NSI point's story count is read as a whole number of
+        one or more, or removed. The points given are not changed.
 
         Args:
             inputs (CompilerInputs):
@@ -3162,12 +3162,19 @@ class HazusEQInventoryCompiler:
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
         """
+        # The copy shares every point whose story count stays as given.
+        points = copy(inputs.nsi_points)
+        points.inventory = dict(points.inventory)
+        rows = []
+        for fd_id, asset in inputs.nsi_points.inventory.items():
+            features = dict(asset.features)
+            _correct_story_count('nsi', str(fd_id), features, rows)
+            if features != asset.features:
+                points.inventory[fd_id] = copy(asset)
+                points.inventory[fd_id].features = features
         result = NSIFootprintJoin(
             cap_m=self.join_cap_m, seed=self.seed, projected_crs=self.projected_crs
-        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), inputs.nsi_points)
-        rows = []
-        for asset_id, asset in result.observed.inventory.items():
-            _correct_story_count('nsi', asset_id, asset.features, rows)
+        ).join(sources.freeze.read(STAGE_S01_FOOTPRINTS), points)
         corrections = logs['story_count_corrections']
         logs['story_count_corrections'] = pd.DataFrame(
             [*corrections.itertuples(index=False, name=None), *rows],

@@ -470,9 +470,10 @@ rows. Its keys are these:
   calls in every compilation: the story counts the compilation changed where it read
   them. ``changed_at_entry`` holds, by source, the number of story counts rounded
   down to a whole number (``floored``) and the number of values treated as missing
-  because they were below one, infinite or not a number (``missing``), over the whole
-  area compiled. The counts of the footprints include the floor counts of the parts
-  of merged footprints. These are the numbers of the compilation's warning.
+  because they were below one, infinite or not a number (``missing``), over the
+  footprints of the area compiled and the NSI records read for it. The counts of the
+  footprints include the floor counts of the parts of merged footprints. These are
+  the numbers of the compilation's warning.
   ``nsi_res1_above_limit`` holds, as ``limit``, the largest NSI story count that a
   single-family building (``RES1``) keeps, and two counts over the assets the summary
   reads: ``buildings``, the ``RES1`` buildings whose NSI story count was above the
