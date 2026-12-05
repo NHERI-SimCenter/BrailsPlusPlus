@@ -202,6 +202,7 @@ TIMED_ONCE = (
     's01_footprints',
     's02_nsi_join',
     's03_story_counts',
+    's03_nsi_story_counts',
     's04_unit_budget',
     's05_imputation',
     's05_view_freeze',
@@ -1378,6 +1379,59 @@ class TestStoriesUnitsAndImputation:
         (notice,) = [n for n in summary['notices'] if 'more than 4' in n]
         for words in ('2 building(s)', 'RES1', 'footprint height', 'without one'):
             assert words in notice
+
+    def test_story_counts_before_the_join(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """s03 reads the heights before the join as it would read them after it."""
+        inputs = build_inputs()
+        # RES1 points above four stories: h02's height gives 2, and h04 has none.
+        for fd_id in (2, 4):
+            inputs.nsi_points.inventory[fd_id].features['num_story'] = 5
+        order = []
+        seen = {}
+        compiler_class = HazusEQInventoryCompiler
+        infer = compiler_class._infer_story_counts
+        join = compiler_class._join_nsi_to_footprints
+        rank = compiler_class._rank_story_counts
+
+        def inferred(*args: object) -> object:
+            order.append('infer')
+            seen['inferer'] = args[-1]
+            return infer(*args)
+
+        def joined(*args: object) -> None:
+            order.append('join')
+            join(*args)
+
+        def ranked(compiler: object, sources: object, *args: object) -> None:
+            order.append('rank')
+            seen['logs'] = {}
+            seen['after'] = infer(compiler, sources, seen['logs'], seen['inferer'])
+            seen['before'] = args[-1]
+            rank(compiler, sources, *args)
+
+        monkeypatch.setattr(compiler_class, '_infer_story_counts', inferred)
+        monkeypatch.setattr(compiler_class, '_join_nsi_to_footprints', joined)
+        monkeypatch.setattr(compiler_class, '_rank_story_counts', ranked)
+        result = compiler_class(
+            seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
+        ).compile(inputs)
+        assert order == ['infer', 'join', 'rank']
+        before = seen['before']
+        pd.testing.assert_series_equal(
+            before.height_counts, seen['after'].height_counts
+        )
+        pd.testing.assert_frame_equal(
+            result.logs['stories'], seen['logs']['stories']
+        )
+        assert {'h02', 'h04'} <= set(result.freeze.read('s03_withheld').inventory)
+        # p01's height gives 4 before the join adds NSI's 3.
+        assert before.before_join['p01'] == 4
+        assert before.before_join['h02'] == 2
+        assert before.before_join['l02'] == 2
+        assert before.before_join['l01'] == 1
+        assert 'h04' not in before.before_join
 
     def test_imputed_targets(self, compiled: object) -> None:
         """A house and a store without a story count each get an imputed count, and the store gets no units."""

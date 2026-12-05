@@ -311,9 +311,10 @@ _TYPE_KEY = 'type'
 # (asset id, world, property); write refuses a file it names.
 MISSING_DEFAULTS_LOG = 'missing_defaults'
 
-# Every log a run can hold, in the order the steps write them. A run holds
-# stacked_parts, stacked_asset_ids and stacked_floors only with merge_stacked. write
-# without detailed removes a file at the stem under any of these names.
+# Every log a run can hold, in the order of the labels of the steps that write
+# them. A run holds stacked_parts, stacked_asset_ids and stacked_floors only with
+# merge_stacked. write without detailed removes a file at the stem under any of
+# these names.
 LOG_NAMES = (
     'stacked_parts',
     'stacked_asset_ids',
@@ -1144,6 +1145,24 @@ class _ImputationOutcome(NamedTuple):
     imputer: ObservedDonorImputer
     targets: AssetInventory
     log: pd.DataFrame
+
+
+class _StoryCountsBeforeJoin(NamedTuple):
+    """
+    The story counts of s03 computed before the NSI join.
+
+    Attributes:
+        height_counts (pandas.Series):
+            By asset id, the story count of each footprint whose height the inferer
+            accepts.
+        before_join (dict[str, int]):
+            By asset id, each footprint's story count before the join: the story
+            count it states, and otherwise the story count of its height. A
+            footprint with neither is absent.
+    """
+
+    height_counts: pd.Series
+    before_join: dict[str, int]
 
 
 class _WorldSources:
@@ -2054,14 +2073,24 @@ class HazusEQInventoryCompiler:
             )
             report.settings['state'] = state
         started = time.perf_counter()
+        stories_inferer = StoriesFromHeightInferer(length_unit=inputs.height_unit)
         centroids = self._prepare_footprints(
-            inputs, sources, logs, report, merge_stacked=merge_stacked
+            inputs,
+            sources,
+            logs,
+            report,
+            stories_inferer,
+            merge_stacked=merge_stacked,
         )
         boundary_assets = self._select_inside_boundary(inputs, freeze, report)
         report.set_timing(STAGE_S01_FOOTPRINTS, time.perf_counter() - started)
         inputs = self._read_and_cut_census_tables(
             inputs, acs_scraper, freeze, report
         )
+
+        started = time.perf_counter()
+        stories = self._infer_story_counts(sources, logs, stories_inferer)
+        report.set_timing('s03_story_counts', time.perf_counter() - started)
 
         started = time.perf_counter()
         self._join_nsi_to_footprints(inputs, sources, logs, centroids)
@@ -2121,10 +2150,8 @@ class HazusEQInventoryCompiler:
             )
 
         started = time.perf_counter()
-        stories = self._infer_story_counts(
-            inputs, sources, logs, centroids, report, n_computed
-        )
-        report.set_timing('s03_story_counts', time.perf_counter() - started)
+        self._rank_story_counts(sources, centroids, report, n_computed, stories)
+        report.set_timing('s03_nsi_story_counts', time.perf_counter() - started)
 
         # The unit budget and the imputation read world 0 as s03 leaves it, with the
         # source of each footprint's occupancy class, and the budget is given the
@@ -2173,7 +2200,7 @@ class HazusEQInventoryCompiler:
             inputs, sources, logs, centroids, report, n_computed
         )
         self._redraw_implausible_pairs(
-            sources, logs, centroids, report, n_computed, imputer, stories
+            sources, logs, centroids, report, n_computed, imputer, stories_inferer
         )
         self._assign_structure_in_each_world(
             sources,
@@ -2626,6 +2653,7 @@ class HazusEQInventoryCompiler:
         sources: _WorldSources,
         logs: dict[str, pd.DataFrame],
         report: CompilationReport,
+        stories_inferer: StoriesFromHeightInferer,
         *,
         merge_stacked: bool,
     ) -> dict[str, list[list[float]]]:
@@ -2651,6 +2679,10 @@ class HazusEQInventoryCompiler:
                 differ.
             report (CompilationReport):
                 The report, whose notices count the merges.
+            stories_inferer (StoriesFromHeightInferer):
+                The inferer of story counts from footprint heights that s03 reads,
+                from which a part of a merged footprint without a floor count takes
+                one.
             merge_stacked (bool):
                 Whether to merge the stacked footprints, as the compilation resolved
                 :attr:`merge_stacked`.
@@ -2680,7 +2712,6 @@ class HazusEQInventoryCompiler:
                 columns=['position', 'geohash', 'area_m2', 'rank', 'id', 'reason'],
             )
             # The same inferer as s03's, so a part's height gives s03's story count.
-            inferer = StoriesFromHeightInferer(length_unit=inputs.height_unit)
             floor_rows = []
             stacked = merged.parts[merged.parts['rule'] == RULE_STACKED]
             for asset_id, rows in stacked.groupby('asset_id', sort=False):
@@ -2697,7 +2728,7 @@ class HazusEQInventoryCompiler:
                             (SPINE_LABEL, key, NUM_FLOORS_KEY, str(stated), count)
                         )
                     floors[key] = _read_stated_or_height_stories(
-                        stated, features, inferer
+                        stated, features, stories_inferer
                     )
                 counts = sorted({c for c in floors.values() if c is not None})
                 if len(counts) > 1:
@@ -3136,48 +3167,27 @@ class HazusEQInventoryCompiler:
 
     def _infer_story_counts(
         self,
-        inputs: CompilerInputs,
         sources: _WorldSources,
         logs: dict[str, pd.DataFrame],
-        centroids: Mapping[str, list[list[float]]],
-        report: CompilationReport,
-        n_computed: int,
-    ) -> StoriesFromHeightInferer:
+        inferer: StoriesFromHeightInferer,
+    ) -> _StoryCountsBeforeJoin:
         """
-        Run s03: story counts from the footprint heights.
-
-        The section "The run" of the README beside this module states the procedure.
+        Run the part of s03 before the NSI join, which reads the footprint heights.
 
         Args:
-            inputs (CompilerInputs):
-                The study area's data, whose height unit the inferer reads.
             sources (_WorldSources):
-                The sources, to which the counts are added as the part
-                :data:`STAGE_S03_STORY_COUNTS` and the NSI counts withheld as the
-                record :data:`STAGE_S03_WITHHELD`.
+                The sources of s01, whose merged world 0 the inferer reads.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``stories``.
-            centroids (Mapping[str, list[list[float]]]):
-                Each footprint's centroid, which the assets built here take as their
-                coordinates.
-            report (CompilationReport):
-                The report, which receives the withheld NSI counts of every world and
-                a notice of those above :data:`NSI_STORIES_MAX`.
-            n_computed (int):
-                The number of worlds computed.
+            inferer (StoriesFromHeightInferer):
+                The inferer of story counts from footprint heights.
 
         Returns:
-            StoriesFromHeightInferer:
-                The inferer of story counts from footprint heights, which the pair
-                re-draw reads too.
-
-        Raises:
-            ValueError:
-                If an asset's source string is not one
-                :func:`~brails.types.asset_inventory.read_source_string` reads.
+            _StoryCountsBeforeJoin:
+                The story counts of the footprint heights and each footprint's story
+                count before the join.
         """
         merged = sources.merge_world(0)
-        inferer = StoriesFromHeightInferer(length_unit=inputs.height_unit)
         verdicts = inferer.check(merged)
         logs['stories'] = verdicts.rename_axis('asset_id').reset_index()
         passing = _select_assets(
@@ -3186,6 +3196,51 @@ class HazusEQInventoryCompiler:
             vector_features=DEFAULT_VECTOR_FEATURES,
         )
         counts = inferer.draw(passing)[STORIES_FROM_HEIGHT_KEY]
+        before_join = {}
+        for asset_id, asset in merged.inventory.items():
+            count = _read_stated_or_height_stories(
+                asset.features.get(STORIES_KEY), asset.features, inferer
+            )
+            if count is not None:
+                before_join[asset_id] = int(count)
+        return _StoryCountsBeforeJoin(counts, before_join)
+
+    def _rank_story_counts(
+        self,
+        sources: _WorldSources,
+        centroids: Mapping[str, list[list[float]]],
+        report: CompilationReport,
+        n_computed: int,
+        before: _StoryCountsBeforeJoin,
+    ) -> None:
+        """
+        Run the part of s03 after the NSI join: write the story counts of heights.
+
+        The section "The run" of the README beside this module states the procedure.
+
+        Args:
+            sources (_WorldSources):
+                The sources after the join, to which the counts are added as the part
+                :data:`STAGE_S03_STORY_COUNTS` and the NSI counts withheld as the
+                record :data:`STAGE_S03_WITHHELD`.
+            centroids (Mapping[str, list[list[float]]]):
+                Each footprint's centroid, which the assets built here take as their
+                coordinates.
+            report (CompilationReport):
+                The report, which receives the withheld NSI counts of every world and
+                a notice of those above :data:`NSI_STORIES_MAX`.
+            n_computed (int):
+                The number of worlds computed.
+            before (_StoryCountsBeforeJoin):
+                What :meth:`_infer_story_counts` computed before the join.
+
+        Raises:
+            ValueError:
+                If an asset's source string is not one
+                :func:`~brails.types.asset_inventory.read_source_string` reads.
+        """
+        merged = sources.merge_world(0)
+        counts = before.height_counts
 
         derived: dict[str, dict[str, Any]] = {}
         withheld: dict[str, dict[str, str]] = {}
@@ -3276,7 +3331,6 @@ class HazusEQInventoryCompiler:
                 + ', and '.join(clauses)
                 + '.'
             )
-        return inferer
 
     def _allocate_units(  # noqa: C901
         self,

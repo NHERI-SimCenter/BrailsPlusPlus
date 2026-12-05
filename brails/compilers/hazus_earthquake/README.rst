@@ -9,8 +9,8 @@ this page, with ``CompilerInputs``, which holds the data of the study area, and
 same folder carry out pieces of the run: ``PairRedraw`` in ``pair_redraw.py``,
 and ``ComposedScreen`` and ``ResolutionLoop`` in ``resolution_loop.py``. This
 page states what the compiler produces and from which inputs, the settings it
-gives the observed-donor imputer, the run step by step in the order the code
-runs it, the frozen stages, the possible worlds, the local inputs, the block
+gives the observed-donor imputer, the run step by step in the order of the steps'
+labels, the frozen stages, the possible worlds, the local inputs, the block
 groups, a boundary, a compilation from a place, the written file and the scope, then
 the three classes. The terms this page shares with the general compilers page, such
 as possible world, stage, part, record, view, computed stage, source and donor, are
@@ -340,7 +340,17 @@ one, or a building of another use.
 ``s03_story_counts``
 ~~~~~~~~~~~~~~~~~~~~
 
-The step reads the merged inventory of the sources so far. These sources
+``s03`` runs in two parts. After ``s01``, before NSI's points are joined, the first
+part computes the story count that each footprint's height gives. Right after the
+join, the second part writes these story counts where no source holds one and, as the
+next paragraph states, in place of NSI's story counts except on a single-family house
+of four stories or fewer. The story counts of the heights depend only on what the
+join does not change: each footprint's height, provider and sources. The source part
+``s03_story_counts``, its report rows and the record ``s03_withheld`` are written by
+the second part, and the report times the two parts as ``s03_story_counts`` and
+``s03_nsi_story_counts``.
+
+Both parts read world 0's merged inventory as the sources stand then. These sources
 hold one world, so the step gives the same counts in every world.
 ``StoriesFromHeightInferer`` checks each footprint's height, in the length
 unit the caller gives, and its verdicts are the log ``stories``. For each
