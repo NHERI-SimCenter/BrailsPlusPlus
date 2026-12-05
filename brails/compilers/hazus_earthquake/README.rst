@@ -45,8 +45,11 @@ The caller gives the data of the study area in a ``CompilerInputs``:
 
 - the building footprints, as polygons, each carrying ``type`` where the file
   is to be written with ``integer_ids``;
-- the points of the National Structure Inventory (NSI), as the NSI reader
-  returns them;
+- the points of the National Structure Inventory (NSI) under the SimCenter names,
+  as the NSI reader returns them with ``simcenter_format=True``. The compiler
+  refuses the points if any of them holds a field that ``to_simcenter`` of
+  ``brails/scrapers/nsi_parser/nsi_conventions.py`` renames, a key of
+  ``NSI_TO_SIMCENTER``;
 - optionally, three tables of the American Community Survey: B25024, the housing
   units by the number of units in their building, per block group; B25034, the
   housing units by the year their building was built, per block group and per tract;
@@ -316,20 +319,20 @@ The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
 part of the source labeled ``nsi``. These values include the story count and building
 type of the footprint's governing record, its occupancy class where the footprint
-takes that of the governing record, and, where one record states them, the ``sqft``
-as ``GrossArea`` and the replacement cost. Before the step freezes this inventory, it
-reads each story count in it as ``s01_footprints`` reads a story count of the
-footprints, so that every story count NSI gives the compilation is a whole number of
-one or more or missing. The story count of a record that governs no footprint is not
-read. The other inventory holds the values the join computes: the occupancy class of
-the band of a footprint's summed housing units, such as ``RES3C`` for three ``RES3A``
-records of 2 units each, a unit count that counts a record without a positive
-``resunits`` at the midpoint of its occupancy class, and the sums of the areas and
-replacement costs of several records. It is frozen as ``s02_derived``, a part of the
-source labeled ``derived``. A ``GrossArea`` in either inventory is copied to
-``NSIGrossArea``, which ``s13_replacement_cost`` divides by. The join's links,
-unlinked records and counts of records by branch are the logs ``join_links``,
-``join_unlinked`` and ``join_branch_counts``. The step files no row in the report.
+takes that of the governing record, and, where one record states them, the gross area
+and the replacement cost. Before the step freezes this inventory, it reads each story
+count in it as ``s01_footprints`` reads a story count of the footprints, so that
+every story count NSI gives the compilation is a whole number of one or more or
+missing. The story count of a record that governs no footprint is not read. The other
+inventory holds the values the join computes: the occupancy class of the band of a
+footprint's summed housing units, such as ``RES3C`` for three ``RES3A`` records of 2
+units each, a unit count that gives a record without a positive ``NumberOfUnits`` the
+midpoint of its occupancy class, and the sums of the areas and replacement costs of
+several records. It is frozen as ``s02_derived``, a part of the source labeled
+``derived``. A ``GrossArea`` in either inventory is copied to ``NSIGrossArea``, which
+``s13_replacement_cost`` divides by. The join's links, unlinked records and counts of
+records by branch are the logs ``join_links``, ``join_unlinked`` and
+``join_branch_counts``. The step files no row in the report.
 
 A footprint whose only housing record in NSI holds one unit takes the occupancy class
 ``RES1`` of a single-family house, or ``RES2`` where that record is a mobile home,
@@ -599,7 +602,7 @@ step replaces, and each is named by the step whose value takes its place:
 
 - ``s12_withheld_local``: a local ``GrossArea``;
 - ``s12_withheld_join``: the ``GrossArea`` of the NSI join, one record's
-  ``sqft`` or the sum of several;
+  ``GrossArea`` or the sum of several;
 - ``s12_withheld_footprint``: a ``GrossArea`` the footprints carry;
 - ``s13_withheld``: the join's ``ReplacementCost`` of each building without a
   local one;
@@ -658,9 +661,9 @@ its gross area of ``s12_gross_area`` in the world, as
 own rate where it has one. Otherwise it takes the rate of the donor whose
 values ``s05`` copied to it, or of a nearby building of the same occupancy
 class. A rate is a replacement cost divided by ``NSIGrossArea``, the
-``sqft`` of the building's NSI records. The replacement cost is NSI's, the
+``GrossArea`` of the building's NSI records. The replacement cost is NSI's, the
 join's sum of NSI's or a local one. A local ``ReplacementCost`` therefore
-gives a rate only to a building whose NSI records state a ``sqft``, and a
+gives a rate only to a building whose NSI records state a ``GrossArea``, and a
 local ``GrossArea`` enters neither a rate nor the area a rate multiplies.
 The step keeps a local ``ReplacementCost`` as it is. Where a local
 ``ReplacementCost`` gives a rate, that rate also serves each building that
@@ -863,7 +866,7 @@ Some local values act on more than their own feature:
   occupancy classes, unit counts and draws of ``s04`` and of the steps after
   it.
 - A local ``ReplacementCost`` is kept, and it gives the other buildings a rate
-  only where the building's NSI records state a ``sqft``
+  only where the building's NSI records state a ``GrossArea``
   (``s13_replacement_cost``).
 - A local ``BuildingType``, the general building type (``W``, ``S``, ``C``, ``M`` or
   ``MH``), restricts the structure type draw to the structure types of that building
@@ -983,7 +986,8 @@ first:
    ``buffer_m``, make the area compiled. Footprints outside it are left out, and so
    are those in no block group, with a notice. A notice also names a building inside
    the place whose block group has no land and may reach past the area read.
-5. It reads the NSI points of the area compiled, widened by ``DEFAULT_JOIN_CAP_M``.
+5. It reads the NSI points of the area compiled, widened by ``DEFAULT_JOIN_CAP_M``,
+   and asks for them under the SimCenter names.
 
 The inputs carry the boundary, ``buffer_m``, the record of where the boundary comes
 from, the state, ``merge_stacked`` set on, and the notices, which the report lists.

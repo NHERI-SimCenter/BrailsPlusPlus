@@ -48,6 +48,7 @@ from pyproj import CRS, Transformer
 from brails.aggregators import NSIFootprintJoin
 from brails.aggregators.points_to_polygons import nsi_footprint_join as nfj
 from brails.scrapers import NSIFileReader
+from brails.scrapers.nsi_parser.nsi_conventions import to_simcenter
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.utils import Importer
 from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
@@ -111,14 +112,16 @@ def nsi(
 
 
 def points(*records: tuple[int, list[float], dict[str, Any]]) -> AssetInventory:
-    """Build an NSI point inventory keyed by fd_id."""
+    """Build an NSI point inventory keyed by fd_id, under the SimCenter names."""
     inventory = AssetInventory()
     for fd_id, coordinate, given in records:
         features = dict(given)
         features.setdefault('x', coordinate[0])
         features.setdefault('y', coordinate[1])
         features.setdefault('type', 'building')
-        inventory.add_asset(fd_id, Asset(fd_id, [list(coordinate)], features))
+        inventory.add_asset(
+            fd_id, Asset(fd_id, [list(coordinate)], to_simcenter(features))
+        )
     return inventory
 
 
@@ -179,7 +182,7 @@ class TestClassification:
     """Parsing, the count rule and the walk groups."""
 
     @pytest.mark.parametrize(
-        ('occtype', 'expected'),
+        ('occupancy_class', 'expected'),
         [
             ('RES1-1SNB', 'RES1'),
             ('RES3A', 'RES3A'),
@@ -190,9 +193,11 @@ class TestClassification:
             (None, None),
         ],
     )
-    def test_parse_occupancy_class(self, occtype: Any, expected: Any) -> None:
+    def test_parse_occupancy_class(
+        self, occupancy_class: Any, expected: Any
+    ) -> None:
         """The class is the upper-case head, a bare RES3 read as RES3A."""
-        assert nfj.parse_occupancy_class(occtype) == expected
+        assert nfj.parse_occupancy_class(occupancy_class) == expected
 
     @pytest.mark.parametrize(
         ('occupancy', 'units', 'expected_class', 'expected_group'),
@@ -481,9 +486,9 @@ class TestUnlinked:
         assert list(result.unlinked.columns) == list(nfj.UNLINKED_COLUMNS)
         assert frame.loc[2, 'reason'] == 'refused'
         assert frame.loc[2, 'units'] == 3.5
-        assert frame.loc[2, 'resunits'] == 0
+        assert frame.loc[2, 'NumberOfUnits'] == 0
         assert frame.loc[2, 'point_class'] == 'RES3B'
-        assert frame.loc[2, 'occtype'] == 'RES3B'
+        assert frame.loc[2, 'OccupancyClass'] == 'RES3B'
         assert frame.loc[3, 'reason'] == 'no_footprint_within_cap'
         assert math.isnan(frame.loc[3, 'units'])
         assert frame.loc[4, 'units'] == 12.0
@@ -888,7 +893,7 @@ class TestPerFootprint:
         assert observed['NSIOccupancyClass'] == 'RES1'
         assert observed['GrossArea'] == 1600.0
         assert observed['cbfips'] == '060750101001'
-        for name in ('Longitude', 'Latitude', 'resunits', 'fd_id'):
+        for name in ('Longitude', 'Latitude', 'fd_id'):
             assert name not in observed
         assert (
             result.observed.inventory['A'].coordinates
@@ -1270,15 +1275,15 @@ class TestInputs:
     def test_rejects_a_point_that_is_not_a_point(self) -> None:
         """A polygon among the points raises, naming it."""
         records = points(nsi(1, 5, 5, 'RES1'))
-        records.add_asset(9, Asset(9, square(0, 0), {'occtype': 'RES1'}))
+        records.add_asset(9, Asset(9, square(0, 0), {'OccupancyClass': 'RES1'}))
         with pytest.raises(ValueError, match='not single points: 9'):
             run(footprints({'A': (0, 0, 10)}), records)
 
     def test_rejects_a_point_without_occupancy(self) -> None:
-        """A point without an occtype raises, naming it."""
+        """A point without an occupancy class raises, naming it."""
         records = points(nsi(1, 5, 5, 'RES1'))
         records.add_asset(2, Asset(2, [lonlat(6, 6)], {'fd_id': 2}))
-        with pytest.raises(ValueError, match='no parseable occtype: 2'):
+        with pytest.raises(ValueError, match='no parseable OccupancyClass: 2'):
             run(footprints({'A': (0, 0, 10)}), records)
 
     def test_rejects_points_per_world(self) -> None:
@@ -1332,7 +1337,7 @@ class TestOnReaderOutput:
 
     def test_bay_area_sample(self) -> None:
         """Every record of the Bay Area sample is linked or unlinked, once."""
-        records = NSIFileReader().read(NSI_SAMPLE)
+        records = NSIFileReader().read(NSI_SAMPLE, simcenter_format=True)
         transformer = Transformer.from_crs('EPSG:4326', METRIC_CRS, always_xy=True)
         back = Transformer.from_crs(METRIC_CRS, 'EPSG:4326', always_xy=True)
         shapes = AssetInventory()

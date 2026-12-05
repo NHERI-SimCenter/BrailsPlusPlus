@@ -418,6 +418,33 @@ class TestCompileArguments:
                 seismic_zone='4', seed=SEED, merge_stacked=True
             ).compile(study_area)
 
+    @pytest.mark.parametrize(
+        ('nsi_names', 'change'),
+        [
+            (True, None),
+            # Converted points of which one holds NSI's resunits in place of
+            # NumberOfUnits.
+            (
+                False,
+                lambda features: features.update(resunits=features.pop(UNITS_KEY)),
+            ),
+            (False, lambda features: features.update(occtype='RES1-1SNB')),
+        ],
+        ids=['as_nsi_serves_them', 'unit_count_not_renamed', 'under_both_names'],
+    )
+    def test_points_under_nsi_names_refused(
+        self,
+        nsi_names: bool,  # noqa: FBT001
+        change: Callable[[dict], None] | None,
+    ) -> None:
+        """Points where one holds a field that to_simcenter renames are refused."""
+        inputs = build_inputs(nsi_names=nsi_names)
+        if change:
+            change(inputs.nsi_points.inventory[1].features)
+        with pytest.raises(ValueError, match="NSI's own names") as raised:
+            HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(inputs)
+        assert 'to_simcenter' in str(raised.value)
+
     def test_inputs_not_modified(self, study_area: object, compiled: object) -> None:
         """A run leaves every input as it was."""
         compiled()
@@ -1340,7 +1367,7 @@ class TestStoriesUnitsAndImputation:
         # RES1 points: h02's height gives 2 stories, h01's 1, and h04 has none. A
         # second point on h05, which has no height, makes it a RES3A.
         for fd_id, stories in ((2, 5), (1, 4), (4, 5), (5, 6)):
-            points.inventory[fd_id].features['num_story'] = stories
+            points.inventory[fd_id].features[STORIES_KEY] = stories
         twin = points.inventory[5]
         points.add_asset(
             30, Asset(30, twin.coordinates, {**twin.features, 'fd_id': 30})
@@ -1387,7 +1414,7 @@ class TestStoriesUnitsAndImputation:
         inputs = build_inputs()
         # RES1 points above four stories: h02's height gives 2, and h04 has none.
         for fd_id in (2, 4):
-            inputs.nsi_points.inventory[fd_id].features['num_story'] = 5
+            inputs.nsi_points.inventory[fd_id].features[STORIES_KEY] = 5
         order = []
         seen = {}
         compiler_class = HazusEQInventoryCompiler
@@ -1679,7 +1706,7 @@ class TestStoryCountsAtEntry:
         inputs.footprints.inventory['c03'].features[STORIES_KEY] = '3'
         inputs.footprints.inventory['c04'].features[STORIES_KEY] = ' '
         for fd_id, stories in ((7, 2.5), (8, 0.5), (1, 2.0), (2, '3'), (3, ' ')):
-            inputs.nsi_points.inventory[fd_id].features['num_story'] = stories
+            inputs.nsi_points.inventory[fd_id].features[STORIES_KEY] = stories
         points = json.dumps(inputs.nsi_points.get_geojson()['features'])
         with pytest.warns(UserWarning, match='story count') as caught:
             result = HazusEQInventoryCompiler(
@@ -1731,7 +1758,7 @@ class TestStoryCountsAtEntry:
     def test_story_count_of_a_record_that_governs_none(self) -> None:
         """A story count that reaches no footprint is neither changed nor counted."""
         inputs = build_inputs()
-        inputs.nsi_points.inventory[29].features['num_story'] = 0.5
+        inputs.nsi_points.inventory[29].features[STORIES_KEY] = 0.5
         with warnings.catch_warnings():
             warnings.simplefilter('error', UserWarning)
             result = HazusEQInventoryCompiler(
@@ -2430,7 +2457,7 @@ def trusted_compile() -> tuple[CompilationResult, list]:
         inputs.local.add_asset(
             asset_id, Asset(asset_id, square(x, y, side), dict(features))
         )
-    inputs.nsi_points.inventory[1].features['bldgtype'] = 'S'
+    inputs.nsi_points.inventory[1].features[BUILDING_TYPE_KEY] = 'S'
     spy = mock.Mock(wraps=hc.HazusEQStructureTypeInferer)
     with mock.patch.object(hc, 'HazusEQStructureTypeInferer', spy):
         result = HazusEQInventoryCompiler(
@@ -2902,7 +2929,7 @@ class TestStructureStages:
         # c05 is non-residential and has no year. NSI's MH, which no COM1 structure
         # type has, makes s10's loop withhold the building type.
         inputs = build_inputs()
-        inputs.nsi_points.inventory[28].features['bldgtype'] = 'MH'
+        inputs.nsi_points.inventory[28].features[BUILDING_TYPE_KEY] = 'MH'
         result = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
         ).compile(inputs)
@@ -3057,7 +3084,7 @@ class TestLastSteps:
         if nsi_res1_stories is not None:
             # NSI's story count of a RES1 building outranks the height's.
             inputs.nsi_points.inventory[12].features.update(
-                occtype='RES1-1SNB', resunits=1, num_story=nsi_res1_stories
+                {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 1, STORIES_KEY: nsi_res1_stories}
             )
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')

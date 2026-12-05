@@ -50,7 +50,7 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     CompilerInputs,
     HazusEQInventoryCompiler,
 )
-from brails.constants import DEFAULT_TIGER_VINTAGE, GEOGRAPHIC_CRS
+from brails.constants import BUILDING_TYPE_KEY, DEFAULT_TIGER_VINTAGE, GEOGRAPHIC_CRS
 from brails.scrapers.nsi_parser.nsi_parser import NSI_Parser
 from brails.scrapers.overture_maps_scraper import overture_maps_scraper
 from brails.scrapers.overture_maps_scraper.overture_maps_footprint_scraper import (
@@ -259,7 +259,9 @@ class Services:
         """
         self.calls.append(('nsi', bbox))
         records = {}
-        for fd_id, asset in build_inputs().nsi_points.inventory.items():
+        for fd_id, asset in build_inputs(
+            nsi_names=True
+        ).nsi_points.inventory.items():
             fields = {**asset.features, 'bldgtype': None}
             records[fd_id] = (shapely.Point(asset.coordinates[0]), fields)
         return records
@@ -419,10 +421,12 @@ class TestFromPlace:
         assert (inputs.footprint_release, inputs.height_unit) == (RELEASE, 'ft')
         assert inputs.notices == ()
         assert inputs.nsi_points.inventory
-        assert all(
-            'bldgtype' not in asset.features
-            for asset in inputs.nsi_points.inventory.values()
-        )
+        # The points arrive under the SimCenter names, without the null field.
+        converted = build_inputs().nsi_points.inventory
+        for fd_id, asset in inputs.nsi_points.inventory.items():
+            expected = dict(converted[fd_id].features)
+            del expected[BUILDING_TYPE_KEY]
+            assert asset.features == expected
 
     def test_area_compiled_cut_from_the_area_read(self, services: Services) -> None:
         """Footprints read past the area compiled are cut; NSI reads that area."""

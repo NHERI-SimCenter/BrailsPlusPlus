@@ -56,8 +56,12 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from brails.constants import GROSS_AREA_KEY, REPLACEMENT_COST_KEY, UNITS_KEY
-from brails.scrapers.nsi_parser.nsi_conventions import to_simcenter
+from brails.constants import (
+    GROSS_AREA_KEY,
+    OCCUPANCY_KEY,
+    REPLACEMENT_COST_KEY,
+    UNITS_KEY,
+)
 from brails.types.asset_inventory import Asset, AssetInventory
 from brails.utils.deterministic_sampling import asset_key_digest, keyed_uniforms
 from brails.utils.geo_tools import GeoTools
@@ -125,9 +129,9 @@ STATUS_OUTSIDE_LOCAL_CLASS = 'outside_local_class'
 LINK_COLUMNS = ('fd_id', 'asset_id', 'branch', 'distance_m', 'walk_position')
 UNLINKED_COLUMNS = (
     'fd_id',
-    'occtype',
+    OCCUPANCY_KEY,
     'point_class',
-    'resunits',
+    UNITS_KEY,
     'units',
     'cbfips',
     'x',
@@ -136,12 +140,8 @@ UNLINKED_COLUMNS = (
 )
 MASKED_COLUMNS = ('fd_id', 'asset_id', 'local_occupancy')
 
-# NSI fields the join reads, under their NSI names.
-OCCUPANCY_FIELD = 'occtype'
-UNITS_FIELD = 'resunits'
+# NSI fields the join reads that keep their NSI names.
 ID_FIELD = 'fd_id'
-AREA_FIELD = 'sqft'
-VALUE_FIELD = 'fullrep'
 BLOCK_FIELD = 'cbfips'
 
 # Values _preview lists before counting the rest.
@@ -215,22 +215,22 @@ def _ordering_key(value: object) -> tuple[int, float, str, str]:
     return (0, number, text, type_name)
 
 
-def parse_occupancy_class(occtype: object) -> str | None:
+def parse_occupancy_class(occupancy_class: object) -> str | None:
     """
-    Parse an NSI occupancy code to its class.
+    Parse an NSI point's occupancy class to the occupancy class the join reads.
 
     Args:
-        occtype (object):
-            An NSI ``occtype`` such as ``'RES1-1SNB'``, ``'RES3A'`` or ``'COM1'``.
+        occupancy_class (object):
+            An ``OccupancyClass`` such as ``'RES1'``, ``'RES3A'`` or ``'COM1'``.
 
     Returns:
         str or None:
             The part before the first hyphen in upper case, with a bare ``RES3`` read
-            as ``RES3A``; None where the code is not a string or is blank.
+            as ``RES3A``; None where it is not a string or is blank.
     """
-    if not isinstance(occtype, str):
+    if not isinstance(occupancy_class, str):
         return None
-    head = occtype.split('-')[0].strip().upper()
+    head = occupancy_class.split('-')[0].strip().upper()
     if head == 'RES3':
         return 'RES3A'
     return head or None
@@ -440,9 +440,11 @@ class NSIFootprintJoin:
             footprints (AssetInventory):
                 Polygon assets in EPSG:4326, keyed by asset id.
             points (AssetInventory):
-                NSI point assets keyed by ``fd_id``, with features under NSI names,
-                as :class:`~brails.scrapers.NSIFileReader` reads them. BRAILS is
-                compatible with the records of the NSI 2026 Base only.
+                NSI point assets keyed by ``fd_id``, with features under SimCenter
+                names, as
+                :func:`~brails.scrapers.nsi_parser.nsi_conventions.to_simcenter`
+                gives them. BRAILS is compatible with the records of the NSI 2026
+                Base only.
             local_occupancy (Mapping[Hashable, str], optional):
                 By footprint id, a known occupancy class, or the occupancy group
                 ``HOUSING`` or ``NONRESIDENTIAL`` where the occupancy class is not
@@ -458,10 +460,10 @@ class NSIFootprintJoin:
                 is neither None nor a mapping.
             ValueError:
                 If either inventory is empty, a footprint is not a polygon, a point
-                is not a single point, a point has no parseable ``occtype``, the
-                points hold values per possible world, or ``local_occupancy`` names
-                an id that no footprint has or holds a value that is not a string or
-                is blank.
+                is not a single point, a point has no parseable ``OccupancyClass``,
+                the points hold values per possible world, or ``local_occupancy``
+                names an id that no footprint has or holds a value that is not a
+                string or is blank.
         """
         footprint_ids, polygons = self._read_footprints(footprints)
         records = self._read_points(points)
@@ -695,7 +697,7 @@ class NSIFootprintJoin:
                 If the input is not an ``AssetInventory``.
             ValueError:
                 If it is empty, holds values per possible world, or has a point that
-                is not a single coordinate or has no parseable ``occtype``.
+                is not a single coordinate or has no parseable ``OccupancyClass``.
         """
         if not isinstance(points, AssetInventory):
             raise TypeError(
@@ -723,11 +725,11 @@ class NSIFootprintJoin:
                 not_points.append(fd_id)
                 continue
             features = asset.features
-            nsi_class = parse_occupancy_class(features.get(OCCUPANCY_FIELD))
+            nsi_class = parse_occupancy_class(features.get(OCCUPANCY_KEY))
             if nsi_class is None:
                 no_class.append(fd_id)
                 continue
-            units, filled = unit_contribution(nsi_class, features.get(UNITS_FIELD))
+            units, filled = unit_contribution(nsi_class, features.get(UNITS_KEY))
             classified = point_class(nsi_class, units)
             records.append(
                 _Point(
@@ -751,7 +753,7 @@ class NSIFootprintJoin:
         if no_class:
             raise ValueError(
                 f'{len(no_class)} NSI point(s) carry no parseable '
-                f'{OCCUPANCY_FIELD}: {_preview(no_class)}.'
+                f'{OCCUPANCY_KEY}: {_preview(no_class)}.'
             )
         return records
 
@@ -947,10 +949,10 @@ def _governing_key(record: _Point) -> tuple[int, bool, bool, float, tuple]:
 
     Returns:
         tuple:
-            The record's tier, whether it is RES2, whether its sqft is missing, its
-            negated sqft and its fd_id; the lowest key governs.
+            The record's tier, whether it is RES2, whether its gross area is
+            missing, its negated gross area and its fd_id; the lowest key governs.
     """
-    area = stated_number(record.features.get(AREA_FIELD))
+    area = stated_number(record.features.get(GROSS_AREA_KEY))
     return (
         occupancy_tier(record.nsi_class),
         record.nsi_class == 'RES2',
@@ -1052,7 +1054,7 @@ def _footprint_values(  # noqa: C901
     members = [records[index] for index, _ in admitted]
     lead = records[governing]
 
-    observed = to_simcenter(lead.features)
+    observed = dict(lead.features)
     for name in (
         'Longitude',
         'Latitude',
@@ -1062,7 +1064,7 @@ def _footprint_values(  # noqa: C901
         ID_FIELD,
     ):
         observed.pop(name, None)
-    nsi_label = observed.pop('OccupancyClass', None)
+    nsi_label = observed.pop(OCCUPANCY_KEY, None)
     if not members:
         observed = {}
     if nsi_label is not None:
@@ -1085,26 +1087,23 @@ def _footprint_values(  # noqa: C901
         observed['NumberOfUnitsStatus'] = STATUS_OUTSIDE_LOCAL_CLASS
     elif filled:
         observed['NumberOfUnitsStatus'] = STATUS_MIDPOINT_FILLED
-        derived['NumberOfUnits'] = float(units)
+        derived[UNITS_KEY] = float(units)
     else:
         observed['NumberOfUnitsStatus'] = STATUS_COUNTED
-        observed['NumberOfUnits'] = units
+        observed[UNITS_KEY] = units
 
     if members and local_value in (None, HOUSING_GROUP, NONRESIDENTIAL_GROUP):
         footprint_class, banded = _footprint_class(lead, units)
         if banded:
-            derived['OccupancyClass'] = footprint_class
+            derived[OCCUPANCY_KEY] = footprint_class
         else:
-            observed['OccupancyClass'] = footprint_class
+            observed[OCCUPANCY_KEY] = footprint_class
 
-    for field, name in (
-        (AREA_FIELD, GROSS_AREA_KEY),
-        (VALUE_FIELD, REPLACEMENT_COST_KEY),
-    ):
+    for name in (GROSS_AREA_KEY, REPLACEMENT_COST_KEY):
         stated = [
             value
             for value in (
-                stated_number(member.features.get(field)) for member in members
+                stated_number(member.features.get(name)) for member in members
             )
             if value is not None
         ]
@@ -1150,9 +1149,9 @@ def _unlinked_frame(
         rows.append(
             {
                 'fd_id': record.fd_id,
-                'occtype': record.features.get(OCCUPANCY_FIELD),
+                OCCUPANCY_KEY: record.features.get(OCCUPANCY_KEY),
                 'point_class': record.point_class,
-                'resunits': record.features.get(UNITS_FIELD),
+                UNITS_KEY: record.features.get(UNITS_KEY),
                 'units': np.nan if record.units is None else float(record.units),
                 'cbfips': record.features.get(BLOCK_FIELD),
                 'x': record.x,

@@ -48,16 +48,18 @@ NSI's other fields. Every record is either linked to a footprint or returned as
 unlinked with a reason, so none is dropped silently. The join reads only the
 footprints' geometry and, where the caller gives it, ``local_occupancy``. It refuses
 records held per possible world, so its result is the same in every possible world.
-The join runs in the steps below.
+It reads the records under the SimCenter names, as ``to_simcenter`` of
+``brails/scrapers/nsi_parser/nsi_conventions.py`` gives them. The join runs in the
+steps below.
 
 The occupancy class of a record
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A record's occupancy class is the part of NSI's ``occtype`` before the first hyphen:
-``RES1-1SNB`` is ``RES1``, and a bare ``RES3`` is read as ``RES3A``. A housing
+A record's occupancy class is its ``OccupancyClass`` up to any hyphen, blanks
+stripped and in upper case, and a bare ``RES3`` is read as ``RES3A``. A housing
 record, one of ``RES1``, ``RES2`` and ``RES3A`` to ``RES3F``, has the unit count its
-``resunits`` states. Where ``resunits`` is missing or not above zero, its unit count
-is the midpoint of its occupancy class's unit range (``UNIT_MIDPOINTS`` in
+``NumberOfUnits`` states. Where ``NumberOfUnits`` is missing or not above zero, its
+unit count is the midpoint of its occupancy class's unit range (``UNIT_MIDPOINTS`` in
 ``brails/utils/unit_count_rules.py``): one unit for ``RES1`` and ``RES2``, and 3.5
 for ``RES3B``. A ``RES1`` record, or a record of ``RES3A`` to ``RES3F``, then takes
 the count band of its units (``point_class``), the occupancy class whose Hazus unit
@@ -86,7 +88,7 @@ One of the records a footprint holds is its governing record, and the footprint 
 that record's story count, building type, year and other fields. Records rank by
 tier, housing before lodging before nonresidential. Among housing records, a ``RES2``
 record ranks last. Among records of equal rank, the one that states the largest
-``sqft`` governs, a record that states none ranks last, and the lowest ``fd_id``
+``GrossArea`` governs, a record that states none ranks last, and the lowest ``fd_id``
 breaks the remaining ties. So where a footprint holds a ``RES1`` record of 500 sq ft
 and a ``RES2`` record of 2,000 sq ft, the ``RES1`` record governs, and the footprint
 takes its story count and building type.
@@ -96,9 +98,9 @@ governing record is a ``RES1`` record or a record of ``RES3A`` to ``RES3F``, the
 footprint's occupancy class is the count band of that sum. Where the governing record
 is a ``RES2`` record, the footprint takes the count band of the sum where its unit
 count is above one, and otherwise the occupancy class ``RES2``. Either way, its
-building type is ``MH`` where NSI gives the governing record the code ``H`` of
-manufactured housing. A footprint without a housing record takes the occupancy class
-of its governing record. For example, within one footprint:
+building type is the governing record's, ``MH`` for NSI's code ``H`` of manufactured
+housing. A footprint without a housing record takes the occupancy class of its
+governing record. For example, within one footprint:
 
 - Three ``RES3A`` records of 2 units each give ``RES3C`` with 6 units.
 - A ``RES2`` record beside a ``RES1`` record gives ``RES3A`` with 2 units.
@@ -181,16 +183,14 @@ What the join returns
 
 ``join`` returns an ``NSIJoinResult``. Its ``observed`` inventory holds, for each
 footprint that received a record, the values as NSI states them: the governing
-record's fields, without its position, ``NumberOfUnits`` and ``fd_id``, under the
-names ``to_simcenter`` gives them
-(``brails/scrapers/nsi_parser/nsi_conventions.py``); ``OccupancyClass`` where the
-footprint takes the governing record's occupancy class; ``NumberOfUnits`` where every
-housing record states its units; and ``GrossArea`` (NSI's ``sqft``) and
-``ReplacementCost`` (``fullrep``) where one record states them. Its ``derived``
-inventory holds the values the join computes: an occupancy class set by the count
-band, a unit count that counts a record without a positive ``resunits`` at the
-midpoint of its unit range, and the sums of ``GrossArea`` and ``ReplacementCost``
-where several records state them.
+record's fields, without its position, ``NumberOfUnits`` and ``fd_id``;
+``OccupancyClass`` where the footprint takes the governing record's occupancy class;
+``NumberOfUnits`` where every housing record states its units; and ``GrossArea`` and
+``ReplacementCost`` where one record states them. Its ``derived`` inventory holds the
+values the join computes: an occupancy class set by the count band, a unit count that
+gives a record without a positive ``NumberOfUnits`` the midpoint of its unit range,
+and the sums of ``GrossArea`` and ``ReplacementCost`` where several records state
+them.
 
 Every footprint in ``observed`` also holds four fields. ``NSIGoverningRecord`` is the
 ``fd_id`` of its governing record. ``NSIRecords`` lists the ``fd_id`` of every record

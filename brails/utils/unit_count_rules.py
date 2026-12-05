@@ -99,9 +99,9 @@ TIER_HOUSING = 0
 TIER_LODGING = 1
 TIER_NONRESIDENTIAL = 2
 
-# Units a housing record contributes when its resunits is zero, negative or missing:
-# the midpoint of its class's unit band, one dwelling for RES1 and RES2, and a fixed
-# count for the open RES3F band.
+# Units a housing record contributes when its NumberOfUnits is zero, negative or
+# missing: the midpoint of its occupancy class's unit band, one dwelling for RES1 and
+# RES2, and a fixed count for the open RES3F band.
 UNIT_MIDPOINTS = {
     'RES1': 1.0,
     'RES2': 1.0,
@@ -231,7 +231,7 @@ def occupancy_tier(occupancy: str) -> int:
 
 
 def unit_contribution(
-    occupancy_class: str, resunits: object
+    occupancy_class: str, units: object
 ) -> tuple[float | int | None, bool]:
     """
     Return the units one NSI record contributes to a count.
@@ -239,18 +239,18 @@ def unit_contribution(
     Args:
         occupancy_class (str):
             The record's parsed class.
-        resunits (object):
-            The record's ``resunits``, or None where it has none.
+        units (object):
+            The record's unit count (``NumberOfUnits``), or None where it has none.
 
     Returns:
         tuple[float or int or None, bool]:
-            For a housing class (:data:`UNIT_COUNT_CLASSES`), its ``resunits`` where
+            For a housing class (:data:`UNIT_COUNT_CLASSES`), its unit count where
             that is a positive number, otherwise the class midpoint, and whether the
             midpoint was used. For any other class, None and False.
     """
     if occupancy_class not in UNIT_COUNT_CLASSES:
         return None, False
-    stated = stated_number(resunits)
+    stated = stated_number(units)
     if stated is not None and stated > 0:
         return stated, False
     return UNIT_MIDPOINTS[occupancy_class], True

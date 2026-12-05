@@ -72,6 +72,7 @@ from brails.inferers.acs_year_built_sampler.acs_year_built_sampler import (
     B25034_BINS,
     B25127_CELLS,
 )
+from brails.scrapers.nsi_parser.nsi_conventions import to_simcenter
 from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
     HEIGHT_KEY,
     OVERTURE_PROVIDER,
@@ -342,7 +343,9 @@ def square(x: float, y: float, side: float) -> list[list[float]]:
     return [lonlat(cx, cy) for cx, cy in corners]
 
 
-def build_inputs(*, reverse: bool = False) -> CompilerInputs:
+def build_inputs(
+    *, reverse: bool = False, nsi_names: bool = False
+) -> CompilerInputs:
     """
     Build the study area.
 
@@ -350,6 +353,9 @@ def build_inputs(*, reverse: bool = False) -> CompilerInputs:
         reverse (bool, optional):
             Whether to insert the footprints, the NSI points and the local assets in
             reverse order.
+        nsi_names (bool, optional):
+            Whether to give the NSI points under NSI's own field names, as NSI serves
+            them, and not under the SimCenter names.
 
     Returns:
         CompilerInputs:
@@ -382,6 +388,8 @@ def build_inputs(*, reverse: bool = False) -> CompilerInputs:
             y=coordinate[1],
             type='building',
         )
+        if not nsi_names:
+            features = to_simcenter(features)
         points.add_asset(fd_id, Asset(fd_id, [coordinate], features))
 
     local = AssetInventory()

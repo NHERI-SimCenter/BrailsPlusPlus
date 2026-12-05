@@ -103,7 +103,7 @@ def test_count_band(units: float, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ('occupancy', 'resunits', 'expected'),
+    ('occupancy', 'units', 'expected'),
     [
         ('RES3B', 4, (4, False)),
         ('RES3B', 0, (3.5, True)),
@@ -120,9 +120,9 @@ def test_count_band(units: float, expected: str) -> None:
         ('COM1', 12, (None, False)),
     ],
 )
-def test_unit_contribution(occupancy: str, resunits: Any, expected: tuple) -> None:
+def test_unit_contribution(occupancy: str, units: Any, expected: tuple) -> None:
     """A housing record counts its units or its class midpoint."""
-    assert unit_contribution(occupancy, resunits) == expected
+    assert unit_contribution(occupancy, units) == expected
 
 
 @pytest.mark.parametrize(
