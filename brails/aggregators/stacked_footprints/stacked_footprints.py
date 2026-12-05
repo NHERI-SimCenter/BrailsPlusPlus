@@ -63,12 +63,12 @@ from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
     SOURCES_SEPARATOR,
 )
 from brails.types.asset_inventory import Asset, AssetInventory, is_missing_value
-from brails.utils.asset_id import assign_asset_ids
+from brails.utils.asset_id import assign_asset_ids, assign_free_ranked_id
 from brails.utils.geo_tools import GeoTools
 from brails.utils.unit_converter import UNIT_TO_METER, UnitConverter
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 # The thresholds and the stacking signal are described in README.rst.
 NEST_MIN = 0.9  # share of the smaller footprint inside the larger
@@ -109,7 +109,9 @@ class StackedMergeResult(NamedTuple):
     Attributes:
         inventory (AssetInventory):
             A new inventory of the footprints that remain, keyed by
-            :func:`~brails.utils.asset_id.assign_asset_ids` over them.
+            :func:`~brails.utils.asset_id.assign_asset_ids` over them. With
+            ``keep_keys``, only the merged assets of rule :data:`RULE_STACKED` take
+            new ids, and every other footprint keeps its input key.
         parts (pandas.DataFrame):
             One row per footprint of a merged group, its head included, with columns
             :data:`PARTS_COLUMNS`: the key in ``inventory`` of the asset the
@@ -123,8 +125,12 @@ class StackedMergeResult(NamedTuple):
             first, then ``overture_id``.
         id_log (list[dict]):
             The collision log of ``assign_asset_ids`` over the footprints that
-            remain, with ``position`` counting the assets of the input inventory in
-            its order.
+            remain, or with ``keep_keys`` over the merged assets, with ``position``
+            counting the assets of the input inventory in its order. With
+            ``keep_keys``, a merged asset whose id a kept key holds has a further
+            entry, of :func:`~brails.utils.asset_id.assign_free_ranked_id`, which
+            names the id it takes instead. The entries are in ascending
+            ``position``.
     """
 
     inventory: AssetInventory
@@ -138,18 +144,20 @@ class StackedFootprintMerge:
 
     :meth:`merge` keeps one of the footprints that copy each other, merges a nested
     footprint that shows Overture's stacking signal into the top of its nest, and
-    re-keys the footprints that remain with
-    :func:`~brails.utils.asset_id.assign_asset_ids`. A group's head is the top
-    footprint of a nest or, for a set of copies, the copy it keeps. A merged asset
-    holds the union of its parts, the largest ``height`` and ``num_floors`` over
-    them, the members' ``overture_id`` values under :data:`PART_IDS_FEATURE`, the
-    ``sources`` entries of its parts with the height entries of the tallest part
+    re-keys the footprints that remain, or with ``keep_keys`` the merged assets
+    alone, with :func:`~brails.utils.asset_id.assign_asset_ids`. A group's head is
+    the top footprint of a nest or, for a set of copies, the copy it keeps. A merged
+    asset holds the union of its parts, the largest ``height`` and ``num_floors``
+    over them, the members' ``overture_id`` values under :data:`PART_IDS_FEATURE`,
+    the ``sources`` entries of its parts with the height entries of the tallest part
     alone, and the other features of its head.
 
     A footprint in no collision set of either keying keeps the key the Overture
     scraper gave it, and the merge leaves no footprint below an area floor the
-    scraper applied. The merge takes Overture footprints only. ``README.rst`` states
-    the method, where the thresholds come from and what the rule leaves unmerged.
+    scraper applied. The merge reads Overture footprints, and returns an asset that
+    ``pass_through`` names with its coordinates and features unchanged.
+    ``README.rst`` states the method, where the thresholds come from and what the
+    rule leaves unmerged.
     """
 
     def __init__(self, *, length_unit: str = DEFAULT_UNITS['length']) -> None:
@@ -176,33 +184,84 @@ class StackedFootprintMerge:
         self.length_unit = length_unit
         self._taller = PART_TALLER_M / UNIT_TO_METER[unit]
 
-    def merge(self, inventory: AssetInventory) -> StackedMergeResult:
+    def merge(  # noqa: C901
+        self,
+        inventory: AssetInventory,
+        *,
+        pass_through: Collection[str] = (),
+        keep_keys: bool = False,
+    ) -> StackedMergeResult:
         """
-        Merge the stacked footprints of an inventory and re-key it.
+        Merge the stacked footprints of an inventory and key the result.
 
         Args:
             inventory (AssetInventory):
                 Overture footprints of one possible world keyed by string, as the
                 Overture footprint scraper builds them under the ``'geohash'`` id
                 scheme. It is not modified.
+            pass_through (Collection[str], optional):
+                Keys of assets that join no pair and are returned with their
+                coordinates and features unchanged, such as footprints from another
+                provider. Without ``keep_keys`` they are re-keyed with the other
+                footprints that remain, and two that share an outline and hold no
+                ``overture_id`` take their ids in input order. The default names
+                none.
+            keep_keys (bool, optional):
+                Whether every footprint that is not merged keeps its input key. Only
+                the merged assets of rule :data:`RULE_STACKED` then take the ids of
+                ``assign_asset_ids`` over them, and one whose id a kept key holds
+                takes the id of :func:`~brails.utils.asset_id.assign_free_ranked_id`
+                instead. The default re-keys every footprint that remains.
 
         Returns:
             StackedMergeResult:
                 The merged inventory, its parts and its id log.
 
         Raises:
+            TypeError:
+                If ``pass_through`` is a string.
             ValueError:
                 If the inventory holds more than one possible world, an asset key is
-                not a string, an asset lacks ``footprint_provider``
+                not a string, ``pass_through`` names a key the inventory lacks, an
+                asset it does not name lacks ``footprint_provider``
                 :data:`~brails.scrapers.overture_maps_scraper.overture_maps_scraper.OVERTURE_PROVIDER`
-                or an ``overture_id``, or its footprint is not a polygon with area.
+                or an ``overture_id``, or a footprint is not a polygon with area.
         """
-        keys, features, polygons = _footprints(inventory)
-        ids = [str(asset_features[OVERTURE_ID_KEY]) for asset_features in features]
+        if isinstance(pass_through, str):
+            msg = (
+                'pass_through is a collection of asset keys, not the string '
+                f'{pass_through!r}.'
+            )
+            raise TypeError(msg)
+        through = set(pass_through)
+        missing = sorted(map(str, through - set(inventory.inventory)))
+        if missing:
+            msg = (
+                f'pass_through names {len(missing)} key(s) the inventory lacks, '
+                f'such as {", ".join(missing[:10])}.'
+            )
+            raise ValueError(msg)
+        keys, features, polygons = _footprints(inventory, through)
+        # An asset of pass_through may hold no overture_id.
+        ids = [
+            None
+            if is_missing_value(asset_features.get(OVERTURE_ID_KEY))
+            else str(asset_features[OVERTURE_ID_KEY])
+            for asset_features in features
+        ]
         geometries = np.array(polygons, dtype=object)
         area = shapely.area(geometries)
 
-        pairs = _pairs(geometries, area, ids)
+        taking = np.array(
+            [position for position, key in enumerate(keys) if key not in through],
+            dtype=int,
+        )
+        pairs = [
+            (int(taking[big]), int(taking[small]), iou, share)
+            for big, small, iou, share in _pairs(
+                geometries[taking], area[taking], [ids[p] for p in taking]
+            )
+        ]
         copies = _copy_keepers(pairs, features, area, ids)
         groups = self._stacked_groups(pairs, copies, features, area, ids)
 
@@ -227,20 +286,40 @@ class StackedFootprintMerge:
                 )
                 kept_features.append(copy.deepcopy(features[position]))
 
+        keyed = [
+            position for position in kept if not keep_keys or position in groups
+        ]
+        new_key = {
+            position: keys[position] for position in kept if position not in keyed
+        }
+        coordinates_of = dict(zip(kept, coordinates))
         result = assign_asset_ids(
-            coordinates, tiebreak=[ids[position] for position in kept]
+            [coordinates_of[position] for position in keyed],
+            tiebreak=[ids[position] for position in keyed],
         )
+        id_log = [
+            {**entry, 'position': keyed[entry['position']]} for entry in result.log
+        ]
+        kept_keys = set(new_key.values())
+        held = kept_keys | set(result.ids)
+        # In ascending id, so that the ranks do not depend on the input order.
+        for index in sorted(range(len(keyed)), key=result.ids.__getitem__):
+            key = result.ids[index]
+            if key in kept_keys:
+                entry = assign_free_ranked_id(coordinates_of[keyed[index]], held)
+                id_log.append({**entry, 'position': keyed[index]})
+                key = entry['id']
+                held.add(key)
+            new_key[keyed[index]] = key
+        id_log.sort(key=lambda entry: entry['position'])
         merged_inventory = AssetInventory(vector_features=inventory.vector_features)
-        for key, asset_coordinates, asset_features in zip(
-            result.ids, coordinates, kept_features
+        for position, asset_coordinates, asset_features in zip(
+            kept, coordinates, kept_features
         ):
+            key = new_key[position]
             merged_inventory.add_asset(
                 key, Asset(key, asset_coordinates, asset_features)
             )
-        new_key = dict(zip(kept, result.ids))
-        id_log = [
-            {**entry, 'position': kept[entry['position']]} for entry in result.log
-        ]
 
         # The groups of the parts table: each head, its rule and its parts.
         tables = [
@@ -530,7 +609,7 @@ def _copy_keepers(
 
 
 def _footprints(
-    inventory: AssetInventory,
+    inventory: AssetInventory, through: Collection[str]
 ) -> tuple[list[str], list[Mapping[str, Any]], list[Polygon | MultiPolygon]]:
     """
     Check an inventory the merge takes and read its footprints.
@@ -538,6 +617,9 @@ def _footprints(
     Args:
         inventory (AssetInventory):
             The inventory passed to :meth:`StackedFootprintMerge.merge`.
+        through (Collection[str]):
+            The keys of ``pass_through``, whose assets need not be Overture
+            footprints.
 
     Returns:
         tuple[list[str], list[Mapping[str, Any]], list[Polygon | MultiPolygon]]:
@@ -567,8 +649,9 @@ def _footprints(
             )
             raise ValueError(msg)  # noqa: TRY004
         provider = asset.features.get(FOOTPRINT_PROVIDER_KEY)
-        if provider != OVERTURE_PROVIDER or is_missing_value(
-            asset.features.get(OVERTURE_ID_KEY)
+        if key not in through and (
+            provider != OVERTURE_PROVIDER
+            or is_missing_value(asset.features.get(OVERTURE_ID_KEY))
         ):
             msg = (
                 f'The asset {key!r} is not an Overture footprint: the merge '

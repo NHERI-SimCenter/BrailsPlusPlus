@@ -46,6 +46,7 @@ static methods ``has_area`` and ``centroid_and_plan_area``.
 
       AssetIdResult
       assign_asset_ids
+      assign_free_ranked_id
       geohash
 """
 
@@ -53,7 +54,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from typing import Any, NamedTuple
 
 GEOHASH_PRECISION = 10
@@ -70,6 +71,7 @@ LATITUDE_RANGE = (-90.0, 90.0)
 REASON_COLLISION = 'collision'  # the member's area separates it
 REASON_EQUAL_AREA = 'equal_area'  # the member's rank separates it
 REASON_IDENTICAL = 'identical'  # equal to another in geometry and tiebreak
+REASON_KEY_HELD = 'key_held'  # a key kept from another assignment of ids holds it
 
 Point = tuple[float, float]
 Ring = list[Point]
@@ -476,6 +478,41 @@ def assign_asset_ids(
     return AssetIdResult(ids=ids, log=log)
 
 
+def assign_free_ranked_id(geometry: object, held: Container[str]) -> dict[str, Any]:
+    """
+    Return the lowest ranked id of a footprint's cell and area that no key holds.
+
+    The id is ``<geohash>-<area>-<rank>``, the form :func:`assign_asset_ids` gives
+    the members of a collision set whose rounded areas are equal, with the lowest
+    rank from 1 whose id ``held`` does not contain.
+
+    Args:
+        geometry (object):
+            A footprint in any form :func:`_exterior_rings` accepts.
+        held (Container[str]):
+            The keys the id must differ from.
+
+    Returns:
+        dict[str, Any]:
+            A collision log entry of the id, with the reason
+            :data:`REASON_KEY_HELD` and a ``position`` of None for the caller to
+            set.
+
+    Raises:
+        ValueError:
+            If the geometry is not an accepted form, a vertex is invalid, or the
+            footprint encloses no area.
+    """
+    longitude, latitude, plan_area = _centroid_and_plan_area(geometry)
+    cell = geohash(longitude, latitude)
+    area = math.floor(plan_area + 0.5)  # half up, not round()'s half to even
+    prefix = f'{cell}{SUFFIX_SEPARATOR}{area}{SUFFIX_SEPARATOR}'
+    rank = 1
+    while f'{prefix}{rank}' in held:
+        rank += 1
+    return _log_entry(None, cell, area, rank, f'{prefix}{rank}', REASON_KEY_HELD)
+
+
 def _resolve_collision_set(
     cell: str,
     members: list[int],
@@ -545,7 +582,7 @@ def _resolve_collision_set(
 
 
 def _log_entry(
-    position: int,
+    position: int | None,
     cell: str,
     area: int,
     rank: int | None,

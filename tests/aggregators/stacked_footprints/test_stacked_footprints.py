@@ -533,6 +533,154 @@ def test_refusals(case: str, message: str) -> None:
         StackedFootprintMerge().merge(inventory)
 
 
+def inventory_keyed_as(
+    **footprints: tuple[list[list[float]], dict[str, Any]],
+) -> AssetInventory:
+    """Build an inventory of the footprints given, in order, under their keys."""
+    inventory = AssetInventory()
+    for key, (ring, features) in footprints.items():
+        inventory.add_asset(key, Asset(key, ring, features))
+    return inventory
+
+
+# A local polygon over the tower, taller than the podium by more than PART_TALLER_M.
+LOCAL = (TOWER, {'type': 'building', 'footprint_provider': 'local', 'height': 40.0})
+
+
+def test_a_pass_through_asset_joins_no_pair() -> None:
+    """A named local polygon is returned unchanged, and an unnamed one is refused."""
+    inventory = inventory_keyed_as(podium=overture('podium', PODIUM), local=LOCAL)
+    result = StackedFootprintMerge(length_unit='m').merge(
+        inventory, pass_through={'local'}
+    )
+    assert result.parts.empty
+    (local,) = (
+        asset
+        for asset in result.inventory.inventory.values()
+        if asset.features['footprint_provider'] == 'local'
+    )
+    assert local.features == LOCAL[1]
+    assert local.coordinates == TOWER
+    with pytest.raises(ValueError, match="'local' is not an Overture footprint"):
+        StackedFootprintMerge().merge(inventory)
+
+
+def test_pass_through_is_a_collection_of_the_inventory_keys() -> None:
+    """A string, or a key the inventory lacks, in pass_through is refused."""
+    inventory = inventory_keyed_as(podium=overture('podium', PODIUM), local=LOCAL)
+    with pytest.raises(ValueError, match='lacks, such as shed'):
+        StackedFootprintMerge().merge(inventory, pass_through=['local', 'shed'])
+    with pytest.raises(TypeError, match="not the string 'local'"):
+        StackedFootprintMerge().merge(inventory, pass_through='local')  # noqa: S106
+
+
+def test_a_named_overture_footprint_is_not_read_for_the_signal() -> None:
+    """A tower named in pass_through does not merge into its podium."""
+    inventory = inventory_of(
+        overture('podium', PODIUM), overture('tower', TOWER, height=40.0)
+    )
+    tower_key = next(
+        key
+        for key, asset in inventory.inventory.items()
+        if asset.features['overture_id'] == 'tower'
+    )
+    result = StackedFootprintMerge(length_unit='m').merge(
+        inventory, pass_through=[tower_key]
+    )
+    assert sorted(by_overture_id(result)) == ['podium', 'tower']
+    assert result.inventory.get_asset_ids() == inventory.get_asset_ids()
+
+
+def test_keep_keys_rekeys_only_the_merged_assets() -> None:
+    """Footprints outside a stacked group keep their keys under keep_keys."""
+    inventory = inventory_keyed_as(
+        P=overture('podium', PODIUM),
+        T=overture('tower', TOWER, height=40.0),
+        house=overture('house', box(100.0, 0.0, 12.0, 10.0), height=6.0),
+        C1=overture('with_height', box(0.0, 100.0, 10.0, 10.0), height=6.0),
+        C2=overture('larger', box(1.0, 100.0, 10.0, 10.5)),
+        local=(box(-100.0, 0.0, 10.0, 10.0), LOCAL[1]),
+    )
+    result = StackedFootprintMerge(length_unit='m').merge(
+        inventory, pass_through={'local'}, keep_keys=True
+    )
+    (merged_key,) = set(
+        result.parts.loc[result.parts['rule'] == RULE_STACKED, 'asset_id']
+    )
+    merged = result.inventory.inventory[merged_key]
+    assert set(result.inventory.inventory) == {'house', 'C1', 'local', merged_key}
+    assert merged_key == assign_asset_ids([merged.coordinates], ['podium']).ids[0]
+    assert set(result.parts['asset_id']) == {merged_key, 'C1'}
+    assert result.id_log == []
+
+    defaults = StackedFootprintMerge(length_unit='m').merge(
+        inventory, pass_through={'local'}
+    )
+    assert 'house' not in defaults.inventory.inventory
+
+
+def test_keep_keys_ranks_a_merged_id_that_a_kept_key_holds() -> None:
+    """A merged asset whose id a kept key holds takes the lowest free rank."""
+    merged = shapely.union_all([Polygon(PODIUM), Polygon(TOWER)])
+    merged_id = assign_asset_ids([merged], ['podium']).ids[0]
+    # Two copies of the merged outline give its first two ranked ids.
+    first, second = sorted(assign_asset_ids([merged, merged]).ids)
+    inventory = inventory_keyed_as(
+        P=overture('podium', PODIUM),
+        T=overture('tower', TOWER, height=40.0),
+        **{
+            merged_id: overture('house', box(100.0, 0.0, 12.0, 10.0)),
+            first: overture('shed', box(200.0, 0.0, 12.0, 10.0)),
+        },
+    )
+    result = StackedFootprintMerge(length_unit='m').merge(inventory, keep_keys=True)
+    assert by_overture_id(result)['house'][0] == merged_id
+    assert by_overture_id(result)['shed'][0] == first
+    assert by_overture_id(result)['podium'][0] == second
+    assert set(result.parts['asset_id']) == {second}
+    (entry,) = result.id_log
+    assert (entry['position'], entry['id'], entry['reason']) == (
+        0,
+        second,
+        'key_held',
+    )
+
+
+def test_keep_keys_ranks_two_merged_ids_in_any_input_order() -> None:
+    """Two merged assets whose ids kept keys hold take the same ids in any order."""
+    podium = box(300.0, 0.0, 40.0, 40.0)
+    tower = box(315.5, 0.0, 10.0, 10.0)
+    outlines = {
+        name: shapely.union_all([Polygon(base), Polygon(top)])
+        for name, base, top in (('podium', PODIUM, TOWER), ('far', podium, tower))
+    }
+    footprints = {
+        'P': overture('podium', PODIUM),
+        'T': overture('tower', TOWER, height=40.0),
+        'P2': overture('far', podium),
+        'T2': overture('far_tower', tower, height=40.0),
+        **{
+            assign_asset_ids([outline], [name]).ids[0]: overture(
+                f'house_{name}', box(100.0 + index * 300.0, 0.0, 12.0, 10.0)
+            )
+            for index, (name, outline) in enumerate(outlines.items())
+        },
+    }
+    merge = StackedFootprintMerge(length_unit='m')
+    keys = [
+        {
+            asset.features['overture_id']: key
+            for key, asset in merge.merge(
+                inventory_keyed_as(**dict(order)), keep_keys=True
+            ).inventory.inventory.items()
+        }
+        for order in (footprints.items(), reversed(footprints.items()))
+    ]
+    assert keys[0] == keys[1]
+    for name, outline in outlines.items():
+        assert keys[0][name] == sorted(assign_asset_ids([outline, outline]).ids)[0]
+
+
 def test_an_unknown_length_unit_is_refused() -> None:
     """A length unit the unit converter does not know raises."""
     with pytest.raises(ValueError, match='not a length unit'):

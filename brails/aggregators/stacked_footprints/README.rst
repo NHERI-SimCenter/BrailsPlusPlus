@@ -53,14 +53,15 @@ The same buildings hold no copies at a ``COPY_IOU`` of 0.7, 0.75 or 0.8.
 The method
 ----------
 
-The merge returns the Overture footprints it reads with the outlines of each
-stacked building joined into one asset. It finds the footprints that are
+The merge returns the footprints it reads, with the outlines of each stacked
+Overture building joined into one asset. It finds the footprints that are
 copies of one another, of which it keeps one, and the footprints nested
 inside a larger one. A nested footprint merges into the outermost footprint
 around it where Overture's heights, or a ``class`` marking either of the two
 a roof, show the two to be parts of one building, the stacking signal. The
-merged asset covers the union of its parts and takes the height of the tallest,
-and the footprints that remain receive new asset ids.
+merged asset covers the union of its parts and takes the height of the tallest.
+The footprints that remain receive new asset ids, or with ``keep_keys`` only the
+merged assets do.
 
 ``merge`` runs in six steps, in this order.
 
@@ -100,17 +101,27 @@ height, ``sources`` keeps no entry whose property is the height. Every
 other feature is the head's.
 
 Last, the footprints that remain are keyed by ``assign_asset_ids`` with the
-``overture_id`` as tiebreak.
+``overture_id`` as tiebreak. Two assets of ``pass_through`` that share an outline and
+hold no ``overture_id`` therefore take their ids in input order. With ``keep_keys``,
+every footprint that remains and is not a merged asset keeps its key, and
+``assign_asset_ids`` keys the merged assets alone. A merged asset whose id is already
+the key of a kept footprint takes the id that ``assign_free_ranked_id`` of
+``brails/utils/asset_id.py`` gives it instead: ``<geohash>-<area>-<k>``, of its own
+geohash and plan area rounded to whole square meters, with the lowest ``k`` from 1
+that no key holds. For example, a merged asset of 412 square meters whose id
+``9q8yyk8yuv`` is a kept key takes ``9q8yyk8yuv-412-1``, or ``9q8yyk8yuv-412-2``
+where a key already holds that id. Its entry in the id log records the change.
 
 Scope
 -----
 
-The signal reads Overture's ``height`` and ``class``, so the merge takes
-Overture footprints only and refuses an inventory that holds others. A
-nested pair without the signal stays two assets. Of the San Francisco
-buildings above, 69 lie at least ``NEST_MIN`` inside a larger one, and 15
-of them stay. The city inventories, which compare parcels, merge some of
-these.
+The signal reads Overture's ``height`` and ``class``, so the merge reads the signal
+on Overture footprints only and refuses any other asset that ``pass_through`` does
+not name. An asset named in ``pass_through`` is not read for the signal: it joins no
+pair, and its coordinates and features are returned unchanged. A nested pair without
+the signal stays two assets. Of the San Francisco buildings above, 69 lie at least
+``NEST_MIN`` inside a larger one, and 15 of them stay. The city inventories, which
+compare parcels, merge some of these.
 
 Since footprints are compared by their exterior rings, a footprint in the
 courtyard of another lies inside it. One of the 10 San Francisco heads

@@ -50,6 +50,7 @@ from brails.utils.asset_id import (
     GEOHASH_PRECISION,
     SUFFIX_SEPARATOR,
     assign_asset_ids,
+    assign_free_ranked_id,
     geohash,
 )
 
@@ -231,6 +232,22 @@ def test_the_tiebreak_ranks_identical_geometry() -> None:
     identical = assign_asset_ids([square, square])
     assert sorted(value.rsplit('-', 1)[1] for value in identical.ids) == ['1', '2']
     assert {entry['reason'] for entry in identical.log} == {'identical'}
+
+
+def test_a_free_ranked_id_skips_the_keys_held() -> None:
+    """The ranked id has the form of an equal-area collision and skips held keys."""
+    square = rectangle(-122.43, 37.76, 10.0, 10.0)
+    cell = assign_asset_ids([square]).ids[0]
+    first, second = sorted(assign_asset_ids([square, square]).ids)
+    assert assign_free_ranked_id(square, {cell}) == {
+        'position': None,
+        'geohash': cell,
+        'area_m2': 100,
+        'rank': 1,
+        'id': first,
+        'reason': 'key_held',
+    }
+    assert assign_free_ranked_id(square, {first})['id'] == second
 
 
 def test_errors_name_the_input_at_fault() -> None:
