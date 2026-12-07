@@ -69,7 +69,10 @@ from brails.imputers.observed_donor_imputer.donor_records import OUTCOME_EXHAUST
 from brails.imputers.replacement_cost.replacement_cost_imputer import (
     OUTCOME_IMPUTATION_DONOR,
 )
-from brails.inferers.acs_unit_budget.acs_unit_budget import GAP_UNITS_BEYOND_CENSUS
+from brails.inferers.acs_unit_budget.acs_unit_budget import (
+    GAP_UNITS_BEYOND_CENSUS,
+    GAP_UNITS_OVER_CAPACITY,
+)
 from brails.scrapers.overture_maps_scraper.overture_maps_scraper import (
     HEIGHT_KEY,
     OVERTURE_ID_KEY,
@@ -90,6 +93,7 @@ from brails.utils.unit_count_rules import (
     unit_capacity,
 )
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
+    B25024_LINES,
     BG_WEST,
     FOOTPRINTS,
     METRIC_CRS,
@@ -914,3 +918,83 @@ def test_midpoint_cut_to_the_capacity() -> None:
     assert all('gross area' in reason for reason in rows['reason'])
     # The footprints' occupancy class gives way to the lowered one.
     assert 'n04' in result.freeze.read('s05_withheld').inventory
+
+
+def test_counts_of_the_nsi_cut() -> None:
+    """The summary counts the buildings whose NSI unit count is cut, and the RES1."""
+    inputs = build_inputs()._replace(local=None)
+    # A RES3D point of 10 units in u02, of 1,076 sq ft, and a RES3B point of 3 units
+    # in d01, of 269 sq ft, each of one story.
+    for fd_id, asset_id, occupancy, units in (
+        (101, 'u02', 'RES3D', 10),
+        (102, 'd01', 'RES3B', 3),
+    ):
+        x, y = FOOTPRINTS[asset_id][:2]
+        features = dict(inputs.nsi_points.inventory[1].features)
+        features.update(
+            {
+                'fd_id': fd_id,
+                OCCUPANCY_KEY: occupancy,
+                UNITS_KEY: units,
+                STORIES_KEY: 1,
+            }
+        )
+        inputs.nsi_points.add_asset(
+            fd_id, Asset(fd_id, [lonlat(x + 2, y + 2)], features)
+        )
+    summary = compile_area(inputs).report.summary()
+    counts = summary['unit_maximum']
+    for world in range(N_WORLDS):
+        assert counts['nsi_cut'][world] == {
+            'buildings': 2,
+            'units_removed': 9.0,
+            'res1': 1,
+        }
+        assert counts['local_cut'][world][UNITS_KEY]['records'] == 0
+    assert 'local' not in summary
+    (notice,) = [n for n in summary['notices'] if n.startswith('Unit counts above')]
+    assert '2 buildings lost 9 NSI housing units to the cut' in notice
+    assert '1 of them became RES1' in notice
+
+
+def test_counts_of_a_local_cut() -> None:
+    """The summary counts a local unit count cut in every world, and withheld."""
+    # h01, of 1,302 sq ft, whose local height gives one story.
+    local = local_records(
+        {
+            'h01': {
+                OCCUPANCY_KEY: 'RES3C',
+                UNITS_KEY: 8,
+                HEIGHT_KEY: 3.0,
+                'height_source': 'sbfo_1.1_roof_mean',
+            }
+        }
+    )
+    summary = compile_area(build_inputs()._replace(local=local)).report.summary()
+    counts = summary['unit_maximum']['local_cut']
+    for world in range(N_WORLDS):
+        assert counts[world][UNITS_KEY] == {'records': 1, 'units_removed': 4.0}
+        assert counts[world][OCCUPANCY_KEY]['records'] == 1
+    assert summary['local']['values'][UNITS_KEY]['withheld'] == 1
+
+
+def test_counts_of_units_over_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The summary counts census units no building has room for, by block group."""
+    # 60 housing units in buildings of 10 to 19 units in BG_WEST, a line the fixture
+    # leaves empty.
+    monkeypatch.setitem(B25024_LINES[BG_WEST], '007', (60, 5))
+    result = compile_area(build_inputs()._replace(local=None), n_worlds=2)
+    gaps = result.logs['budget_gaps']
+    over = gaps[gaps['kind'] == GAP_UNITS_OVER_CAPACITY]
+    assert not over.empty
+    summary = result.report.summary()
+    counts = summary['unit_maximum']['over_capacity']
+    for world in range(2):
+        units = over[over['world'] == world].groupby('block_group')['units'].sum()
+        units = units[units > 0]
+        assert counts[world]['by_block_group'] == {
+            block_group: float(held) for block_group, held in units.items()
+        }
+        assert counts[world]['units'] == float(units.sum())
+    (notice,) = [n for n in summary['notices'] if n.startswith('Unit counts above')]
+    assert 'found no building with room for them' in notice
