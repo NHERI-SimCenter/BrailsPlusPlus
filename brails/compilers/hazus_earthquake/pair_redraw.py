@@ -190,6 +190,7 @@ class PairRedraw:
         source_string_key: str = SOURCE_STRING_KEY,
         source_features: Sequence[str] = HAZUS_EQ_SOURCE_FEATURES,
         world: int = DEFAULT_WORLD,
+        check: Callable[[Hashable, Mapping[str, Any]], bool] | None = None,
     ) -> None:
         """
         Configure the re-draw.
@@ -218,6 +219,12 @@ class PairRedraw:
                 :data:`HAZUS_EQ_SOURCE_FEATURES`.
             world (int, optional):
                 The world the inventory realizes. Defaults to :data:`DEFAULT_WORLD`.
+            check (Callable[[Hashable, Mapping[str, Any]], bool], optional):
+                A further test of a candidate donor, called with the asset id and
+                the asset's features with the candidate's occupancy class and the
+                story count the test reads in place: the candidate's where the story
+                count is re-drawn, otherwise the one the asset keeps. A candidate it
+                refuses fails. ``None``, the default, refuses none.
 
         Raises:
             TypeError:
@@ -255,6 +262,7 @@ class PairRedraw:
         self.source_string_key = source_string_key
         self.source_features = source_features
         self.world = world
+        self.check = check
 
     def plan(self, inventory: AssetInventory) -> pd.DataFrame:
         """
@@ -511,10 +519,11 @@ class PairRedraw:
             if code in _LOCAL_CODES
         )
         admit = self._build_admission_test(
+            asset_id,
+            features,
             drawn_features,
             kept_stories=kept_stories,
             residential=residential,
-            units=features.get(self.units_key),
         )
         return self.imputer.draw(
             pool,
@@ -532,11 +541,12 @@ class PairRedraw:
 
     def _build_admission_test(
         self,
+        asset_id: Hashable,
+        features: Mapping[str, Any],
         drawn_features: tuple[str, ...],
         *,
         kept_stories: int,
         residential: bool,
-        units: object,
     ) -> Callable[[Mapping[str, Any]], bool]:
         """
         Build the test a candidate donor's values must pass.
@@ -544,6 +554,11 @@ class PairRedraw:
         The README beside this module, "The procedure", states the test.
 
         Args:
+            asset_id (Hashable):
+                The id of the asset drawn for, which :attr:`check` reads.
+            features (Mapping[str, Any]):
+                The asset's features in the world the re-draw runs in, whose unit
+                count the test reads.
             drawn_features (tuple[str, ...]):
                 The features whose values the draw replaces.
             kept_stories (int):
@@ -551,8 +566,6 @@ class PairRedraw:
                 count feature.
             residential (bool):
                 Whether the asset is residential.
-            units (object):
-                The asset's unit count, or a missing value.
 
         Returns:
             Callable[[Mapping[str, Any]], bool]:
@@ -586,9 +599,18 @@ class PairRedraw:
                 return False
             if is_implausible(occupancy, stories):
                 return False
+            if self.check is not None and not self.check(
+                asset_id,
+                {
+                    **features,
+                    self.occupancy_key: occupancy,
+                    self.stories_key: stories,
+                },
+            ):
+                return False
             if not residential:
                 return True
-            counted, _ = unit_contribution(occupancy, units)
+            counted, _ = unit_contribution(occupancy, features.get(self.units_key))
             return point_class(occupancy, counted) == occupancy
 
         return admit

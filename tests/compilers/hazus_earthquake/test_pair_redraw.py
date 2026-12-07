@@ -834,6 +834,26 @@ class TestAdmit:
         assert not admit({'OccupancyClass': 'IND1', 'NumberOfStories': 0})
         assert not admit({'OccupancyClass': 'IND1'})
 
+    def test_check_refuses_a_candidate(self, imputer: ObservedDonorImputer) -> None:
+        """A candidate the check refuses fails; the check sees its values."""
+        seen = []
+
+        def check(asset_id: object, features: dict) -> bool:
+            seen.append(
+                (asset_id, features['OccupancyClass'], features['NumberOfStories'])
+            )
+            return features['OccupancyClass'] != 'IND1'
+
+        stub = StubDraw(None, None)
+        imputer.draw = stub
+        PairRedraw(imputer, AssetInventory(), STORIES_INFERER, check=check).redraw(
+            merged({'a': nsi_tall_industry()})
+        )
+        admit = stub.calls[0]['admit']
+        assert not admit({'OccupancyClass': 'IND1', 'NumberOfStories': 3})
+        assert admit({'OccupancyClass': 'COM1', 'NumberOfStories': 3})
+        assert seen[-2:] == [('a', 'IND1', 3), ('a', 'COM1', 3)]
+
     def test_units_class(self, imputer: ObservedDonorImputer) -> None:
         """A residential class must agree with the asset's unit count."""
         features = {

@@ -2571,30 +2571,118 @@ def _is_plausible_pair(
     return not is_implausible(occupancy, stories)
 
 
-def _make_early_draw_check(
-    own_classes: Mapping[str, str],
+def _make_draw_validation(
+    check: Callable[[object, Mapping[str, Any]], bool],
+    own_classes: Mapping[str, str] | None = None,
 ) -> Callable[[object, int, Mapping[str, Any]], bool]:
     """
-    Return the check of a story count drawn at ``s04_story_draw``.
+    Return the validation of a copy at ``s04_story_draw`` or ``s05_imputation``.
 
     Args:
-        own_classes (Mapping[str, str]):
-            The occupancy class each target holds of its own, by asset id.
+        check (Callable[[object, Mapping[str, Any]], bool]):
+            The structure type check, from :func:`_make_structure_type_check`.
+        own_classes (Mapping[str, str], optional):
+            At ``s04_story_draw``, the occupancy class each target holds of its own,
+            by asset id, which takes the place of the copied one. ``None`` at
+            ``s05_imputation``.
 
     Returns:
         Callable[[object, int, Mapping[str, Any]], bool]:
-            The check the imputer takes as ``validate``: :func:`_is_plausible_pair`
-            of the features after the copy, with the target's own occupancy class
-            in place of the copied one where it holds one.
+            The function the imputer takes as ``validate``: true where the features
+            after the copy, with the target's own occupancy class in place of the
+            copied one where it holds one, form a plausible pair
+            (:func:`_is_plausible_pair`) and pass ``check``. At ``s04_story_draw``
+            a target without an occupancy class of its own is not given to
+            ``check``, since the occupancy class it copies there is not kept.
     """
 
     def validate(asset_id: object, world: int, features: Mapping[str, Any]) -> bool:
-        own = own_classes.get(asset_id)
-        if own is not None:
+        if own_classes is not None:
+            own = own_classes.get(asset_id)
+            if own is None:
+                return _is_plausible_pair(asset_id, world, features)
             features = {**features, OCCUPANCY_KEY: own}
-        return _is_plausible_pair(asset_id, world, features)
+        return _is_plausible_pair(asset_id, world, features) and check(
+            asset_id, features
+        )
 
     return validate
+
+
+def _make_structure_type_check(
+    inferer: HazusEQStructureTypeInferer,
+    design: HazusEQDesignLevelInferer,
+    local_types: Mapping[str, str],
+) -> Callable[[object, Mapping[str, Any]], bool]:
+    """
+    Return the structure type check of a draw for a local building type.
+
+    Args:
+        inferer (HazusEQStructureTypeInferer):
+            The structure type inferer of the study area's state, with the completed
+            tables, whose ``yields_structure_type`` answers it.
+        design (HazusEQDesignLevelInferer):
+            The design level inferer of the design level step, whose ``draw`` gives
+            the design level of a year.
+        local_types (Mapping[str, str]):
+            The general building type of each building whose local record states
+            one, by asset id.
+
+    Returns:
+        Callable[[object, Mapping[str, Any]], bool]:
+            ``check(asset_id, features)``, false where the building has a local
+            building type and no structure type, and its occupancy class and story
+            count, with its year and its design level, yield no structure type. The
+            design level is the one the building holds, or else the one ``design``
+            gives its year; without either, any design level counts, and without a
+            year any era. It is true for every other building, and where the
+            occupancy class or the story count is missing or a value cannot be read,
+            which the design level and structure type steps diagnose later.
+    """
+    # The design level of each year read, which depends on the year alone.
+    levels: dict[object, str] = {}
+
+    def check(asset_id: object, features: Mapping[str, Any]) -> bool:
+        building_type = local_types.get(asset_id)
+        occupancy = features.get(OCCUPANCY_KEY)
+        stories = features.get(STORIES_KEY)
+        if (
+            building_type is None
+            or not is_missing_value(features.get(STRUCTURE_TYPE_KEY))
+            or is_missing_value(occupancy)
+            or is_missing_value(stories)
+        ):
+            return True
+        year = features.get(YEAR_BUILT_KEY)
+        if is_missing_value(year):
+            year = None
+        # A design level the building holds stays, as in the design level step.
+        level = features.get(DESIGN_LEVEL_KEY)
+        if is_missing_value(level):
+            level = None
+        try:
+            if year is not None and level is None:
+                if year not in levels:
+                    levels[year] = design.draw(
+                        _build_inventory(
+                            ['year'],
+                            {'year': [[0.0, 0.0]]},
+                            {'year': {YEAR_BUILT_KEY: year}},
+                        )
+                    ).iloc[0]
+                level = levels[year]
+            return inferer.yields_structure_type(
+                occupancy,
+                stories,
+                building_type,
+                year_built=year,
+                design_level=level,
+                trusted_building_type=True,
+            )
+        except ValueError:
+            return True
+
+    return check
 
 
 def _name_draw_donors(
@@ -3825,11 +3913,23 @@ class HazusEQInventoryCompiler:
             local_claims.reclassed_claims,
             vector_features=DEFAULT_VECTOR_FEATURES,
         )
+        # The draws of s04_story_draw, s05 and s07 are refused where they leave a
+        # local building type no structure type.
+        check = _make_structure_type_check(
+            HazusEQStructureTypeInferer(state, seed=self.seed, complete_tables=True),
+            HazusEQDesignLevelInferer(self.design_level_method, state, seismic_zone),
+            {
+                asset_id: asset.features[BUILDING_TYPE_KEY]
+                for stage in sources.parts['local']
+                for asset_id, asset in sources.freeze.read(stage).inventory.items()
+                if not is_missing_value(asset.features.get(BUILDING_TYPE_KEY))
+            },
+        )
         # The reads above are timed with the unit budget.
         read = time.perf_counter() - started
         started = time.perf_counter()
         drawn, drawn_from = self._draw_story_counts(
-            logs, report, n_computed, merged, donors
+            logs, report, n_computed, merged, donors, check
         )
         report.set_timing(STAGE_S04_STORY_DRAW, time.perf_counter() - started)
         started = time.perf_counter()
@@ -3882,6 +3982,7 @@ class HazusEQInventoryCompiler:
             report,
             plans,
             floors,
+            check,
         )
         report.set_timing('s05_imputation', time.perf_counter() - started)
         del merged, donors, drawn, cut
@@ -3906,7 +4007,14 @@ class HazusEQInventoryCompiler:
             inputs, sources, logs, centroids, report, n_computed
         )
         self._redraw_implausible_pairs(
-            sources, logs, centroids, report, n_computed, imputer, stories_inferer
+            sources,
+            logs,
+            centroids,
+            report,
+            n_computed,
+            imputer,
+            stories_inferer,
+            check,
         )
         self._assign_structure_in_each_world(
             sources,
@@ -6121,6 +6229,7 @@ class HazusEQInventoryCompiler:
         n_computed: int,
         merged: AssetInventory,
         donors: AssetInventory,
+        check: Callable[[object, Mapping[str, Any]], bool],
     ) -> tuple[dict[str, list[int | None]], dict[str, list]]:
         """
         Run s04_story_draw: draw a story count for every footprint without one.
@@ -6139,6 +6248,10 @@ class HazusEQInventoryCompiler:
                 World 0 merged after s03. Read and not changed.
             donors (AssetInventory):
                 The observed donors, those of ``s05_imputation``.
+            check (Callable[[object, Mapping[str, Any]], bool]):
+                The structure type check, which refuses a drawn story count that
+                leaves a footprint with a local building type and an occupancy class
+                of its own no structure type.
 
         Returns:
             tuple[dict[str, list[int | None]], dict[str, list]]:
@@ -6191,7 +6304,7 @@ class HazusEQInventoryCompiler:
                 targets,
                 donors,
                 n_worlds=n_computed,
-                validate=_make_early_draw_check(own_classes),
+                validate=_make_draw_validation(check, own_classes),
             )
             named = imputation_donors_from_log(
                 result.log, targets, n_worlds=n_computed
@@ -7208,6 +7321,7 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
         plans: Mapping[str, float],
         floors: Mapping[str, Sequence[tuple[float, float]]],
+        check: Callable[[object, Mapping[str, Any]], bool],
     ) -> _ImputationOutcome:
         """
         Run s05: fill what is still missing from observed donors.
@@ -7257,6 +7371,9 @@ class HazusEQInventoryCompiler:
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
                 The rows of the log ``stacked_floors`` by merged footprint.
+            check (Callable[[object, Mapping[str, Any]], bool]):
+                The structure type check, which refuses a copy that leaves the target
+                no structure type.
 
         Returns:
             _ImputationOutcome:
@@ -7328,8 +7445,8 @@ class HazusEQInventoryCompiler:
                 n_worlds=n_computed,
                 status=status,
                 # A copy passes when its occupancy class and story count are a
-                # plausible pair.
-                validate=_is_plausible_pair,
+                # plausible pair that leaves a local building type a structure type.
+                validate=_make_draw_validation(check),
             )
             for ids, pool in runs
         ]
@@ -7602,6 +7719,7 @@ class HazusEQInventoryCompiler:
         n_computed: int,
         imputer: ObservedDonorImputer,
         stories: StoriesFromHeightInferer,
+        check: Callable[[object, Mapping[str, Any]], bool],
     ) -> None:
         """
         Run s07 in every world: re-draw implausible pairs of class and stories.
@@ -7630,6 +7748,9 @@ class HazusEQInventoryCompiler:
                 The imputer of s05, whose draw the pair re-draw takes.
             stories (StoriesFromHeightInferer):
                 The inferer of story counts from footprint heights.
+            check (Callable[[object, Mapping[str, Any]], bool]):
+                The structure type check, which refuses a donor whose values leave
+                the building no structure type.
 
         Raises:
             ValueError:
@@ -7652,9 +7773,9 @@ class HazusEQInventoryCompiler:
             donors = _select_observed_donors(
                 frozen, _read_occupancy_sources(frozen), ()
             )
-            redraw = PairRedraw(imputer, donors, stories, world=world).redraw(
-                merged_world
-            )
+            redraw = PairRedraw(
+                imputer, donors, stories, world=world, check=check
+            ).redraw(merged_world)
             redraws.append(redraw.log)
             for row in redraw.withheld.itertuples(index=False):
                 new[STAGE_S07_WITHHELD].setdefault(row.asset_id, {})[row.feature] = (

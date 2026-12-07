@@ -499,13 +499,31 @@ keeps only the story count. The imputer's own status round filters the donors, a
 ``s05_imputation``, by the residential status it draws. The donors are those of
 ``s05_imputation``. Where the footprint holds an occupancy class of its own, a drawn
 story count that this occupancy class makes implausible (see "Pair re-draw" below) is
-refused, and the imputer's repair tries other donors; a footprint whose repair finds
-none keeps its first draw. A footprint with no donor within the imputer's cap or in
-its block group takes the nearest donors at any distance, in a second run of the
-imputer without a cap. The log ``story_draw`` holds the rows of both runs, as the log
-``imputer`` holds those of ``s05``: the rows of the status round, which copy no
-value, and those of the draw, with the column ``any_distance`` true for the second
-run.
+refused. So is a story count with which that occupancy class and a local
+``BuildingType`` of the footprint yield no structure type, unless the footprint
+holds a ``StructureType``. A footprint without an occupancy class of its own is not
+checked here, since the class it would be checked with is not the one it keeps.
+Where the unit budget gives it an occupancy class, it keeps the drawn story count,
+which no check reads, and it is excluded where that pair leaves its local building
+type no structure type. Elsewhere ``s05_imputation`` copies its occupancy class and
+story count together and checks them. The compiler asks
+``HazusEQStructureTypeInferer.yields_structure_type``, which reads the completed
+tables of the study area's state, the within-type splits and the fallbacks for a
+building type from the local inventory. Where the footprint holds a year, it reads
+that year's era and the design level the footprint holds, or else the one that the
+design level inferer of ``s08`` gives the year. Without a year it accepts any era,
+and any design level unless the footprint holds one. This is the *structure type
+check*. After a refusal the imputer's repair tries other donors, up to
+``max_attempts``. A footprint whose repair finds none keeps its first draw, and where
+that leaves it no structure type, it is excluded where its structure type is drawn
+(``s08`` or ``s10``). A building that passes the check without a year can still be
+excluded there, where the year that ``s06`` or ``s09`` gives it later selects an era
+or a design level without a structure type, since no step draws that year again. A
+footprint with no donor within the imputer's cap or in its block group takes the
+nearest donors at any distance, in a second run of the imputer without a cap. The log
+``story_draw`` holds the rows of both runs, as the log ``imputer`` holds those of
+``s05``: the rows of the status round, which copy no value, and those of the draw,
+with the column ``any_distance`` true for the second run.
 
 The drawn story counts are frozen after the budget, as the part ``s04_story_draw`` of
 the ``imputed`` source: in each world, the drawn story count of each footprint that
@@ -644,11 +662,14 @@ occupancy class is of the nonresidential tier, which excludes lodging (``RES4`` 
 neither an occupancy class nor a story count it lacks, and
 ``s09_nonresidential_year`` excludes it as ``missing_input``. The imputer checks each
 copy for an implausible pair of occupancy class and story count (see "Pair re-draw"
-below). It gives a target whose copy fails this check a repair draw of up to
-``max_attempts`` attempts, 5 unless ``imputer_options`` sets another, each with a
-donor other than the rejected one and those already tried, and each checked again. A
-target whose repair finds no donor that passes keeps its first values. An implausible
-pair then stays, since ``s07`` only logs a pair with an imputed member.
+below) and, for a target with a local ``BuildingType``, with the structure type
+check (see ``s04_story_draw``). It gives a target whose copy fails these
+checks a repair draw of up to ``max_attempts`` attempts, 5 unless ``imputer_options``
+sets another, each with a donor other than the rejected one and those already tried,
+and each checked again. A target whose repair finds no donor that passes keeps its
+first values. An implausible pair then stays, since ``s07`` only logs a pair with an
+imputed member, and a target left without a structure type is excluded where its
+structure type is drawn.
 
 A target with an observed occupancy class that is not a residential occupancy class
 keeps no imputed unit count. A target whose donor is a claim holds no unit count, and
@@ -705,15 +726,15 @@ excluded buildings included. In each implausible pair of occupancy class and
 story count, ``PairRedraw`` replaces the member that came from NSI, as the
 section "Pair re-draw" below states. It draws new values from the observed
 donors of the world's realization of ``s05_view``, with the imputer of
-``s05``. The step freezes three stages over the worlds: the record
-``s07_withheld`` of the values replaced, the part ``s07_pair_redraw`` of the
-re-drawn values in the ``imputed`` source, and the part ``s07_derived`` of the
-story counts from the footprint height that replace NSI's, in the
-``derived`` source. Under ``s07_pair_redraw``, the report holds a
-``withheld`` row for each value replaced and a ``redrawn`` or ``derived``
-row for each new value. The re-draw's plan and outcomes are the log
-``pair_redraw``. The step excludes no building. After it, no step changes a
-story count.
+``s05``. The step gives ``PairRedraw`` the structure type check (see
+``s04_story_draw``) as its ``check``. The step freezes three stages over the worlds:
+the record ``s07_withheld`` of the values replaced, the part ``s07_pair_redraw`` of
+the re-drawn values in the ``imputed`` source, and the part ``s07_derived`` of the
+story counts from the footprint height that replace NSI's, in the ``derived`` source.
+Under ``s07_pair_redraw``, the report holds a ``withheld`` row for each value
+replaced and a ``redrawn`` or ``derived`` row for each new value. The re-draw's plan
+and outcomes are the log ``pair_redraw``. The step excludes no building. After it, no
+step changes a story count.
 
 ``s08_structure``
 ~~~~~~~~~~~~~~~~~
@@ -1337,7 +1358,13 @@ Some local values act on more than their own feature:
   of the low-rise cell of its occupancy class and era (``FALLBACK_STORY_BANDS``),
   except in an implausible pair such as ``AGR1`` at mid-rise and where neither the
   weights nor a within-type split of that cell gives wood weight, as on ``RES2`` and
-  ``COM10`` (the section "Wood at mid-rise" there).
+  ``COM10`` (the section "Wood at mid-rise" there). A story count or an occupancy
+  class that ``s04_story_draw``, ``s05_imputation`` or ``s07_pair_redraw`` draws or
+  copies for a building with a local building type (at ``s04_story_draw``, only where
+  the footprint holds an occupancy class of its own) is refused where the structure
+  type check (see ``s04_story_draw``) refuses it, and another donor is tried, as
+  those sections state. Not every draw is checked, and a building can still end
+  excluded, as ``s04_story_draw`` states.
 
 The report's summary holds a section ``local`` that counts what became of the local
 records (the section "The summary" of ``brails/compilers/README.rst``), and a notice
@@ -1783,6 +1810,11 @@ the NSI footprint join applies, ``point_class`` in
 ``brails/utils/unit_count_rules.py``. Under that rule a RES1 or RES3
 occupancy class must be the occupancy class of the unit-count band the unit
 count falls in, and a missing or non-positive count agrees with every
+occupancy class. Given ``check``, a candidate must also pass it, called with the
+asset id and the asset's features with the candidate's occupancy class and the story
+count the test reads, as above, in place. The height count that replaces an NSI story
+count is taken without a draw, so ``check`` cannot refuse it. Under
+``replace_stories_redraw_occupancy`` it reads the height count with each candidate's
 occupancy class.
 
 A draw that finds a donor gives the asset new values for the re-drawn

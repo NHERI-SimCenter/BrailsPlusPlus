@@ -2000,7 +2000,11 @@ class TestYearsAndTypes:
             monkeypatch.setattr(hc, name, spies[name])
         compiler.compile(study_area)
         for spy in spies.values():
-            worlds = Counter(c.kwargs['world'] for c in spy.call_args_list)
+            # The structure type inferer of the structure type check is built once,
+            # for every world.
+            worlds = Counter(
+                c.kwargs['world'] for c in spy.call_args_list if 'world' in c.kwargs
+            )
             assert set(worlds) == set(range(6))
             assert len(set(worlds.values())) == 1
 
@@ -2620,10 +2624,13 @@ class TestTrustedBuildingTypeFallback:
     ) -> None:
         """s08 and s10 each name their assets with a local building type."""
         result, built = trusted_compile
+        # The constructor's check of the state and the structure type check build
+        # the first two, which name no asset.
         named = [
-            sorted(kwargs['trusted_building_type_assets']) for kwargs in built[1:]
+            sorted(kwargs['trusted_building_type_assets']) for kwargs in built[2:]
         ]
         assert 'trusted_building_type_assets' not in built[0]
+        assert 'trusted_building_type_assets' not in built[1]
         assert (
             named == [['h04', 'h07', 'h08', 'r01', 'r02', 'r03']] * 3 + [['c05']] * 3
         )
