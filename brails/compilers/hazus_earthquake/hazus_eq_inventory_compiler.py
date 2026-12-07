@@ -3550,6 +3550,21 @@ class HazusEQInventoryCompiler:
             if 'stacked_floors' in logs
             else {}
         )
+        # The plan area of each footprint's outline in square feet, as s12 reads it;
+        # the budget refuses an outline it cannot read.
+        plans = {}
+        for asset_id, asset in freeze.read(STAGE_S01_FOOTPRINTS).inventory.items():
+            try:
+                with_area = AssetInventory.has_area(asset.coordinates)
+            except ValueError:
+                continue
+            if with_area:
+                plan = (
+                    AssetInventory.centroid_and_plan_area(asset.coordinates)[2]
+                    / UNIT_TO_METER['ft'] ** 2
+                )
+                if plan > 0:
+                    plans[asset_id] = plan
 
         started = time.perf_counter()
         stories = self._infer_story_counts(sources, logs, stories_inferer)
@@ -3658,6 +3673,7 @@ class HazusEQInventoryCompiler:
             boundary_assets,
             local_claims,
             drawn,
+            plans,
             floors,
         )
         report.set_timing('s04_unit_budget', time.perf_counter() - started)
@@ -5848,7 +5864,7 @@ class HazusEQInventoryCompiler:
             replaced,
         )
 
-    def _allocate_units(  # noqa: C901
+    def _allocate_units(
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
@@ -5862,6 +5878,7 @@ class HazusEQInventoryCompiler:
         boundary_assets: frozenset[str] | None,
         local_claims: _LocalClaims,
         drawn: Mapping[str, list[int | None]],
+        plans: Mapping[str, float],
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> dict[str, bool]:
         """
@@ -5909,6 +5926,8 @@ class HazusEQInventoryCompiler:
                 The local records as the budget reads them.
             drawn (Mapping[str, list[int | None]]):
                 The story counts of ``s04_story_draw``, per world.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
                 The rows of the log ``stacked_floors`` by merged footprint, as
                 :func:`~brails.utils.unit_count_rules.gross_area` takes them.
@@ -5955,21 +5974,6 @@ class HazusEQInventoryCompiler:
             min_unit_area_sqft=self.min_unit_area_sqft,
             **self.budget_options,
         )
-        # The plan area of each footprint's outline in square feet, as s12 reads it;
-        # the budget refuses an outline it cannot read.
-        plans = {}
-        for asset_id, asset in merged.inventory.items():
-            try:
-                with_area = AssetInventory.has_area(asset.coordinates)
-            except ValueError:
-                continue
-            if with_area:
-                plan = (
-                    AssetInventory.centroid_and_plan_area(asset.coordinates)[2]
-                    / UNIT_TO_METER['ft'] ** 2
-                )
-                if plan > 0:
-                    plans[asset_id] = plan
         allocations = self._call_budget_per_world(
             budget,
             merged,
