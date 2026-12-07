@@ -375,15 +375,19 @@ The step passes the join each footprint's plan area and the story count it holds
 before the join, a stated local story count or one from a local height or a footprint
 height, the floors of a merged building, and the compiler's ``min_unit_area_sqft``,
 300 square feet unless set otherwise, so that the join reads each footprint's
-*capacity*, the housing units its gross area holds, and cuts NSI's units above it, as
-the section "The capacity and the cut" of the join's README states. A footprint
-without such a story count takes that of its governing NSI record. Where a local
-inventory is given, the step also passes the unit count of each local record of
-housing that holds one, and the join cuts no unit count of that footprint. A cut unit
-count is derived, coded ``R``, with a ``derived`` row under ``s02_nsi_join`` in every
-world, and so is the occupancy class that follows it where the join writes one: two
-``RES3A`` records of 2 units each on a footprint whose gross area holds 1 unit give
-``RES1`` with 1 unit.
+*capacity*, the housing units its gross area holds, cuts NSI's units above it and
+lets a walking NSI point of two units or more, other than a ``RES2``, join only a
+footprint with room for its units, as the section "The capacity and the cut" of the
+join's README states. A footprint without such a story count takes that of its
+governing NSI record. Where a local inventory is given, the step also passes the unit
+count of each local record of housing that holds one, which counts against the
+footprint's room, and the join cuts no unit count of that footprint. A walking NSI
+point that no footprint within the cap both accepts and has room for is in
+``join_unlinked`` with the reason ``no_room_within_cap``, and its units are not among
+the units the footprints of its block group hold. A cut unit count is derived, coded
+``R``, with a ``derived`` row under ``s02_nsi_join`` in every world, and so is the
+occupancy class that follows it where the join writes one: two ``RES3A`` records of 2
+units each on a footprint whose gross area holds 1 unit give ``RES1`` with 1 unit.
 
 Then a local unit count above the capacity of its footprint is cut in the same way,
 never below one unit, and a local occupancy class whose least unit count the capacity
@@ -405,8 +409,9 @@ holds in every world, the ``stage``, the ``origin`` of the values cut (``nsi`` o
 ``local``), the occupancy class and unit count before and after the cut
 (``class_before``, ``units_before``, ``class_after``, ``units_after``), the
 ``capacity``, and whether the cut value was ``written``, false only where the join
-leaves a cut unit count unwritten. The report's summary counts these cuts under
-``unit_maximum`` (the section "The summary" of ``brails/compilers/README.rst``).
+leaves a cut unit count unwritten. The report's summary counts these cuts, and the
+walking NSI points left unlinked for lack of room, under ``unit_maximum`` (the
+section "The summary" of ``brails/compilers/README.rst``).
 
 Where a local record holds no occupancy class, no occupancy group other than
 ``HOUSING`` and a unit count not flagged as a minimum, the step gives it the
@@ -1379,14 +1384,17 @@ count, and neither is a local count of rooms or beds or a local unit count of a 
 other than housing. On a footprint whose local record is a mobile home (``RES2``),
 a unit count the record states is one, which every capacity holds, and a larger
 unit count that NSI's points give the footprint is cut where its story count is
-drawn (``s04_unit_cut``), not where it is stated.
+drawn (``s04_unit_cut``), not where it is stated. A walking NSI point of two units or
+more, other than a ``RES2``, joins only a footprint with room for all its units, and
+stays unlinked where none within the distance cap that accepts it has room.
 
-Units cut return to the census counts that the unit budget places. The budget places
-them only as far as the census count of their size bin in the block group goes, and
-only on a building with room for them. Units of the census count that no building of
-the block group has room for are left unplaced, and the report counts them by block
-group under ``over_capacity``. A compilation can therefore hold fewer housing units
-than the census counts in a block group.
+Units cut, and the units of a point left unlinked, return to the census counts that
+the unit budget places. The budget places them only as far as the census count of
+their size bin in the block group goes, and only on a building with room for them.
+Units of the census count that no building of the block group has room for are left
+unplaced, and the report counts them by block group under ``over_capacity``. A
+compilation can therefore hold fewer housing units than the census counts in a block
+group.
 
 Where this was measured, in eleven cities of the San Francisco Bay Area, most of the
 difference followed the census estimate, whose block-group remainders the budget does

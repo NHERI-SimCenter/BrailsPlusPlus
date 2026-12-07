@@ -1350,20 +1350,22 @@ class TestCapacity:
         assert cut_rows(result) == [('A', 'RES3E', 20, 13, 'RES3D', 13, True)]
 
     def test_the_cut_reads_the_governing_record_of_the_walks_end(self) -> None:
-        """A walking point that governs at one story cuts the footprint to 3."""
+        """A walking RES1 governing at one story cuts a local RES3B from 5 to 3."""
         records = points(
-            nsi(1, 5, 5, 'RES3C', 8, NumberOfStories=3, GrossArea=500.0),
-            nsi(2, 14, 5, 'RES3A', 2, NumberOfStories=1, GrossArea=5000.0),
+            nsi(1, 5, 5, 'RES3B', 4, NumberOfStories=2, GrossArea=500.0),
+            nsi(2, 14, 5, 'RES1', 1, NumberOfStories=1, GrossArea=5000.0),
         )
         result = run(
             footprints({'A': (0, 0, 10)}),
             records,
+            local_occupancy={'A': 'RES3B'},
             min_unit_area_sqft=300.0,
-            plan_areas={'A': 1000.0},
+            plan_areas={'A': 900.0},
         )
         assert branch_of(result)[2] == 'walk_to_shared'
         assert features_of(result.observed)['A']['NSIGoverningRecord'] == 2
-        assert cut_rows(result) == [('A', 'RES3D', 10, 3, 'RES3B', 3, True)]
+        assert features_of(result.derived)['A']['NumberOfUnits'] == 3
+        assert cut_rows(result) == [('A', 'RES3C', 5, 3, 'RES3B', 3, True)]
 
     @pytest.mark.parametrize('story_count', [None, math.nan])
     def test_no_story_count_no_cut(self, story_count: object) -> None:
@@ -1553,6 +1555,148 @@ class TestCapacity:
                 min_unit_area_sqft=300.0,
                 **given,
             )
+
+
+class TestRoom:
+    """The room a walking point needs on a footprint with a capacity."""
+
+    def test_two_mobile_homes_leave_room_for_one_walking_res3a(self) -> None:
+        """Two RES2 points on capacity 4 take one RES3A of 2; the next walks on."""
+        records = points(
+            nsi(1, 3, 3, 'RES2', 1),
+            nsi(2, 6, 6, 'RES2', 1),
+            nsi(3, 19, 4, 'RES3A', 2),
+            nsi(4, 19, 6, 'RES3A', 2),
+        )
+        result = run(
+            footprints({'A': (0, 0, 10), 'B': (30, 0, 10)}),
+            records,
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 600.0, 'B': 1500.0},
+            stories={'A': 2, 'B': 2},
+        )
+        assert sorted(link_of(result)[fd_id] for fd_id in (3, 4)) == ['A', 'B']
+        assert result.cut.empty
+
+    def test_a_point_without_room_walks_on_or_is_unlinked(self) -> None:
+        """A RES3C of 6 passes room 4 for room 10; a second one finds no room."""
+        records = points(
+            nsi(1, 5, 5, 'RES3B', 4),
+            nsi(2, 19, 4, 'RES3C', 6),
+            nsi(3, 19, 6, 'RES3C', 6),
+        )
+        result = run(
+            footprints({'A': (0, 0, 10), 'B': (30, 0, 10)}),
+            records,
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1200.0, 'B': 1500.0},
+            stories={'A': 2, 'B': 2},
+        )
+        links, reasons = link_of(result), reason_of(result)
+        assert sorted([*links.values(), *reasons.values()]) == [
+            'A',
+            'B',
+            nfj.REASON_NO_ROOM,
+        ]
+        assert links[1] == 'A'
+        assert table(result.unlinked)['units'] == [6.0]
+        counts = result.branch_counts
+        assert counts.loc[f'unlinked_{nfj.REASON_NO_ROOM}', 'multi_family'] == 1
+        assert counts.loc['unlinked_refused', 'all'] == 0
+
+    @pytest.mark.parametrize(
+        ('occupancy', 'units', 'joins'), [('RES1', 1, True), ('RES3A', 2, False)]
+    )
+    def test_only_a_multi_family_point_is_tested(
+        self, occupancy: str, units: int, *, joins: bool
+    ) -> None:
+        """A RES1 point joins a footprint of capacity 0; a RES3A point does not."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 14, 5, occupancy, units)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 200.0},
+            stories={'A': 1},
+        )
+        if joins:
+            assert branch_of(result) == {1: 'walk_to_empty'}
+        else:
+            assert reason_of(result) == {1: nfj.REASON_NO_ROOM}
+
+    @pytest.mark.parametrize(('area', 'joins'), [(5000.0, True), (100.0, False)])
+    def test_the_room_is_read_with_the_point_joined(
+        self, area: float, *, joins: bool
+    ) -> None:
+        """A walking point that would govern at 4 stories is tested at 4 stories."""
+        records = points(
+            nsi(1, 5, 5, 'RES3A', 2, NumberOfStories=1, GrossArea=500.0),
+            nsi(2, 14, 5, 'RES3B', 4, NumberOfStories=4, GrossArea=area),
+        )
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            records,
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+        )
+        if joins:
+            assert link_of(result) == {1: 'A', 2: 'A'}
+            assert features_of(result.observed)['A']['NSIGoverningRecord'] == 2
+        else:
+            assert reason_of(result) == {2: nfj.REASON_NO_ROOM}
+        assert result.cut.empty
+
+    def test_a_footprint_without_a_story_count_takes_a_walking_point(self) -> None:
+        """Where no story count gives a capacity, the walk does not test room."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, 'RES3B', 4), nsi(2, 14, 5, 'RES3C', 6)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 100.0},
+        )
+        assert link_of(result) == {1: 'A', 2: 'A'}
+        assert features_of(result.observed)['A']['NumberOfUnits'] == 10
+
+    @pytest.mark.parametrize(
+        ('occupancy', 'units', 'joins'), [('RES3A', 2, True), ('RES3B', 3, False)]
+    )
+    def test_a_local_count_takes_the_room(
+        self, occupancy: str, units: int, *, joins: bool
+    ) -> None:
+        """local_units 10 on capacity 12 leaves room for 2; NSI's units are kept."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(nsi(1, 5, 5, 'RES3B', 4), nsi(2, 14, 5, occupancy, units)),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1200.0},
+            stories={'A': 3},
+            local_units={'A': 10},
+        )
+        if joins:
+            assert link_of(result) == {1: 'A', 2: 'A'}
+        else:
+            assert reason_of(result) == {2: nfj.REASON_NO_ROOM}
+        # The join writes NSI's units there as anywhere and cuts none.
+        observed = features_of(result.observed)['A']
+        assert observed['NumberOfUnitsStatus'] == 'counted'
+        assert observed['NumberOfUnits'] == (6 if joins else 4)
+        assert result.cut.empty
+
+    def test_walked_units_add_to_a_local_count(self) -> None:
+        """local_units 6 on capacity 10 takes two walking RES3A of 2, not a third."""
+        result = run(
+            footprints({'A': (0, 0, 10)}),
+            points(
+                nsi(1, 14, 3, 'RES3A', 2),
+                nsi(2, 14, 5, 'RES3A', 2),
+                nsi(3, 14, 7, 'RES3A', 2),
+            ),
+            min_unit_area_sqft=300.0,
+            plan_areas={'A': 1000.0},
+            stories={'A': 3},
+            local_units={'A': 6},
+        )
+        assert sorted(link_of(result).values()) == ['A', 'A']
+        assert list(reason_of(result).values()) == [nfj.REASON_NO_ROOM]
 
 
 class TestBranchCounts:

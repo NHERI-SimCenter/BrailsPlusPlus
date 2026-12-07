@@ -42,6 +42,7 @@ from unittest import mock
 import pandas as pd
 import pytest
 
+from brails.aggregators.points_to_polygons.nsi_footprint_join import REASON_NO_ROOM
 from brails.compilers.compilation_report import (
     UNIT_MAXIMUM_LOCAL_CUT_COLUMNS,
     UNIT_MAXIMUM_NO_ROOM_COLUMNS,
@@ -998,3 +999,71 @@ def test_counts_of_units_over_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
         assert counts[world]['units'] == float(units.sum())
     (notice,) = [n for n in summary['notices'] if n.startswith('Unit counts above')]
     assert 'found no building with room for them' in notice
+
+
+def walking_point(
+    inputs: CompilerInputs,
+    fd_id: int = 103,
+    position: tuple[float, float] = (45, 190),
+) -> CompilerInputs:
+    """
+    Add a walking RES3C point of 6 units, by default with u02 its one footprint near.
+
+    Args:
+        inputs (CompilerInputs):
+            The study area.
+        fd_id (int, optional):
+            The point's id.
+        position (tuple[float, float], optional):
+            The point's local metric position; by default 10 m from u02, whose 1,076
+            sq ft at the point's one story hold 3 units.
+
+    Returns:
+        CompilerInputs:
+            The study area with the point.
+    """
+    features = dict(inputs.nsi_points.inventory[1].features)
+    for name in ('Longitude', 'Latitude'):
+        features.pop(name, None)
+    features.update(
+        {'fd_id': fd_id, OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 6, STORIES_KEY: 1}
+    )
+    inputs.nsi_points.add_asset(fd_id, Asset(fd_id, [lonlat(*position)], features))
+    return inputs
+
+
+def test_a_walking_point_without_room_is_unlinked() -> None:
+    """The point stays unlinked, and the budget does not count its units reached."""
+    result = compile_area(walking_point(build_inputs()._replace(local=None)))
+    unlinked = result.logs['join_unlinked'].set_index('fd_id')
+    assert unlinked.loc[103, 'reason'] == REASON_NO_ROOM
+    # Every block group's reached units are those of the area without the point.
+    columns = ['block_group', 'world', 'bin', 'reached_units']
+    assert result.logs['budget_diagnostic'][columns].equals(
+        compiled().logs['budget_diagnostic'][columns]
+    )
+    # Nor does the point change any building's value in any world.
+    for world in range(N_WORLDS):
+        values = [
+            {
+                asset_id: {
+                    name: repr(value) for name, value in asset.features.items()
+                }
+                for asset_id, asset in inventory.get_world_realization(
+                    world
+                ).inventory.items()
+            }
+            for inventory in (result.inventory, compiled().inventory)
+        ]
+        assert values[0] == values[1]
+
+
+def test_counts_of_the_points_without_room() -> None:
+    """The summary counts the point left for lack of room, once for every world."""
+    # A second point, with no footprint within the cap, is not counted here.
+    inputs = walking_point(walking_point(build_inputs()), 104, (2000, 0))
+    summary = compile_area(inputs).report.summary()
+    assert summary['unit_maximum']['no_room'] == {'points': 1, 'units': 6.0}
+    assert summary['local']['nsi']['unlinked'] == {'points': 2, 'units': 12.0}
+    (notice,) = [n for n in summary['notices'] if n.startswith('Unit counts above')]
+    assert '1 NSI point with 6 housing units' in notice

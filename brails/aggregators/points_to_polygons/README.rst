@@ -122,7 +122,11 @@ and joins the first that accepts it. Distances are measured to a footprint's edg
 ``projected_crs`` or, where none is given, in a UTM zone estimated from the
 footprints. A record that every footprint within the cap refuses is left unlinked
 with the reason ``refused``, and a record with no footprint within the cap, with the
-reason ``no_footprint_within_cap``.
+reason ``no_footprint_within_cap``. A record's *own occupancy class* is the count
+band of its units for a ``RES1`` record or a record of ``RES3A`` to ``RES3F``, and
+otherwise its occupancy class. With ``min_unit_area_sqft`` set, a walking record
+whose own occupancy class is ``RES3A`` to ``RES3F`` also needs room for its units
+(section "The capacity and the cut").
 
 A footprint that holds no record accepts any walking record. A footprint that holds
 records refuses a walking record whose own occupancy class is ``RES1`` or ``RES2``, a
@@ -147,13 +151,33 @@ count, the one ``stories`` gives it or, without one, the governing record's
 ``NumberOfStories``. Where ``floors`` gives a building's rows, one per floor count of
 its stacked parts, the gross area counts each floor once over the parts that reach
 it (``gross_area``). A footprint without a plan area or a story count has no
-capacity. The join computes the capacity once every walking record has joined, so a
-walking record that becomes the governing record sets it. The join refuses a value
-of ``stories`` that is not a whole number of one or more, and any record whose
-``NumberOfStories`` is neither missing nor such a number, whether or not the record
-sets a capacity. It also refuses a footprint's rows in ``floors`` that are not pairs
-of numbers, whose floor counts are not whole numbers of one or more in ascending
-order, or whose plan areas are not above zero.
+capacity. The join refuses a value of ``stories`` that is not a whole number of one
+or more, and any record whose ``NumberOfStories`` is neither missing nor such a
+number, whether or not the record sets a capacity. It also refuses a footprint's rows
+in ``floors`` that are not pairs of numbers, whose floor counts are not whole numbers
+of one or more in ascending order, or whose plan areas are not above zero.
+
+A footprint's room is its capacity less the units it holds: the count that
+``local_units`` gives it, in place of the units of the records inside it, or else the
+units of its housing records. A masked record holds none (section "Footprints of
+known use"). The records inside footprints are counted before any record walks. A
+walking record whose own occupancy class is ``RES3A`` to ``RES3F`` joins only a
+footprint that accepts it by the rules of the walk and whose room holds all its
+units, and the footprint's units then grow by them. Where ``stories`` gives the
+footprint none, the room is read on the story count of the governing record that the
+footprint would have with the record joined, which may be the record itself. Where a
+footprint lacks room, the record tries the next within the cap, and where none that
+accepts it has room, it is left unlinked with the reason ``no_room_within_cap``. A
+walking record whose own occupancy class is ``RES1`` or ``RES2``, and a record of no
+housing occupancy class, are not tested for room. A walking ``RES1`` record of 3
+units, whose own occupancy class is ``RES3B``, is tested, and a ``RES2`` record is
+not. A footprint without a capacity takes walking records by the rules of the walk
+alone. For example, at 300 sq ft per unit, a footprint of 1,200 sq ft in plan at 2
+stories that holds a ``RES3B`` record of 4 units inside has room for 4, so a walking
+``RES3C`` record of 6 units passes it for the next footprint. On a footprint that
+``local_units`` names, the join writes the units of its records as on any other and
+cuts none. The cut below reads the capacity on the governing record that a footprint
+holds at the end of the walk.
 
 Where a footprint's housing units exceed its capacity, the units above it are cut,
 never below one unit, and the occupancy class becomes the count band of the units
@@ -247,5 +271,7 @@ its unit count and its reason, ``masked`` the masked records, and ``cut`` the
 footprints whose units the join cut. ``branch_counts`` counts the records by branch
 and by walk group: ``single`` for a record whose own occupancy class is ``RES1`` or
 ``RES2``, ``multi_family`` for ``RES3A`` to ``RES3F``, and ``non_residential`` for
-any other occupancy class. Its last row counts the records outside every footprint
-that share their coordinate with another record.
+any other occupancy class. Its rows are the three branches, then the unlinked records
+by reason (``unlinked_no_footprint_within_cap``, ``unlinked_refused`` and
+``unlinked_no_room_within_cap``), and last the records outside every footprint that
+share their coordinate with another record.

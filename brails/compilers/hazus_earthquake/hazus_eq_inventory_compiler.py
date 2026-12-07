@@ -71,6 +71,7 @@ import shapely
 from shapely.geometry import MultiPolygon, Polygon, mapping
 
 from brails.aggregators.points_to_polygons.nsi_footprint_join import (
+    REASON_NO_ROOM,
     STATUS_CUT,
     UNITS_STATUS_KEY,
     NSIFootprintJoin,
@@ -4816,7 +4817,7 @@ class HazusEQInventoryCompiler:
         n_computed: int,
     ) -> None:
         """
-        Hand the report what the cuts to the capacity cut and the budget left over.
+        Report the cuts, the points left without room and the units over capacity.
 
         Args:
             sources (_WorldSources):
@@ -4880,13 +4881,17 @@ class HazusEQInventoryCompiler:
                         for feature, before, after in lowered
                     )
         gaps = logs['budget_gaps']
+        unlinked = logs['join_unlinked']
         report.set_unit_maximum(
             self.min_unit_area_sqft,
             nsi_cut=nsi[list(UNIT_MAXIMUM_NSI_CUT_COLUMNS)],
             local_cut=pd.DataFrame(
                 rows, columns=list(UNIT_MAXIMUM_LOCAL_CUT_COLUMNS), dtype=object
             ),
-            no_room=pd.DataFrame(columns=list(UNIT_MAXIMUM_NO_ROOM_COLUMNS)),
+            no_room=unlinked.loc[
+                unlinked['reason'] == REASON_NO_ROOM,
+                list(UNIT_MAXIMUM_NO_ROOM_COLUMNS),
+            ],
             over_capacity=gaps.loc[
                 gaps['kind'] == GAP_UNITS_OVER_CAPACITY,
                 list(UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS),

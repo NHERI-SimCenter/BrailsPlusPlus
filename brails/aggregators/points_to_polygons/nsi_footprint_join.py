@@ -113,6 +113,7 @@ BRANCH_WALK_TO_EMPTY = 'walk_to_empty'
 BRANCH_WALK_TO_SHARED = 'walk_to_shared'
 REASON_NO_FOOTPRINT = 'no_footprint_within_cap'
 REASON_REFUSED = 'refused'
+REASON_NO_ROOM = 'no_room_within_cap'
 STACKED_OUTSIDE = 'stacked_outside_footprints'
 BRANCH_COUNT_ROWS = (
     BRANCH_INSIDE,
@@ -120,6 +121,7 @@ BRANCH_COUNT_ROWS = (
     BRANCH_WALK_TO_SHARED,
     f'unlinked_{REASON_NO_FOOTPRINT}',
     f'unlinked_{REASON_REFUSED}',
+    f'unlinked_{REASON_NO_ROOM}',
     STACKED_OUTSIDE,
 )
 ALL_GROUPS = 'all'
@@ -477,9 +479,10 @@ class NSIFootprintJoin:
     is returned as unlinked. Each footprint that receives a point takes the values
     of one governing record and the units of its housing records. A footprint that
     ``local_occupancy`` names takes values only from the points of the tier of its
-    value. With ``min_unit_area_sqft``, the units of a footprint above its capacity
-    are cut. The result is the same in every possible world. ``README.rst`` beside
-    this module states the method.
+    value. With ``min_unit_area_sqft``, a walking multi-family point joins only a
+    footprint with room for its units, and the units of a footprint above its
+    capacity are cut. The result is the same in every possible world. ``README.rst``
+    beside this module states the method.
 
     To import the :class:`NSIFootprintJoin` class, use:
 
@@ -512,8 +515,10 @@ class NSIFootprintJoin:
                 the result.
             min_unit_area_sqft (float, optional):
                 The least gross area per housing unit in square feet, with which the
-                join computes a capacity for each footprint and cuts the units
-                above it. When None, the join computes no capacity.
+                join computes a capacity for each footprint, lets a walking
+                multi-family point join only a footprint with room for its units,
+                and cuts the units above it. When None, the join computes no
+                capacity.
 
         Raises:
             ValueError:
@@ -596,8 +601,9 @@ class NSIFootprintJoin:
                 ``HOUSING`` or ``NONRESIDENTIAL`` where the occupancy class is not
                 known. A footprint it does not name is joined by its points alone.
             local_units (Mapping[Hashable, float], optional):
-                By footprint id, a unit count the caller holds. The join does not
-                cut the units of such a footprint.
+                By footprint id, a unit count the caller holds, which counts
+                against the footprint's room in place of the units of the points
+                inside it. The join does not cut the units of such a footprint.
             stories (Mapping[Hashable, float], optional):
                 By footprint id, a story count, a whole number of one or more, from
                 which the capacity is computed in place of the governing record's
@@ -736,6 +742,7 @@ class NSIFootprintJoin:
             point_index = walkers[k]
             group = records[point_index].group
             options = candidates.get(point_index, [])
+            reason = REASON_REFUSED if options else REASON_NO_FOOTPRINT
             for footprint_index, distance in options:
                 if footprint_index in barred[records[point_index].tier]:
                     continue
@@ -746,6 +753,18 @@ class NSIFootprintJoin:
                     else held_single[footprint_index] or group == GROUP_SINGLE
                 )
                 if held and closed:
+                    continue
+                if self.min_unit_area_sqft is not None and not self._has_room(
+                    point_index,
+                    footprint_ids[footprint_index],
+                    admitted.get(footprint_index, []),
+                    records,
+                    local_units,
+                    stories,
+                    plan_areas,
+                    floors,
+                ):
+                    reason = REASON_NO_ROOM
                     continue
                 branch = (
                     BRANCH_WALK_TO_SHARED
@@ -769,7 +788,6 @@ class NSIFootprintJoin:
                 )
                 break
             else:
-                reason = REASON_REFUSED if options else REASON_NO_FOOTPRINT
                 unlinked.append((point_index, reason))
 
         if len(links) + len(unlinked) != len(records):
@@ -1111,6 +1129,70 @@ class NSIFootprintJoin:
             plan_areas[asset_id], story_count, (floors or {}).get(asset_id, ())
         )
         return unit_capacity(area, self.min_unit_area_sqft)
+
+    def _has_room(
+        self,
+        point_index: int,
+        asset_id: Hashable,
+        arrivals: list[tuple[int, str]],
+        records: list[_Point],
+        local_units: Mapping[Hashable, float] | None,
+        stories: Mapping[Hashable, float] | None,
+        plan_areas: Mapping[Hashable, float],
+        floors: Mapping[Hashable, Sequence[tuple[float, float]]] | None,
+    ) -> bool:
+        """
+        Tell whether a footprint has room for a walking point.
+
+        Args:
+            point_index (int):
+                The walking point.
+            asset_id (Hashable):
+                The footprint's id.
+            arrivals (list):
+                The footprint's admitted points, as ``(point index, branch)``.
+            records (list[_Point]):
+                The points.
+            local_units (Mapping[Hashable, float] or None):
+                The argument of :meth:`join`.
+            stories (Mapping[Hashable, float] or None):
+                The argument of :meth:`join`.
+            plan_areas (Mapping[Hashable, float]):
+                The argument of :meth:`join`.
+            floors (Mapping[Hashable, Sequence[tuple[float, float]]] or None):
+                The argument of :meth:`join`.
+
+        Returns:
+            bool:
+                False where the point is multi-family and the footprint's capacity,
+                read with the point joined, less the units the footprint holds is
+                below the point's units; True otherwise. A footprint that
+                ``local_units`` names holds its count there in place of the units of
+                the points inside it.
+        """
+        record = records[point_index]
+        if record.group != GROUP_MULTI_FAMILY:
+            return True
+        capacity = self._read_capacity(
+            asset_id,
+            [*arrivals, (point_index, BRANCH_WALK_TO_SHARED)],
+            records,
+            stories,
+            plan_areas,
+            floors,
+        )
+        if capacity is None:
+            return True
+        if asset_id in (local_units or {}):
+            walked = [
+                records[index]
+                for index, branch in arrivals
+                if branch != BRANCH_INSIDE
+            ]
+            held = local_units[asset_id] + (_unit_total(walked) or 0)
+        else:
+            held = _unit_total([records[index] for index, _ in arrivals]) or 0
+        return capacity - held >= record.units
 
     @staticmethod
     def _per_footprint(
