@@ -447,8 +447,8 @@ def fit_to_capacity(
         tuple[str | None, float | None]:
             The occupancy class, which becomes the count band of the capacity
             (:func:`count_band`) where its least unit count exceeds the capacity,
-            and the unit count, which becomes the capacity, as an ``int``, where it
-            exceeds it. Every other value is returned as given.
+            and the unit count, which becomes the capacity, as an ``int``, where the
+            capacity is lower. Every other value is returned as given.
 
     Raises:
         ValueError:

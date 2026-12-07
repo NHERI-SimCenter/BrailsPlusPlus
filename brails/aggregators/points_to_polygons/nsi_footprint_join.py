@@ -499,7 +499,7 @@ class NSIFootprintJoin:
         min_unit_area_sqft: float | None = None,
     ) -> None:
         """
-        Initialize the join with its cap, seed, distance CRS and unit limit.
+        Initialize the join's cap, seed, distance CRS and ``min_unit_area_sqft``.
 
         Args:
             cap_m (float):
@@ -798,7 +798,9 @@ class NSIFootprintJoin:
 
         capacities = {}
         if self.min_unit_area_sqft is not None:
-            # Where the units can be cut, on the governing record of the walk's end.
+            # The capacity of each footprint whose units the join can cut, from its
+            # story count in stories, or else from that of the governing record of
+            # the points it holds after the walk.
             for footprint_index, kept in admitted.items():
                 asset_id = footprint_ids[footprint_index]
                 if (
@@ -1107,7 +1109,7 @@ class NSIFootprintJoin:
             arrivals (list):
                 The points read as the footprint's, as ``(point index, branch)``.
             records (list[_Point]):
-                The points.
+                The join's points, which ``arrivals`` indexes.
             stories (Mapping[Hashable, float] or None):
                 The argument of :meth:`join`.
             plan_areas (Mapping[Hashable, float]):
@@ -1148,13 +1150,13 @@ class NSIFootprintJoin:
 
         Args:
             point_index (int):
-                The walking point.
+                The index in ``records`` of the walking point.
             asset_id (Hashable):
                 The footprint's id.
             arrivals (list):
                 The footprint's admitted points, as ``(point index, branch)``.
             records (list[_Point]):
-                The points.
+                The join's points, which ``point_index`` and ``arrivals`` index.
             local_units (Mapping[Hashable, float] or None):
                 The argument of :meth:`join`.
             stories (Mapping[Hashable, float] or None):

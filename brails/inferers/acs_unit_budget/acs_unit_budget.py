@@ -564,7 +564,7 @@ class ACSUnitBudget:
                 f'mh_min_area_sqft ({mh_min_area_sqft}).'
             )
             raise ValueError(msg)
-        # Refuses a limit that is not a finite number above zero.
+        # Refuses a min_unit_area_sqft that is not a finite number above zero.
         unit_capacity(None, min_unit_area_sqft)
         self.b25024 = b25024
         self.mh_park_points = mh_park_points
