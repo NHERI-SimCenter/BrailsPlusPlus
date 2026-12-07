@@ -50,6 +50,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_eq_design_level_inferer impo
     assign_design_levels,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_eq_structure_type_inferer import (
+    DESIGN_LEVELS,
     STRUCTURE_TYPE_FALLBACKS,
     UNREINFORCED_MASONRY_TYPES,
     HazusEQStructureTypeInferer,
@@ -1537,3 +1538,103 @@ def test_trusted_wood_at_mid_rise_draws_from_the_low_rise_row_in_the_mid_west() 
     farm = dict(apartments, OccupancyClass='AGR1')
     verdict = inferer._resolve(farm, set(), fallback=True)
     assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
+
+
+# ---------------------------------------------------------------------
+# whether a building yields a structure type
+
+
+@pytest.mark.parametrize('complete_tables', [False, True])
+@pytest.mark.parametrize('trusted', [False, True])
+def test_yields_structure_type_agrees_with_the_draw(
+    complete_tables: bool,  # noqa: FBT001
+    trusted: bool,  # noqa: FBT001
+) -> None:
+    """The answer matches the draw at the design level each year implies."""
+    inferer = _inferer(complete_tables=complete_tables)
+    _, type_weights = get_hazus_occ_type_mapping()
+    building_types = (None, *get_hazus_general_type_membership())
+    for occupancy in type_weights['West Coast']:
+        for stories in (2, 5, 9):
+            for building_type in building_types:
+                any_level = {}
+                for year in (1930, 1941, 1949, 1960, 1990):
+                    features = {
+                        'OccupancyClass': occupancy,
+                        'NumberOfStories': stories,
+                        'YearBuilt': year,
+                    }
+                    if building_type is not None:
+                        features['BuildingType'] = building_type
+                    drawn = {
+                        level: inferer._resolve(
+                            dict(features, DesignLevel=level),
+                            set(),
+                            fallback=trusted,
+                        ).diagnosis
+                        == DIAGNOSIS_OK
+                        for level in DESIGN_LEVELS
+                    }
+                    any_level[year] = any(drawn.values())
+                    level = _design_level(year)
+                    answer = inferer.yields_structure_type(
+                        occupancy,
+                        stories,
+                        building_type,
+                        year_built=year,
+                        design_level=level,
+                        trusted_building_type=trusted,
+                    )
+                    assert answer == drawn[level], (occupancy, stories, year)
+                answer = inferer.yields_structure_type(
+                    occupancy,
+                    stories,
+                    building_type,
+                    trusted_building_type=trusted,
+                )
+                assert answer == any(any_level.values()), (occupancy, stories)
+
+
+def test_yields_structure_type_reads_the_splits_and_the_fallbacks() -> None:
+    """A split counts for any building, a fallback only for a trusted one."""
+    inferer = _inferer(complete_tables=True)
+    assert inferer.yields_structure_type('IND3', 2, 'W', year_built=1960)
+    assert not inferer.yields_structure_type('RES3A', 5, 'W')
+    assert inferer.yields_structure_type('RES3A', 5, 'W', trusted_building_type=True)
+    assert not inferer.yields_structure_type(
+        'RES3', 9, 'W', trusted_building_type=True
+    )
+    assert not inferer.yields_structure_type(
+        'AGR1', 5, 'W', trusted_building_type=True
+    )
+    assert not inferer.yields_structure_type('RES1', 1, 'S')
+    assert inferer.yields_structure_type('RES1', 1, 'S', trusted_building_type=True)
+
+
+def test_yields_structure_type_without_a_year_accepts_any_era() -> None:
+    """A masonry IND1 at mid-rise yields a structure type for 1950 to 1970 only."""
+    inferer = _inferer()
+    assert not inferer.yields_structure_type('IND1', 5, 'M', year_built=1930)
+    assert inferer.yields_structure_type('IND1', 5, 'M', year_built=1960)
+    assert not inferer.yields_structure_type('IND1', 5, 'M', year_built=1990)
+    assert inferer.yields_structure_type('IND1', 5, 'M')
+
+
+def test_yields_structure_type_reads_the_design_level() -> None:
+    """URM-only masonry has a structure type at Pre-Code or with no design level."""
+    inferer = _inferer()
+    assert not inferer.yields_structure_type(
+        'COM8', 5, 'M', year_built=1945, design_level='Moderate-Code'
+    )
+    assert inferer.yields_structure_type(
+        'COM8', 5, 'M', year_built=1945, design_level='Pre-Code'
+    )
+    assert inferer.yields_structure_type('COM8', 5, 'M', year_built=1945)
+
+
+def test_yields_structure_type_refuses_what_check_calls_invalid() -> None:
+    """An unknown occupancy class and an empty building type raise."""
+    with pytest.raises(ValueError, match='OccupancyClass'):
+        _inferer().yields_structure_type('RES9', 2, 'W')
+    with pytest.raises(ValueError, match='BuildingType'):
+        _inferer().yields_structure_type('COM1', 2, '')

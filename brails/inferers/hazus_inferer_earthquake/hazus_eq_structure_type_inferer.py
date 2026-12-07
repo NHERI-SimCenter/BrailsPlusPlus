@@ -1033,6 +1033,72 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         )
         return self._fill_routes.get((frame.occupancy, frame.band, frame.era))
 
+    def yields_structure_type(
+        self,
+        occupancy: str,
+        stories: int,
+        building_type: str | None,
+        *,
+        year_built: int | None = None,
+        design_level: str | None = None,
+        trusted_building_type: bool = False,
+    ) -> bool:
+        """
+        Say whether a building with these features has a structure type to draw.
+
+        The answer comes from the selection the draw makes, with this inferer's
+        region, state and tables: the weights, the within-type splits and, for a
+        trusted building type, the fallbacks. Without a design level it is yes where
+        any design level yields a structure type, and without a year where any era of
+        the region's tables does.
+
+        Args:
+            occupancy (str):
+                Occupancy class as an asset carries it, such as 'COM1' or 'RES3A'.
+            stories (int):
+                Story count that selects the story band; RES1 tables have none.
+            building_type (str | None):
+                Building type, such as 'W', or None where the building has none.
+            year_built (int | None):
+                Construction year that selects the era, or None to try every era.
+            design_level (str | None):
+                Design level the building has, or None to accept any design level.
+            trusted_building_type (bool):
+                Whether ``trusted_building_type_assets`` would name the building.
+
+        Returns:
+            bool:
+                True where at least one structure type carries weight.
+
+        Raises:
+            ValueError:
+                If a value cannot be read, as :meth:`check` would diagnose it: an
+                unknown occupancy class or design level, a story count that is
+                missing, not whole or below one, a year that is not whole or that the
+                region's tables do not cover, or a building type that is not a
+                general building type, ``''`` included.
+        """
+        features = {
+            self.occupancy_key: occupancy,
+            self.stories_key: stories,
+            # The earliest design level admits every structure type, so it stands
+            # for any.
+            self.design_level_key: (
+                EARLIEST_DESIGN_LEVEL if design_level is None else design_level
+            ),
+            # Without a year any valid year serves, since every era is tried below.
+            self.year_built_key: (
+                next(iter(self._era_by_year)) if year_built is None else year_built
+            ),
+        }
+        if building_type is not None:
+            features[self.building_type_key] = building_type
+        frame = self._frame_or_raise(
+            features, None, 'whether they yield a structure type'
+        )._replace(fallback=trusted_building_type)
+        eras = self._eras() if year_built is None else (frame.era,)
+        return any(self._drawable(frame._replace(era=era)) for era in eras)
+
     def _drawable(self, frame: _Frame) -> bool:
         """
         Say whether a frame would leave anything to draw.
