@@ -945,9 +945,9 @@ class CompilerInputs(NamedTuple):
             ValueError:
                 If ``buffer_m`` is less than 0 or not finite, ``overture_options``
                 sets ``'id_scheme'`` or ``'min_area'``, or ``read_census`` is given
-                without ``compiler``; if the sources of ``local`` hold different
-                numbers of possible worlds or different vector features, or a record
-                id in two of them, or a record of the area read that is not a
+                without ``compiler``; if a source of ``local`` holds more than one
+                possible world, or the sources hold different vector features or a
+                record id in two of them, or a record of the area read that is not a
                 building with a valid polygon, or as
                 :func:`~brails.utils.region_filter.filter_to_region` refuses a
                 source; if :func:`~brails.utils.region_filter.resolve_region` or the
@@ -1043,15 +1043,14 @@ class CompilerInputs(NamedTuple):
             raise ValueError(msg)
         # Each local source is read alone, so that its records can be counted.
         parts = [filter_to_region(source, reach) for source in sources]
-        worlds = {label: part.n_pw for label, part in zip(labels, parts)}
-        if len(set(worlds.values())) > 1:
-            msg = (
-                'The local sources hold different numbers of possible worlds: '
-                + ', '.join(f'{n} in {label}' for label, n in worlds.items())
-                + '.'
-            )
-            raise ValueError(msg)
         for label, part in zip(labels, parts):
+            if part.n_pw != 1:
+                msg = (
+                    'A local source must hold one possible world, since a local '
+                    f'value is the same in every world, but {label} holds '
+                    f'{part.n_pw} possible worlds.'
+                )
+                raise ValueError(msg)
             if set(part.vector_features) != set(parts[0].vector_features):
                 msg = (
                     'The local sources hold different vector features, so their '
@@ -1127,7 +1126,6 @@ class CompilerInputs(NamedTuple):
         # The local records of the area compiled that lie in a block group.
         records = AssetInventory()
         if parts:
-            records.n_pw = parts[0].n_pw
             records.vector_features = list(parts[0].vector_features)
             block_group_union = shapely.union_all(
                 block_groups.to_crs(GEOGRAPHIC_CRS).geometry

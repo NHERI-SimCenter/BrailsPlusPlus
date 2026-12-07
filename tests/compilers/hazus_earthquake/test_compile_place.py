@@ -739,15 +739,23 @@ class TestFromPlace:
         with pytest.raises(ValueError, match=r"in two sources or more: \['h01'\]"):
             gather(services, polygon(PLACE), local=sources)
 
-    def test_local_worlds_refused(self, services: Services) -> None:
-        """Local sources of different numbers of possible worlds are refused."""
+    @pytest.mark.parametrize('listed', [False, True], ids=['inventory', 'list'])
+    def test_local_worlds_refused(
+        self,
+        services: Services,
+        listed: bool,  # noqa: FBT001
+    ) -> None:
+        """A local source of more than one possible world is refused by its label."""
         sources = [
             local_inventory({'h01': (10, 10)}),
             local_inventory({'h02': (30, 10)}),
         ]
-        sources[1].n_pw = 2
-        with pytest.raises(ValueError, match='different numbers of possible worlds'):
-            gather(services, polygon(PLACE), local=sources)
+        for source in sources:
+            source.n_pw = 2
+        label = 'inventory 1 of the list' if listed else 'the inventory'
+        words = f'one possible world, .* but {label} holds 2 possible worlds'
+        with pytest.raises(ValueError, match=words):
+            gather(services, polygon(PLACE), local=sources if listed else sources[0])
 
     def test_local_polygon_not_valid_refused(
         self, services: Services, tmp_path: Path

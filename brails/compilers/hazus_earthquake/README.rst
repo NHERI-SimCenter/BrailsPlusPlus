@@ -1512,10 +1512,12 @@ first:
    ``buffer_m``, and refuses that area read where it intersects more than
    ``max_block_groups`` block groups.
 4. Given ``local``, one or several inventories or GeoJSON files, it cuts each source
-   to the area read on its own, reading each file once. It refuses an id found in
-   two sources and a record of the area read that is not a building with a valid
-   polygon (see "Local inputs"). A source that is neither an inventory nor a path,
-   and a path that is not a file, are refused before the Census API key is checked.
+   to the area read on its own, reading each file once. It refuses a source of more
+   than one possible world, since a local value is the same in every world. It also
+   refuses sources that declare different ``vector_features``, an id found in two
+   sources and a record of the area read that is not a building with a valid polygon
+   (see "Local inputs"). A source that is neither an inventory nor a path, and a path
+   that is not a file, are refused before the Census API key is checked.
 5. It reads the Overture footprints of the area read once, keyed by geohash. The
    place and the block groups that hold a footprint inside it, widened by
    ``buffer_m``, make the area compiled. Footprints outside it are left out, and so
