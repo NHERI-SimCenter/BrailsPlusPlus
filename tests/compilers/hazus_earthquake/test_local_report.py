@@ -179,7 +179,8 @@ def test_units_of_housing_and_lodging() -> None:
                 REPLACEMENT_COST_KEY: 1.0e6,
             },
         ),
-        ('u06', {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8}),
+        # Four stories, whose gross area holds its 8 units.
+        ('u06', {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8, STORIES_KEY: 4}),
     ):
         ring = square(*FOOTPRINTS[asset_id][:3])
         inputs.local.add_asset(asset_id, Asset(asset_id, ring, features))

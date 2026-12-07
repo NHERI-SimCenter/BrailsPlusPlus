@@ -129,7 +129,12 @@ from brails.types.asset_inventory import (
 )
 from brails.utils import Importer
 from brails.utils.unit_converter import UNIT_TO_METER
-from brails.utils.unit_count_rules import UNIT_COUNT_CLASSES
+from brails.utils.unit_count_rules import (
+    MIN_UNIT_AREA_SQFT,
+    UNIT_COUNT_CLASSES,
+    gross_area,
+    unit_capacity,
+)
 from brails.validators.schema_validator import SchemaValidator
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
     FOOTPRINTS,
@@ -174,11 +179,15 @@ FREEZE_ORDER = (
     's02_withheld_join',
     's03_story_counts',
     's03_withheld',
+    's04_unit_cut',
+    's04_unit_withheld',
+    's04_unit_withheld_join',
     's04_withheld',
     's04_withheld_join',
     's04_unit_budget',
     's04_story_draw',
     's05_imputation',
+    's05_withheld',
     's05_view',
     's05_donors',
     's06_residential_year',
@@ -209,6 +218,7 @@ TIMED_ONCE = (
     's03_story_counts',
     's03_nsi_story_counts',
     's04_story_draw',
+    's04_unit_cut',
     's04_unit_budget',
     's05_imputation',
     's05_view_freeze',
@@ -3546,10 +3556,15 @@ class TestBudgetGapsNotice:
         """Units of local records beyond the census make a notice of their own."""
         inputs = build_inputs()
         # A RES3C without a unit count in the block group of p01, which holds the
-        # census's 8 units of the bin of 5 to 9 units.
+        # census's 8 units of the bin of 5 to 9 units. Its two stories hold 5 units.
         x, y, side = FOOTPRINTS['u01'][:3]
         inputs.local.add_asset(
-            'u01', Asset('u01', square(x, y, side), {OCCUPANCY_KEY: 'RES3C'})
+            'u01',
+            Asset(
+                'u01',
+                square(x, y, side),
+                {OCCUPANCY_KEY: 'RES3C', STORIES_KEY: 2},
+            ),
         )
         result = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
@@ -3601,7 +3616,15 @@ def test_footprint_class_replaces_a_copied_count(study_area: CompilerInputs) -> 
     ).compile(study_area._replace(footprints=footprints, local=None))
     for world in range(3):
         features = features_in(result.inventory, world)['n04']
-        assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == ('RES3C', 7)
+        # The midpoint of RES3C, 7, cut to what the gross area holds.
+        capacity = unit_capacity(
+            gross_area(features[PLAN_AREA_KEY], features[STORIES_KEY]),
+            MIN_UNIT_AREA_SQFT,
+        )
+        assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == (
+            'RES3C',
+            min(7, capacity),
+        )
     rows = result.report.records
     rows = rows[(rows['stage'] == 's05_imputation') & (rows['asset_id'] == 'n04')]
     assert list(rows['world']) == [0, 1, 2]
@@ -3609,3 +3632,5 @@ def test_footprint_class_replaces_a_copied_count(study_area: CompilerInputs) -> 
         assert 'copied' in reason
         assert 'outside the range' in reason
         assert 'replaced' in reason
+    # Each row holds the copied unit count it replaces.
+    assert rows['old'].notna().all()

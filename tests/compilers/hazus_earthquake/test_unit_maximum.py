@@ -83,6 +83,7 @@ from brails.types.asset_inventory import (
 )
 from brails.utils.unit_converter import UNIT_TO_METER
 from brails.utils.unit_count_rules import (
+    HOUSING_CLASSES,
     count_band,
     gross_area,
     occupancy_tier,
@@ -110,6 +111,13 @@ N_WORLDS = 3
 CUT_RECORDS = {
     'n01': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8, STORIES_KEY: 1},
     'u11': {UNITS_KEY: 12, STORIES_KEY: 1},
+}
+# Local records cut on a drawn story count, n02 of 1,550 sq ft, and claims cut at one
+# story, u04 of 2,110 sq ft and d01 of 269 sq ft.
+DRAWN_RECORDS = {
+    'n02': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8},
+    'u04': {OCCUPANCY_KEY: 'RES3D', STORIES_KEY: 1},
+    'd01': {OCCUPANCY_KEY: 'RES3', STORIES_KEY: 1},
 }
 
 
@@ -226,6 +234,7 @@ def test_stages_in_order() -> None:
         's02_nsi_join',
         's03_nsi_story_counts',
         's04_story_draw',
+        's04_unit_cut',
         's04_unit_budget',
         's05_imputation',
     ]
@@ -379,7 +388,18 @@ def test_without_a_donor() -> None:
         n for n in result.report.summary()['notices'] if n.startswith('Story counts')
     ]
     assert '1 footprint found no donor' in notice
+    assert 'Its unit count was not cut' in notice
     assert 'plan area at one story' in notice
+    # A stated unit count above what the plan area holds is not cut.
+    result = compile_area(
+        subset(inputs, ('d01',))._replace(
+            nsi_points=inputs.nsi_points,
+            local=local_records({'d01': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8}}),
+        )
+    )
+    assert result.logs['unit_cut'].empty
+    for world in range(N_WORLDS):
+        assert values(result, 'd01', world)[UNITS_KEY] == 8
 
 
 def test_gap_notice_takes_the_largest_world() -> None:
@@ -645,8 +665,15 @@ def test_local_res1_over_two_nsi_res1_points() -> None:
         assert (features[UNITS_KEY], features[STORIES_KEY]) == (1, 2)
 
 
-def test_local_cuts() -> None:
-    """Local unit counts above the capacity of a stated story count are cut."""
+def build_cut_inputs() -> CompilerInputs:
+    """
+    Build the test area with local unit counts above the capacity of one story.
+
+    Returns:
+        CompilerInputs:
+            The inputs, with CUT_RECORDS, a local RES3C of 8 units on u02, and an NSI
+            RES3C point of 6 units on n01.
+    """
     # u02, of 1,076 sq ft, holds 3 units, which its own RES3C cannot hold.
     records = {
         **CUT_RECORDS,
@@ -657,7 +684,12 @@ def test_local_cuts() -> None:
     features = dict(inputs.nsi_points.inventory[1].features)
     features.update({'fd_id': 101, OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 6})
     inputs.nsi_points.add_asset(101, Asset(101, [lonlat(22, 302)], features))
-    result = compile_area(inputs)
+    return inputs
+
+
+def test_local_cuts() -> None:
+    """Local unit counts above a stated story count's capacity are cut, and a copied one."""
+    result = compile_area(build_cut_inputs())
     for world in range(N_WORLDS):
         for asset_id, expected in (
             ('n01', ('RES3C', 5)),
@@ -683,12 +715,20 @@ def test_local_cuts() -> None:
     }
     rows = result.report.records
     rows = rows[rows['reason'].str.contains('gross area holds')]
+    # n05 copies u11's 7 units in world 1, which s05 cuts to the 5 n05 holds.
     assert set(zip(rows['asset_id'], rows['source'])) == {
         ('n01', 'local'),
         ('n01', 'nsi'),
         ('u11', 'local'),
         ('u02', 'local'),
+        ('n05', 'imputed'),
     }
+    (copied,) = rows[rows['asset_id'] == 'n05'].itertuples(index=False)
+    assert (copied.old, copied.new) == ('7', '5')
+    assert (
+        copied.reason
+        == 'a copied unit count is cut to the units its gross area holds'
+    )
     assert set(rows['world']) == set(range(N_WORLDS))
     rows = result.report.records
     own = rows[(rows['asset_id'] == 'u02') & (rows['feature'] == OCCUPANCY_KEY)]
@@ -697,3 +737,180 @@ def test_local_cuts() -> None:
     }
     counts = result.report.summary()['unit_maximum']['local_cut'][0]
     assert counts[UNITS_KEY] == {'records': 3, 'units_removed': 13.0}
+
+
+def test_cuts_before_the_budget() -> None:
+    """Drawn story counts and claims cut unit counts and occupancy classes."""
+    allocate = hc.ACSUnitBudget.allocate
+    reached = []
+
+    def read_reached(budget: object, *args: object, **kwargs: object) -> object:
+        reached.append(args[1].inventory['n02'].features[UNITS_KEY])
+        return allocate(budget, *args, **kwargs)
+
+    with mock.patch.object(
+        hc.ACSUnitBudget, 'allocate', autospec=True, side_effect=read_reached
+    ):
+        result = compile_area(
+            build_inputs()._replace(local=local_records(DRAWN_RECORDS))
+        )
+    log = result.logs['unit_cut']
+    cut_worlds = []
+    for world in range(N_WORLDS):
+        for asset_id, expected in (('u04', ('RES3C', 7)), ('d01', ('RES1', 1))):
+            features = values(result, asset_id, world)
+            assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == expected
+        # n02's count is cut, coded I, where its drawn story count needs it.
+        features = values(result, 'n02', world)
+        assert features[UNITS_KEY] == min(8, capacity(features))
+        cut_here = features[UNITS_KEY] < 8
+        assert cut_here == (features[SOURCE_STRING_KEY][UNITS_CODE] == 'I')
+        # The budget of the world reads the cut count.
+        assert reached[world] == features[UNITS_KEY]
+        cut_worlds.extend([world] * cut_here)
+    cut = log[log['stage'] == 's04_unit_cut']
+    assert set(cut['asset_id']) == {'n02'}
+    assert list(cut['world']) == cut_worlds != []
+    claims = log[log['stage'] == 's04_unit_budget']
+    assert set(zip(claims['asset_id'], claims['class_after'])) == {
+        ('u04', 'RES3C'),
+        ('d01', 'RES1'),
+    }
+    rows = result.report.records
+    rows = rows[rows['reason'].str.contains('gross area holds')]
+    assert set(zip(rows['asset_id'], rows['stage'], rows['feature'])) == {
+        ('n02', 's04_unit_cut', UNITS_KEY),
+        ('u04', 's04_unit_budget', OCCUPANCY_KEY),
+    }
+    counts = result.report.summary()['unit_maximum']['local_cut']
+    for world in range(N_WORLDS):
+        assert counts[world][UNITS_KEY]['records'] == (world in cut_worlds)
+        assert counts[world][OCCUPANCY_KEY]['records'] == 2
+
+
+def add_point(
+    inputs: CompilerInputs, fd_id: int, asset_id: str, occupancy: str, units: int
+) -> None:
+    """
+    Add an NSI point without a story count inside a footprint.
+
+    Args:
+        inputs (CompilerInputs):
+            The study area, whose NSI points receive the point.
+        fd_id (int):
+            The point's id.
+        asset_id (str):
+            The footprint.
+        occupancy (str):
+            The point's occupancy class.
+        units (int):
+            The point's unit count.
+    """
+    x, y = FOOTPRINTS[asset_id][:2]
+    features = dict(inputs.nsi_points.inventory[1].features)
+    features.update({'fd_id': fd_id, OCCUPANCY_KEY: occupancy, UNITS_KEY: units})
+    features.pop(STORIES_KEY, None)
+    inputs.nsi_points.add_asset(
+        fd_id, Asset(fd_id, [lonlat(x + 2, y + 2)], features)
+    )
+
+
+def test_nsi_count_cut_on_a_drawn_story_count() -> None:
+    """NSI's units on a footprint without a story count are cut on the draw."""
+    inputs = build_inputs()._replace(local=None)
+    add_point(inputs, 202, 'n02', 'RES3D', 15)
+    result = compile_area(inputs)
+    log = result.logs['unit_cut']
+    cut = log[log['stage'] == 's04_unit_cut'].set_index('world')
+    assert set(cut['origin']) == {'nsi'}
+    removed = result.report.summary()['unit_maximum']['nsi_cut']
+    for world in range(N_WORLDS):
+        features = values(result, 'n02', world)
+        assert features[UNITS_KEY] == min(15, capacity(features))
+        if world in cut.index:
+            assert cut.loc[world, 'units_after'] == features[UNITS_KEY]
+            assert removed[world]['units_removed'] == 15 - features[UNITS_KEY]
+    assert not cut.empty
+
+
+def test_origin_of_a_cut_is_that_of_the_unit_count() -> None:
+    """A local RES3C without a unit count over NSI's units cuts NSI's units."""
+    inputs = build_inputs()._replace(
+        local=local_records({'n02': {OCCUPANCY_KEY: 'RES3C'}})
+    )
+    add_point(inputs, 202, 'n02', 'RES3C', 8)
+    result = compile_area(inputs)
+    log = result.logs['unit_cut']
+    cut = log[log['stage'] == 's04_unit_cut']
+    assert set(cut['asset_id']) == {'n02'}
+    assert set(cut['origin']) == {'nsi'}
+
+
+def test_local_count_over_nsi_cut_on_a_drawn_story_count() -> None:
+    """A local count over NSI's, both cut on the draw, withholds both."""
+    inputs = build_inputs()._replace(
+        local=local_records({'n02': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8}})
+    )
+    add_point(inputs, 201, 'n02', 'RES3C', 8)
+    result = compile_area(inputs)
+    withheld = result.freeze.read('s04_unit_withheld')
+    withheld_join = result.freeze.read('s04_unit_withheld_join')
+    cut_worlds = []
+    for world in range(N_WORLDS):
+        features = values(result, 'n02', world)
+        cut_here = features[UNITS_KEY] < 8
+        cut_worlds.extend([world] * cut_here)
+        local = withheld.get_world_realization(world).inventory['n02'].features
+        join = withheld_join.get_world_realization(world).inventory['n02'].features
+        assert (local.get(UNITS_KEY), join.get(UNITS_KEY)) == (
+            ('local', 'nsi') if cut_here else (None, None)
+        )
+    assert cut_worlds
+
+
+@pytest.mark.parametrize('local', ['without', 'with', 'cut'])
+def test_no_dwelling_above_its_gross_area(local: str) -> None:
+    """Units fit the capacity, except NSI's on a local RES2 of stated stories."""
+    result = {
+        'without': compiled,
+        'with': lambda: compile_area(build_inputs()),
+        'cut': lambda: compile_area(build_cut_inputs()),
+    }[local]()
+    areas = result.freeze.read('s12_gross_area')
+    checked = 0
+    for world in range(N_WORLDS):
+        held = result.inventory.get_world_realization(world).inventory
+        gross = areas.get_world_realization(world).inventory
+        for asset_id, asset in held.items():
+            features = asset.features
+            if (
+                features.get(OCCUPANCY_KEY) not in HOUSING_CLASSES
+                or features.get(STORIES_KEY) is None
+            ):
+                continue
+            area = gross[asset_id].features[GROSS_AREA_KEY]
+            most = max(unit_capacity(area, 300), 1)
+            assert features[UNITS_KEY] <= most, (asset_id, world)
+            checked += 1
+    assert checked
+
+
+def test_midpoint_cut_to_the_capacity() -> None:
+    """A midpoint unit count is cut to the capacity, with the occupancy class."""
+    inputs = build_inputs()._replace(local=None)
+    # n04 has no NSI point, and the houses near it give it no unit count.
+    held = inputs.footprints.inventory['n04']
+    inputs.footprints.inventory['n04'] = Asset(
+        'n04', held.coordinates, {**held.features, OCCUPANCY_KEY: 'RES3E'}
+    )
+    result = compile_area(inputs)
+    for world in range(N_WORLDS):
+        features = values(result, 'n04', world)
+        assert features[UNITS_KEY] == capacity(features) < 20
+        assert features[OCCUPANCY_KEY] == count_band(features[UNITS_KEY])
+    rows = result.report.records
+    rows = rows[(rows['asset_id'] == 'n04') & (rows['stage'] == 's05_imputation')]
+    assert set(rows['feature']) == {UNITS_KEY, OCCUPANCY_KEY}
+    assert all('gross area' in reason for reason in rows['reason'])
+    # The footprints' occupancy class gives way to the lowered one.
+    assert 'n04' in result.freeze.read('s05_withheld').inventory

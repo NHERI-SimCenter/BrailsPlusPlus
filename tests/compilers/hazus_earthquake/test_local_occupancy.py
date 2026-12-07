@@ -294,20 +294,22 @@ def test_fixed_outcomes(
     [
         ('u05', ('RES3C',), 9),
         ('u04', ('RES3C',), 5),
-        ('u08', ('RES3D', 'RES3E', 'RES3F'), 12),
+        # Cut to the capacity of its gross area.
+        ('u08', ('RES3C',), 8),
         ('u09', RES3_CLASSES, 2),
         ('n01', RES3_CLASSES[1:], 3),
         ('r04', ('RES1',), 1),
         ('c03', ('RES2',), 1),
         ('h06', ('RES3B', 'RES3C', 'RES3D', 'RES3E', 'RES3F'), 3),
-        ('u14', ('RES3B', 'RES3C', 'RES3D', 'RES3E', 'RES3F'), 4),
+        ('u14', ('RES3B', 'RES3C', 'RES3D', 'RES3E', 'RES3F'), 3),
         ('q04', RES3_CLASSES, 2),
-        ('n05', ('RES3F',), 55),
+        ('n05', ('RES3C', 'RES3D'), 5),
         ('n03', ('RES1',), 1),
         ('n06', ('RES3B',), 3),
         ('u15', ('RES1', *RES3_CLASSES), 1),
-        # The band of the two RES3A records at their midpoints, 2 and 2.
-        ('d01', ('RES3B',), 3),
+        # The band of the two RES3A records at their midpoints, 2 and 2, lowered to
+        # the one unit a footprint of 269 sq ft holds.
+        ('d01', ('RES1',), 1),
     ],
 )
 def test_claims(
@@ -325,6 +327,12 @@ def test_claims(
         low, high = unit_range(occupancy)
         assert max(low, least) <= units <= (units if high is None else high)
         assert units_code == 'I'
+
+
+def test_claim_of_several_nsi_records(compiled: CompilationResult) -> None:
+    """d01's claim is the band of its two RES3A records' midpoints before the cut."""
+    log = compiled.logs['unit_cut']
+    assert set(log.loc[log['asset_id'] == 'd01', 'class_before']) == {'RES3B'}
 
 
 def test_bare_res3(compiled: CompilationResult) -> None:
@@ -529,11 +537,10 @@ def test_no_dwelling_without_units(compiled: CompilationResult) -> None:
     donors = compiled.logs['imputer']
     for row in rows.itertuples(index=False):
         occupancy, _, units, _ = outcome(compiled, row.asset_id, row.world)
-        assert (row.action, row.feature, units) == (
-            'derived',
-            UNITS_KEY,
-            WHOLE_UNIT_MIDPOINTS[occupancy],
-        )
+        assert (row.action, row.feature) == ('derived', UNITS_KEY)
+        # The midpoint, or fewer where the gross area holds fewer.
+        cut = units < WHOLE_UNIT_MIDPOINTS[occupancy]
+        assert cut == ('cut to the units its gross area holds' in row.reason)
         assert 'without a unit count' in row.reason
         picked = donors[
             (donors['asset_id'] == row.asset_id) & (donors['world'] == row.world)

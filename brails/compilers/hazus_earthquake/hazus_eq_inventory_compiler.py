@@ -505,11 +505,15 @@ STAGE_S02_UNIT_CUT = 's02_unit_cut'
 STAGE_S02_WITHHELD_JOIN = 's02_withheld_join'
 STAGE_S03_STORY_COUNTS = 's03_story_counts'
 STAGE_S03_WITHHELD = 's03_withheld'
+STAGE_S04_UNIT_CUT = 's04_unit_cut'
+STAGE_S04_UNIT_WITHHELD = 's04_unit_withheld'
+STAGE_S04_UNIT_WITHHELD_JOIN = 's04_unit_withheld_join'
 STAGE_S04_UNIT_BUDGET = 's04_unit_budget'
 STAGE_S04_STORY_DRAW = 's04_story_draw'
 STAGE_S04_WITHHELD = 's04_withheld'
 STAGE_S04_WITHHELD_JOIN = 's04_withheld_join'
 STAGE_S05_IMPUTATION = 's05_imputation'
+STAGE_S05_WITHHELD = 's05_withheld'
 STAGE_S05_VIEW = 's05_view'
 STAGE_S05_DONORS = 's05_donors'
 STAGE_S06_RESIDENTIAL_YEAR = 's06_residential_year'
@@ -538,6 +542,7 @@ REPORT_STAGES = (
     's01_footprints',
     's02_nsi_join',
     's03_story_counts',
+    's04_unit_cut',
     's04_unit_budget',
     's05_imputation',
     's06_residential_year',
@@ -1578,7 +1583,7 @@ class _LocalReading(NamedTuple):
 
 class _LocalClaims(NamedTuple):
     """
-    What ``s04_unit_budget`` reads from the local records before it calls the budget.
+    What ``s04_unit_cut`` and ``s04_unit_budget`` read from the local records.
 
     Attributes:
         claims (dict[str, UnitClaim]):
@@ -2759,6 +2764,29 @@ def _compute_capacity(
     )
 
 
+def _fit_claim(claim: UnitClaim, capacity: int) -> UnitClaim:
+    """
+    Return a claim within a footprint's capacity.
+
+    Args:
+        claim (UnitClaim):
+            The claim.
+        capacity (int):
+            The footprint's capacity; a capacity of 0 counts as one unit.
+
+    Returns:
+        UnitClaim:
+            The claim, its least unit count cut to the capacity, and its occupancy
+            classes replaced by the occupancy class whose range holds the capacity
+            where none has a least unit count within it.
+    """
+    most = max(capacity, 1)
+    classes = claim.classes
+    if all(unit_range(occupancy)[0] > most for occupancy in classes):
+        classes = (count_band(most),)
+    return UnitClaim(classes, min(claim.least, most))
+
+
 def _build_unit_cut_log(rows: Sequence[tuple]) -> pd.DataFrame:
     """
     Build rows of the log ``unit_cut``.
@@ -3787,7 +3815,9 @@ class HazusEQInventoryCompiler:
         started = time.perf_counter()
         merged = sources.merge_world(0)
         occupancy_source = _read_occupancy_sources(merged)
-        local_claims = self._read_local_claims(inputs, sources, merged)
+        local_claims = self._read_local_claims(
+            inputs, sources, merged, plans, floors
+        )
         donors = _select_observed_donors(
             merged,
             occupancy_source,
@@ -3801,6 +3831,21 @@ class HazusEQInventoryCompiler:
             logs, report, n_computed, merged, donors
         )
         report.set_timing(STAGE_S04_STORY_DRAW, time.perf_counter() - started)
+        started = time.perf_counter()
+        cut = self._cut_units_on_drawn_stories(
+            inputs,
+            sources,
+            logs,
+            centroids,
+            report,
+            n_computed,
+            merged,
+            local_claims,
+            drawn,
+            plans,
+            floors,
+        )
+        report.set_timing(STAGE_S04_UNIT_CUT, time.perf_counter() - started)
         started = time.perf_counter() - read
         imputer = ObservedDonorImputer(**self.imputer_options, seed=self.seed)
         status = self._allocate_units(
@@ -3816,6 +3861,7 @@ class HazusEQInventoryCompiler:
             boundary_assets,
             local_claims,
             drawn,
+            cut,
             plans,
             floors,
         )
@@ -3833,9 +3879,11 @@ class HazusEQInventoryCompiler:
             status,
             local_claims,
             report,
+            plans,
+            floors,
         )
         report.set_timing('s05_imputation', time.perf_counter() - started)
-        del merged, donors, drawn
+        del merged, donors, drawn, cut
         self._freeze_view(STAGE_S05_VIEW, sources, report, n_computed)
         sources.freeze.freeze(
             STAGE_S05_DONORS,
@@ -6176,19 +6224,200 @@ class HazusEQInventoryCompiler:
         logs['story_draw'] = story_draw
         without = sum(None in counts for counts in drawn.values())
         if without:
+            one = without == 1
             report.note(
-                f'Story counts: {without} footprint{"s" * (without != 1)} found no '
-                'donor of a story count at any distance, and the unit budget read '
-                f'{"their plan areas" if without != 1 else "its plan area"} at one '
-                'story.'
+                f'Story counts: {without} footprint{"s" * (not one)} found no donor '
+                'of a story count at any distance. '
+                f'{"Its unit count was" if one else "Their unit counts were"} not '
+                'cut, and the unit budget read '
+                f'{"its plan area" if one else "their plan areas"} at one story.'
             )
         return drawn, drawn_from
+
+    def _cut_units_on_drawn_stories(  # noqa: C901
+        self,
+        inputs: CompilerInputs,
+        sources: _WorldSources,
+        logs: dict[str, pd.DataFrame],
+        centroids: Mapping[str, list[list[float]]],
+        report: CompilationReport,
+        n_computed: int,
+        merged: AssetInventory,
+        local_claims: _LocalClaims,
+        drawn: Mapping[str, list[int | None]],
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
+    ) -> dict[str, dict[str, list]]:
+        """
+        Run s04_unit_cut: cut unit counts to the capacity a drawn story count gives.
+
+        The section "The run" of the README beside this module states the procedure.
+
+        Args:
+            inputs (CompilerInputs):
+                The study area's data.
+            sources (_WorldSources):
+                The sources, to which the cut values are added as the part
+                :data:`STAGE_S04_UNIT_CUT` and the values they replace as the record
+                :data:`STAGE_S04_UNIT_WITHHELD` and, with a local inventory,
+                :data:`STAGE_S04_UNIT_WITHHELD_JOIN`.
+            logs (dict[str, pandas.DataFrame]):
+                The logs, whose ``unit_cut`` receives a row per cut and world.
+            centroids (Mapping[str, list[list[float]]]):
+                Each footprint's centroid, which the assets built here take as their
+                coordinates.
+            report (CompilationReport):
+                The report, which receives the withheld values of each world.
+            n_computed (int):
+                The number of worlds computed.
+            merged (AssetInventory):
+                World 0 merged after s03. Read and not changed.
+            local_claims (_LocalClaims):
+                The local records as the budget reads them, whose claims are not cut
+                here.
+            drawn (Mapping[str, list[int | None]]):
+                The story counts of ``s04_story_draw``, per world.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint.
+
+        Returns:
+            dict[str, dict[str, list]]:
+                By asset id and feature, the cut value in each world, ``None`` in a
+                world where the value is not cut.
+        """
+        reasons = _write_cut_reasons(self.min_unit_area_sqft)
+        # The sources of the values a cut replaces, in their order of precedence.
+        held = {
+            label: compose_source_parts(
+                sources.freeze,
+                sources.parts[label],
+                world=0,
+                withheld=sources.withheld,
+                label=label,
+            ).inventory
+            for label in _OCCUPANCY_SOURCE_LABELS
+            if sources.parts[label]
+        }
+        cut: dict[str, dict[str, list]] = {}
+        # The label of the value each cut replaces, and of a join's value beneath a
+        # local one, per world.
+        withheld: tuple[dict, dict] = ({}, {})
+        rows, actions = [], []
+        for asset_id, counts in drawn.items():
+            features = merged.inventory[asset_id].features
+            occupancy, units = features.get(OCCUPANCY_KEY), features.get(UNITS_KEY)
+            codes = read_source_string(asset_id, features)
+            labels = {
+                SOURCE_LABELS.get(codes[_CODE_POSITION[key]])
+                for key in (OCCUPANCY_KEY, UNITS_KEY)
+            }
+            if (
+                asset_id in local_claims.claims
+                or occupancy not in HOUSING_CLASSES
+                or is_missing_value(units)
+                or not labels <= set(_OCCUPANCY_SOURCE_LABELS)
+            ):
+                continue
+            for world, stories in enumerate(counts):
+                capacity = _compute_capacity(
+                    asset_id, stories, plans, floors, self.min_unit_area_sqft
+                )
+                if capacity is None:
+                    continue
+                occupancy_after, units_after = fit_to_capacity(
+                    occupancy, units, capacity
+                )
+                if units_after == units:
+                    continue
+                rows.append(
+                    (
+                        asset_id,
+                        world,
+                        STAGE_S04_UNIT_CUT,
+                        'local'
+                        if SOURCE_LABELS.get(codes[_CODE_POSITION[UNITS_KEY]])
+                        == 'local'
+                        else 'nsi',
+                        occupancy,
+                        units,
+                        capacity,
+                        occupancy_after,
+                        units_after,
+                        True,
+                    )
+                )
+                changed = {UNITS_KEY: units_after}
+                if occupancy_after != occupancy:
+                    changed[OCCUPANCY_KEY] = occupancy_after
+                for feature, value in changed.items():
+                    cut.setdefault(asset_id, {}).setdefault(
+                        feature, [None] * n_computed
+                    )[world] = value
+                    holders = [
+                        label
+                        for label, part in held.items()
+                        if asset_id in part
+                        and not is_missing_value(
+                            part[asset_id].features.get(feature)
+                        )
+                    ]
+                    for record, label in zip(withheld, holders):
+                        record.setdefault(asset_id, {}).setdefault(
+                            feature, [None] * n_computed
+                        )[world] = label
+                        actions.append(
+                            (
+                                world,
+                                asset_id,
+                                feature,
+                                held[label][asset_id].features[feature],
+                                value,
+                                label,
+                            )
+                        )
+        sources.add_part(
+            'imputed',
+            STAGE_S04_UNIT_CUT,
+            _build_world_inventory(sorted(cut, key=str), centroids, cut, n_computed),
+        )
+        for stage, record in zip(
+            (STAGE_S04_UNIT_WITHHELD, STAGE_S04_UNIT_WITHHELD_JOIN)[
+                : 1 if inputs.local is None else 2
+            ],
+            withheld,
+        ):
+            sources.add_withheld(
+                stage,
+                _build_world_inventory(
+                    sorted(record, key=str), centroids, record, n_computed
+                ),
+            )
+        logs['unit_cut'] = _build_unit_cut_log(
+            [*logs['unit_cut'].itertuples(index=False, name=None), *rows]
+        )
+        for world, asset_id, feature, old, new, label in actions:
+            report.record_action(
+                asset_id,
+                feature,
+                stage=STAGE_S04_UNIT_CUT,
+                action='withheld',
+                world=world,
+                old=old,
+                new=new,
+                source=label,
+                reason=reasons[feature],
+            )
+        return cut
 
     def _read_local_claims(  # noqa: C901
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
         merged: AssetInventory,
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> _LocalClaims:
         """
         Read the local records as ``s04_unit_budget`` passes them to the budget.
@@ -6200,11 +6429,17 @@ class HazusEQInventoryCompiler:
                 The sources, whose parts of the NSI join hold the join's values.
             merged (AssetInventory):
                 World 0 merged after s03. Read and not changed.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint.
 
         Returns:
             _LocalClaims:
                 The claims, the targets the records name and the values the claims
-                replace, all empty without a local inventory.
+                replace, all empty without a local inventory. A claim whose
+                occupancy classes the capacity of its stated story count cannot hold
+                is among those whose occupancy class the budget replaces.
         """
         claims: dict[str, UnitClaim] = {}
         reclassed_claims = set()
@@ -6249,6 +6484,19 @@ class HazusEQInventoryCompiler:
                 if reading.claim is None:
                     continue
                 claims[asset_id] = reading.claim
+                capacity = _compute_capacity(
+                    asset_id,
+                    features.get(STORIES_KEY),
+                    plans,
+                    floors,
+                    self.min_unit_area_sqft,
+                )
+                if (
+                    capacity is not None
+                    and _fit_claim(reading.claim, capacity).classes
+                    != reading.claim.classes
+                ):
+                    reclassed_claims.add(asset_id)
                 for feature, origin, reason in reading.replaced:
                     if feature == OCCUPANCY_KEY:
                         reclassed_claims.add(asset_id)
@@ -6299,6 +6547,7 @@ class HazusEQInventoryCompiler:
         boundary_assets: frozenset[str] | None,
         local_claims: _LocalClaims,
         drawn: Mapping[str, list[int | None]],
+        cut: Mapping[str, Mapping[str, list]],
         plans: Mapping[str, float],
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> dict[str, bool]:
@@ -6323,7 +6572,8 @@ class HazusEQInventoryCompiler:
                 :data:`STAGE_S04_WITHHELD_JOIN`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``budget``, ``budget_diagnostic``,
-                ``budget_gaps`` and ``budget_nonresidential``.
+                ``budget_gaps`` and ``budget_nonresidential``, and in ``unit_cut``
+                the claims cut to their capacity.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
@@ -6347,6 +6597,8 @@ class HazusEQInventoryCompiler:
                 The local records as the budget reads them.
             drawn (Mapping[str, list[int | None]]):
                 The story counts of ``s04_story_draw``, per world.
+            cut (Mapping[str, Mapping[str, list]]):
+                The values of ``s04_unit_cut``, per world.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6376,8 +6628,10 @@ class HazusEQInventoryCompiler:
         ]
         # A footprint whose value a cut replaced keeps the cut occupancy class.
         unit_cut = logs['unit_cut']
-        kept_class = derived | set(
-            unit_cut.loc[unit_cut['origin'] == 'local', 'asset_id']
+        kept_class = (
+            derived
+            | set(cut)
+            | set(unit_cut.loc[unit_cut['origin'] == 'local', 'asset_id'])
         )
         relabel = {
             a: source
@@ -6400,10 +6654,14 @@ class HazusEQInventoryCompiler:
             min_unit_area_sqft=self.min_unit_area_sqft,
             **self.budget_options,
         )
-        allocations = self._call_budget_per_world(
+        allocations, cut_rows, claim_cuts = self._call_budget_per_world(
+            inputs,
+            sources,
             budget,
             merged,
+            occupancy_source,
             drawn,
+            cut,
             plans,
             floors,
             target_ids,
@@ -6446,6 +6704,10 @@ class HazusEQInventoryCompiler:
                 for row in allocation.withheld.itertuples(index=False)
             )
             replacements.extend((world, *entry) for entry in replaced)
+        replacements.extend(claim_cuts)
+        logs['unit_cut'] = _build_unit_cut_log(
+            [*unit_cut.itertuples(index=False, name=None), *cut_rows]
+        )
         # A record withholds a feature of an asset from one source, so the join's
         # values that a claim replaces have a record of their own.
         withheld: dict[str, dict[str, list]] = {}
@@ -6532,9 +6794,13 @@ class HazusEQInventoryCompiler:
 
     def _call_budget_per_world(
         self,
+        inputs: CompilerInputs,
+        sources: _WorldSources,
         budget: ACSUnitBudget,
         merged: AssetInventory,
+        occupancy_source: Mapping[str, str | None],
         drawn: Mapping[str, list[int | None]],
+        cut: Mapping[str, Mapping[str, list]],
         plans: Mapping[str, float],
         floors: Mapping[str, Sequence[tuple[float, float]]],
         target_ids: Sequence[str],
@@ -6542,17 +6808,25 @@ class HazusEQInventoryCompiler:
         relabel: Mapping[str, str],
         local_claims: _LocalClaims,
         n_computed: int,
-    ) -> list[UnitBudgetResult]:
+    ) -> tuple[list[UnitBudgetResult], list[tuple], list[tuple]]:
         """
-        Call the unit budget once per world, on that world's gross areas.
+        Call the unit budget once per world, on that world's gross areas and claims.
 
         Args:
+            inputs (CompilerInputs):
+                The study area's data, whose local inventory the claims read.
+            sources (_WorldSources):
+                The sources, whose frozen local records the claims read.
             budget (ACSUnitBudget):
                 The budget.
             merged (AssetInventory):
                 World 0 merged after s03. Read and not changed.
+            occupancy_source (Mapping[str, str | None]):
+                The source of each footprint's occupancy class in ``merged``.
             drawn (Mapping[str, list[int | None]]):
                 The story counts of ``s04_story_draw``, per world.
+            cut (Mapping[str, Mapping[str, list]]):
+                The values of ``s04_unit_cut``, by asset id and feature, per world.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6571,21 +6845,51 @@ class HazusEQInventoryCompiler:
                 The number of worlds computed.
 
         Returns:
-            list[UnitBudgetResult]:
-                The budget's result in each world, in world order.
+            tuple[list[UnitBudgetResult], list[tuple], list[tuple]]:
+                The budget's result in each world, in world order; the rows of the
+                log ``unit_cut`` of the claims cut; and, per value a claim cut
+                replaces, (world, asset id, feature, source label, value, reason).
         """
+        local = (
+            {}
+            if inputs.local is None
+            else sources.freeze.read(STAGE_S01_LOCAL).inventory
+        )
+        claim_cuts = []
+        read_class = {
+            a for a, feature, *_ in local_claims.replaced if feature == OCCUPANCY_KEY
+        }
+        cut_rows = []
         allocations: list[UnitBudgetResult] = []
         for world in range(n_computed):
-            # The world's working inventory: world 0 with its drawn story counts.
+            # The world's working inventory: world 0 with its drawn story counts and
+            # the values of s04_unit_cut.
             working = _select_assets(merged, merged.inventory)
-            for asset_id, counts in drawn.items():
-                if counts[world] is not None:
-                    asset = merged.inventory[asset_id]
-                    working.inventory[asset_id] = Asset(
-                        asset_id,
-                        asset.coordinates,
-                        {**asset.features, STORIES_KEY: counts[world]},
-                    )
+            for asset_id in drawn.keys() | cut.keys():
+                asset = merged.inventory[asset_id]
+                values = {
+                    feature: by_world[world]
+                    for feature, by_world in cut.get(asset_id, {}).items()
+                    if by_world[world] is not None
+                }
+                if drawn.get(asset_id, [None] * n_computed)[world] is not None:
+                    values[STORIES_KEY] = drawn[asset_id][world]
+                working.inventory[asset_id] = Asset(
+                    asset_id, asset.coordinates, {**asset.features, **values}
+                )
+            world_claims, rows, cuts = self._cut_claims_in_world(
+                world,
+                working,
+                local_claims.claims,
+                local,
+                occupancy_source,
+                merged,
+                read_class,
+                plans,
+                floors,
+            )
+            cut_rows.extend(rows)
+            claim_cuts.extend(cuts)
             gross_areas = {}
             for asset_id, plan in plans.items():
                 stories = stated_number(
@@ -6606,13 +6910,110 @@ class HazusEQInventoryCompiler:
                     ),
                     world=world,
                     relabel_sources=relabel,
-                    claims=local_claims.claims,
+                    claims=world_claims,
                     priority=local_claims.priority,
                     nonresidential=local_claims.nonresidential,
                     gross_areas=gross_areas,
                 )
             )
-        return allocations
+        return allocations, cut_rows, claim_cuts
+
+    def _cut_claims_in_world(
+        self,
+        world: int,
+        working: AssetInventory,
+        claims: Mapping[str, UnitClaim],
+        local: Mapping[str, Asset],
+        occupancy_source: Mapping[str, str | None],
+        merged: AssetInventory,
+        read_class: Collection[str],
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
+    ) -> tuple[dict[str, UnitClaim], list[tuple], list[tuple]]:
+        """
+        Cut the claims of one world to the capacity of their footprints.
+
+        Args:
+            world (int):
+                The world.
+            working (AssetInventory):
+                The world's working inventory, with its story counts.
+            claims (Mapping[str, UnitClaim]):
+                The claims, by asset id.
+            local (Mapping[str, Asset]):
+                The local records, by asset id.
+            occupancy_source (Mapping[str, str | None]):
+                The source of each footprint's occupancy class in ``merged``.
+            merged (AssetInventory):
+                World 0 merged after s03. Read and not changed.
+            read_class (Collection[str]):
+                The claims whose occupancy class the reading of the local records
+                already replaces.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint.
+
+        Returns:
+            tuple[dict[str, UnitClaim], list[tuple], list[tuple]]:
+                The world's claims, each within its footprint's capacity; a row of
+                the log ``unit_cut`` per claim cut; and, per value a claim cut
+                replaces, (world, asset id, feature, source label, value, reason).
+        """
+        lowered = (
+            'the occupancy class is lowered to the occupancy class whose least '
+            f'unit count its gross area holds at {self.min_unit_area_sqft:g} sq ft '
+            'per unit'
+        )
+        world_claims, cut_rows, claim_cuts = {}, [], []
+        for asset_id, claim in claims.items():
+            capacity = _compute_capacity(
+                asset_id,
+                working.inventory[asset_id].features.get(STORIES_KEY),
+                plans,
+                floors,
+                self.min_unit_area_sqft,
+            )
+            world_claims[asset_id] = claim
+            if capacity is None:
+                continue
+            world_claims[asset_id] = fitted = _fit_claim(claim, capacity)
+            if fitted == claim:
+                continue
+            own, _, units, flagged = _read_local_occupancy(local[asset_id].features)
+            if own is None and len(claim.classes) == 1:
+                own = claim.classes[0]
+            cut_rows.append(
+                (
+                    asset_id,
+                    world,
+                    STAGE_S04_UNIT_BUDGET,
+                    'local',
+                    own,
+                    units if flagged else None,
+                    capacity,
+                    own if fitted.classes == claim.classes else fitted.classes[0],
+                    fitted.least,
+                    True,
+                )
+            )
+            source = occupancy_source[asset_id]
+            if (
+                fitted.classes != claim.classes
+                and asset_id not in read_class
+                and source in _OCCUPANCY_SOURCE_LABELS
+            ):
+                claim_cuts.append(
+                    (
+                        world,
+                        asset_id,
+                        OCCUPANCY_KEY,
+                        source,
+                        merged.inventory[asset_id].features[OCCUPANCY_KEY],
+                        lowered,
+                    )
+                )
+        return world_claims, cut_rows, claim_cuts
 
     @staticmethod
     def _combine_budget_worlds(
@@ -6800,6 +7201,8 @@ class HazusEQInventoryCompiler:
         status: Mapping[str, bool],
         local_claims: _LocalClaims,
         report: CompilationReport,
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> _ImputationOutcome:
         """
         Run s05: fill what is still missing from observed donors.
@@ -6813,7 +7216,9 @@ class HazusEQInventoryCompiler:
         Args:
             sources (_WorldSources):
                 The sources, to which the imputed values are added as the part
-                :data:`STAGE_S05_IMPUTATION`.
+                :data:`STAGE_S05_IMPUTATION`, and the occupancy classes of the
+                targets that the fill lowers as the record
+                :data:`STAGE_S05_WITHHELD`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``imputer``.
             centroids (Mapping[str, list[list[float]]]):
@@ -6831,8 +7236,8 @@ class HazusEQInventoryCompiler:
                 The imputer the unit budget was given.
             donors (AssetInventory):
                 The observed donors, those of ``s04_story_draw``. A claim whose
-                occupancy class ``s04_unit_budget`` replaces is none, since its
-                occupancy class is not known before the budget.
+                occupancy class ``s04_unit_budget`` replaces or the cut before it
+                lowers is not one.
             status (Mapping[str, bool]):
                 The residential status ``s04_unit_budget`` gives targets.
             local_claims (_LocalClaims):
@@ -6841,7 +7246,12 @@ class HazusEQInventoryCompiler:
                 nonresidential tier alone.
             report (CompilationReport):
                 The report, which receives a row for each unit count the step fills
-                or replaces, in the world it fills or replaces it.
+                or replaces and each occupancy class it lowers, in the world it
+                does so.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint.
 
         Returns:
             _ImputationOutcome:
@@ -6953,15 +7363,17 @@ class HazusEQInventoryCompiler:
         values = {asset_id: asset.features for asset_id, asset in imputed.items()}
         # A target whose donor is a claim copies no unit count, a target whose
         # residential occupancy class comes from the footprints can hold none after
-        # the budget, and a donor of another occupancy class can give it one outside
-        # the range of its own.
-        midpoints: dict[str, list] = {}
-        reasons: dict[tuple[str, int], str] = {}
+        # the budget, a donor of another occupancy class can give it one outside the
+        # range of its own, and a donor of a larger gross area one above its capacity.
+        filled: dict[str, dict[str, list]] = {}
+        withheld: dict[str, dict[str, list]] = {}
+        # (world, asset id, feature, old value, reason) per value the fill writes
+        rows = []
         for asset_id, target in targets.inventory.items():
             for world in range(n_computed):
                 # Each feature's value in the world, and whether it was copied.
                 found = {}
-                for key in (OCCUPANCY_KEY, UNITS_KEY):
+                for key in (OCCUPANCY_KEY, UNITS_KEY, STORIES_KEY):
                     for copied, held in (
                         (True, values.get(asset_id, {})),
                         (False, target.features),
@@ -6971,34 +7383,89 @@ class HazusEQInventoryCompiler:
                         if not is_missing_value(value):
                             found[key] = (value, copied)
                             break
-                occupancy = found.get(OCCUPANCY_KEY, (None,))[0]
+                occupancy, copied_class = found.get(OCCUPANCY_KEY, (None, True))
                 if occupancy not in UNIT_COUNT_CLASSES:
                     continue
                 low, high = unit_range(occupancy)
                 units, copied = found.get(UNITS_KEY, (None, True))
-                if units is None or (
-                    copied and not low <= units <= (units if high is None else high)
-                ):
-                    midpoints.setdefault(asset_id, [None] * n_computed)[world] = (
-                        WHOLE_UNIT_MIDPOINTS[occupancy]
-                    )
-                    reasons[asset_id, world] = (
+                if units is not None and not copied:
+                    continue
+                in_range = units is not None and (
+                    low <= units <= (units if high is None else high)
+                )
+                count = units if in_range else WHOLE_UNIT_MIDPOINTS[occupancy]
+                capacity = _compute_capacity(
+                    asset_id,
+                    found.get(STORIES_KEY, (None,))[0],
+                    plans,
+                    floors,
+                    self.min_unit_area_sqft,
+                )
+                lowered = occupancy
+                if capacity is not None:
+                    lowered, count = fit_to_capacity(occupancy, count, capacity)
+                if in_range and count == units:
+                    continue
+                cut = (
+                    ', cut to the units its gross area holds'
+                    if count != WHOLE_UNIT_MIDPOINTS[occupancy]
+                    else ''
+                )
+                filled.setdefault(asset_id, {}).setdefault(
+                    UNITS_KEY, [None] * n_computed
+                )[world] = count
+                rows.append(
+                    (
+                        world,
+                        asset_id,
+                        UNITS_KEY,
+                        units,
+                        count,
                         'a dwelling without a unit count takes the midpoint unit '
-                        'count of its occupancy class'
+                        f'count of its occupancy class{cut}'
                         if units is None
+                        else 'a copied unit count is cut to the units its gross '
+                        'area holds'
+                        if in_range
                         else 'a copied unit count outside the range of the '
                         "dwelling's occupancy class is replaced by the midpoint "
-                        'unit count of that occupancy class'
+                        f'unit count of that occupancy class{cut}',
                     )
-        for asset_id, filled in midpoints.items():
-            given = values.get(asset_id, {}).get(UNITS_KEY)
-            given = given if isinstance(given, list) else [given] * n_computed
-            values[asset_id] = {
-                **values.get(asset_id, {}),
-                UNITS_KEY: collapse_realizations(
-                    [old if new is None else new for new, old in zip(filled, given)]
-                ),
-            }
+                )
+                if lowered == occupancy:
+                    continue
+                filled[asset_id].setdefault(OCCUPANCY_KEY, [None] * n_computed)[
+                    world
+                ] = lowered
+                rows.append(
+                    (
+                        world,
+                        asset_id,
+                        OCCUPANCY_KEY,
+                        occupancy,
+                        lowered,
+                        _write_cut_reasons(self.min_unit_area_sqft)[OCCUPANCY_KEY],
+                    )
+                )
+                if not copied_class:
+                    codes = target.features[SOURCE_STRING_KEY]
+                    codes = codes[world] if isinstance(codes, list) else codes
+                    withheld.setdefault(asset_id, {}).setdefault(
+                        OCCUPANCY_KEY, [None] * n_computed
+                    )[world] = SOURCE_LABELS[codes[_CODE_POSITION[OCCUPANCY_KEY]]]
+        for asset_id, by_feature in filled.items():
+            for feature, by_world in by_feature.items():
+                given = values.get(asset_id, {}).get(feature)
+                given = given if isinstance(given, list) else [given] * n_computed
+                values[asset_id] = {
+                    **values.get(asset_id, {}),
+                    feature: collapse_realizations(
+                        [
+                            old if new is None else new
+                            for new, old in zip(by_world, given)
+                        ]
+                    ),
+                }
         kept = sorted(merged.inventory, key=str)
         sources.add_part(
             'imputed',
@@ -7011,19 +7478,26 @@ class HazusEQInventoryCompiler:
                 vector_features=imputations[0].imputed.vector_features,
             ),
         )
-        for world in range(n_computed):
-            for asset_id in sorted(midpoints, key=str):
-                if midpoints[asset_id][world] is not None:
-                    report.record_action(
-                        asset_id,
-                        UNITS_KEY,
-                        stage=STAGE_S05_IMPUTATION,
-                        action='derived',
-                        world=world,
-                        new=midpoints[asset_id][world],
-                        source='imputed',
-                        reason=reasons[asset_id, world],
-                    )
+        sources.add_withheld(
+            STAGE_S05_WITHHELD,
+            _build_world_inventory(
+                sorted(withheld, key=str), centroids, withheld, n_computed
+            ),
+        )
+        for world, asset_id, feature, old, new, reason in sorted(
+            rows, key=lambda row: (row[0], str(row[1]))
+        ):
+            report.record_action(
+                asset_id,
+                feature,
+                stage=STAGE_S05_IMPUTATION,
+                action='derived',
+                world=world,
+                old=old,
+                new=new,
+                source='imputed',
+                reason=reason,
+            )
         return _ImputationOutcome(imputer, targets, imputation_log)
 
     def _draw_residential_years(

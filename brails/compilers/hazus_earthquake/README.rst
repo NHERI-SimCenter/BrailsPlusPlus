@@ -140,7 +140,7 @@ refused. ``ResidentialNeighborYearSampler`` takes the imputer's ``k`` and
 The run in outline
 ------------------
 
-The run has sixteen steps, labeled ``s01`` to ``s15``. Two steps share the label
+The run has seventeen steps, labeled ``s01`` to ``s15``. Three steps share the label
 ``s04``. A step's label names it and does not give its place in the run: the first
 part of ``s03`` runs before ``s02``, as the subsection ``s03_story_counts`` states.
 
@@ -156,6 +156,8 @@ Step                                What it gives the buildings
                                     or the local height
 ``s04_story_draw``                  story counts of the footprints still
                                     without one, from observed donors
+``s04_unit_cut``                    unit counts cut to the capacity that a
+                                    drawn story count gives
 ``s04_unit_budget``                 occupancy classes and unit counts from
                                     the census counts of housing units
 ``s05_imputation``                  what is still missing, from observed
@@ -396,14 +398,15 @@ a record without an occupancy class of its own or of a bare ``RES3``, which
 ``s02_count_class`` holds. The local values they replace are withheld in
 ``s02_withheld``, and the unit count NSI states for the footprint in
 ``s02_withheld_join``, each with a ``withheld`` row under ``s02_nsi_join`` in every
-world. The log ``unit_cut`` holds one row per cut: the ``asset_id``, the ``world``,
-empty for a cut of this step, which holds in every world, the ``stage``,
-the ``origin`` of the values cut (``nsi`` or ``local``), the occupancy class and unit
-count before and after the cut (``class_before``, ``units_before``, ``class_after``,
-``units_after``), the ``capacity``, and whether the cut value was ``written``, false
-only where the join leaves a cut unit count unwritten. The report's summary counts
-these cuts under ``unit_maximum`` (the section "The summary" of
-``brails/compilers/README.rst``).
+world. The log ``unit_cut`` holds one row per cut, of this step, of
+``s04_unit_cut`` and of the local records that ``s04_unit_budget`` passes as claims
+(see below): the ``asset_id``, the ``world``, empty for a cut of this step, which
+holds in every world, the ``stage``, the ``origin`` of the values cut (``nsi`` or
+``local``), the occupancy class and unit count before and after the cut
+(``class_before``, ``units_before``, ``class_after``, ``units_after``), the
+``capacity``, and whether the cut value was ``written``, false only where the join
+leaves a cut unit count unwritten. The report's summary counts these cuts under
+``unit_maximum`` (the section "The summary" of ``brails/compilers/README.rst``).
 
 Where a local record holds no occupancy class, no occupancy group other than
 ``HOUSING`` and a unit count not flagged as a minimum, the step gives it the
@@ -502,16 +505,33 @@ run.
 The drawn story counts are frozen after the budget, as the part ``s04_story_draw`` of
 the ``imputed`` source: in each world, the drawn story count of each footprint that
 holds an occupancy class after the budget there and that the budget does not pass on
-there. The other footprints take their story count in ``s05_imputation``, together
-with their occupancy class from the same donor where they hold none. Where the study
-area holds no observed donor at all, a footprint without a story count keeps none,
-the budget reads its plan area at one story, and a notice counts these footprints.
-The step excludes no building.
+there (see ``s04_unit_budget``). The other footprints take their story count in
+``s05_imputation``, together with their occupancy class from the same donor where
+they hold none. Where the study area holds no observed donor at all, a footprint
+without a story count keeps none, its unit counts are not cut, the budget reads its
+plan area at one story, and a notice counts these footprints. The step excludes no
+building.
+
+``s04_unit_cut``
+~~~~~~~~~~~~~~~~
+
+The step cuts, in each world, the unit counts and occupancy classes of buildings
+whose story count was drawn, as ``s02_nsi_join`` cuts the others, on the capacity
+that the drawn story count gives. It cuts a local unit count as ``s02_nsi_join``
+does, and a unit count the NSI join wrote, stated or computed, for a footprint
+without a story count, which the join could not cut. A value it changes is coded
+``I`` and can differ by world. The values are frozen as ``s04_unit_cut``, a part of
+the ``imputed`` source, and the values they replace, in the worlds where they are
+replaced, as the record ``s04_unit_withheld`` and, for NSI's unit count beneath a
+local one, ``s04_unit_withheld_join``. The report holds a ``withheld`` row under
+``s04_unit_cut`` for each replaced value in each world where it is replaced. A claim
+of ``s04_unit_budget`` is not cut here. The step excludes no building.
 
 ``s04_unit_budget``
 ~~~~~~~~~~~~~~~~~~~
 
-The step reads the merged inventory after ``s03`` and the source of each
+The step reads world 0's merged inventory after ``s03``, with each world's story
+counts of ``s04_story_draw`` and values of ``s04_unit_cut``, and the source of each
 footprint's occupancy class. A footprint has an observed occupancy class when
 the local inventory, NSI, the NSI join's derived values or the occupancy classes that
 ``s02_nsi_join`` derives from local values give it one. With a local inventory, the
@@ -524,24 +544,34 @@ already have an occupancy class, as ``brails/inferers/acs_unit_budget/README.rst
 states. Near a mobile-home park point, it makes some footprints mobile homes. It
 converts only targets and footprints whose single-family occupancy class came from
 NSI or the join, other than claims. It converts no footprint whose occupancy class
-``s02_nsi_join`` derives from a local value, and no footprint whose local unit count
-``s02_nsi_join`` cuts. It gives other targets a residential occupancy class and a
-unit count, and it passes on the targets that it does not make dwellings. With a
-local inventory, the step names two kinds of target: records that state no use and
-records of the group ``NONRESIDENTIAL``, each without an NSI occupancy class. The
-budget ranks the first ahead of every other target, and it never makes the second
-dwellings.
+``s02_nsi_join`` derives from a local value, no footprint whose local unit count
+``s02_nsi_join`` cuts, and no footprint whose values ``s04_unit_cut`` cuts. It gives
+other targets a residential occupancy class and a unit count, and it passes on the
+targets that it does not make dwellings. With a local inventory, the step names two
+kinds of target: records that state no use and records of the group
+``NONRESIDENTIAL``, each without an NSI occupancy class. The budget ranks the first
+ahead of every other target, and it never makes the second dwellings.
 
 The step calls the budget once per world, with the story counts of that world, those
-of ``s04_story_draw`` included. To judge how many units a footprint can hold, the
-budget takes the gross area the compiler gives it: the plan area of the footprint's
-outline times its story count, or for a merged footprint the area of its floors, as
-``s12_gross_area`` computes it, and the plan area alone for a footprint without a
-story count. A ``GrossArea`` that NSI, a local inventory or the footprints give is
-not read for it. The compiler's ``min_unit_area_sqft``, 300 square feet unless set
-otherwise, is the least gross area of a housing unit, and ``budget_options`` may not
-hold it. Since the story counts and so the gross areas can differ between worlds, so
-can the dwellings and the units each bin places.
+of ``s04_story_draw`` included, and the values of ``s04_unit_cut`` in that world.
+To judge how many units a footprint can hold, the budget takes the gross area the
+compiler gives it: the plan area of the footprint's outline times its story count, or
+for a merged footprint the area of its floors, as ``s12_gross_area`` computes it, and
+the plan area alone for a footprint without a story count. A ``GrossArea`` that NSI,
+a local inventory or the footprints give is not read for it. The compiler's
+``min_unit_area_sqft``, 300 square feet unless set otherwise, is the least gross area
+of a housing unit, and ``budget_options`` may not hold it. Before each call, a claim
+is cut to the capacity of its footprint in that world: a unit count flagged as a
+minimum becomes at most the capacity, never below one unit, and a claim none of whose
+occupancy classes has a least unit count within the capacity takes the occupancy
+class the capacity holds. A ``RES3D`` without a unit count on a footprint that holds
+7 units is a ``RES3C`` claim, and a bare ``RES3`` on one that holds 1 unit a ``RES1``
+claim of one unit. The occupancy class so replaced is withheld, with the reason that
+the occupancy class is lowered to the occupancy class whose least unit count its
+gross area holds, and each claim cut gives a row of the log ``unit_cut`` in that
+world. A footprint without a story count is not cut. Since the story counts and so
+the gross areas can differ between worlds, so can the dwellings and the units each
+bin places.
 
 The compiler gives the budget a ``threshold_sqft`` of 0, and ``budget_options`` may
 hold neither ``threshold_sqft`` nor ``drop_without_acs``, so the budget drops no
@@ -586,12 +616,13 @@ The step fills the occupancy class, the unit count and the story count that are 
 missing. The observed donors are the footprints that have an observed occupancy class
 and hold a story count in the merged inventory that ``s04_story_draw`` reads, before
 any story count is drawn, except a claim whose occupancy class the budget replaces,
-such as a bare ``RES3``, since that occupancy class is not known before the budget. A
-drawn story count therefore makes no donor. A claim donates no unit count, since its
-unit count before the budget is missing or a minimum. Nor does a donor whose
-occupancy class is not a residential occupancy class, since its unit count counts
-rooms, beds or nothing the compiler reads. Every other footprint is a target, holding
-in each world its values in that world's merged inventory after ``s04_unit_budget``.
+such as a bare ``RES3``, since that occupancy class is not known before the budget,
+and a claim whose occupancy class the cut before the budget lowers. A drawn story
+count therefore makes no donor. A claim donates no unit count, since its unit count
+before the budget is missing or a minimum. Nor does a donor whose occupancy class is
+not a residential occupancy class, since its unit count counts rooms, beds or nothing
+the compiler reads. Every other footprint is a target, holding in each world its
+values in that world's merged inventory after ``s04_unit_budget``.
 ``ObservedDonorImputer``, with the settings of "The imputer's settings" above, copies
 each of those three features that a target lacks from one observed donor in each
 world, as the section "Donors" of ``brails/compilers/README.rst`` describes. For a
@@ -612,19 +643,29 @@ below). It gives a target whose copy fails this check a repair draw of up to
 ``max_attempts`` attempts, 5 unless ``imputer_options`` sets another, each with a
 donor other than the rejected one and those already tried, and each checked again. A
 target whose repair finds no donor that passes keeps its first values. An implausible
-pair then stays, since ``s07`` only logs a pair with an imputed member. A target with
-an observed occupancy class that is not a residential occupancy class keeps no
-imputed unit count. A target of a residential occupancy class that holds no unit
-count in a world, or holds there one that it copied from a donor and that lies
-outside the range of its occupancy class, takes there the midpoint unit count of its
-occupancy class, rounded to whole units (``WHOLE_UNIT_MIDPOINTS`` in
-``brails/utils/unit_count_rules.py``), with a ``derived`` row in the report. A target
-whose donor is a claim holds none, and so does a target whose residential occupancy
-class comes from the footprints, that the budget leaves without units and that no
-donor gives one. A target of such an occupancy class whose donor has another one can
-copy a unit count outside its range. The values are frozen as ``s05_imputation``, a
-part of the ``imputed`` source, and the imputer's draws are the log ``imputer``. The
-step excludes no building.
+pair then stays, since ``s07`` only logs a pair with an imputed member.
+
+A target with an observed occupancy class that is not a residential occupancy class
+keeps no imputed unit count. A target whose donor is a claim holds no unit count, and
+so does a target whose residential occupancy class comes from the footprints, that
+the budget leaves without units and that no donor gives one. A target of such an
+occupancy class whose donor has another one can copy a unit count outside its range.
+A target of a residential occupancy class that holds no unit count in a world, or
+holds there one that it copied from a donor and that lies outside the range of its
+occupancy class, takes there the midpoint unit count of its occupancy class, rounded
+to whole units (``WHOLE_UNIT_MIDPOINTS`` in ``brails/utils/unit_count_rules.py``),
+cut to the capacity of its footprint with its story count in that world, never below
+one unit, with a ``derived`` row in the report. A unit count that the target copied
+within the range of its occupancy class is cut to the same capacity where it exceeds
+it, with a ``derived`` row as well. Where the count after the cut lies below the
+least unit count of the occupancy class, the occupancy class becomes the occupancy
+class the capacity holds: a ``RES3E`` target on a footprint that holds 5 units takes
+``RES3C`` and 5 units. An occupancy class the target held of its own is then withheld
+in the record ``s05_withheld``. A target without a story count has no capacity: the
+midpoint it takes is not cut, and neither is a unit count it copied within the range.
+
+The values are frozen as ``s05_imputation``, a part of the ``imputed`` source, and
+the imputer's draws are the log ``imputer``. The step excludes no building.
 
 The run then freezes the view ``s05_view``. From the imputer's logs it freezes the
 computed stage ``s05_donors``, which ``s13_replacement_cost`` reads: in each world,
@@ -945,13 +986,13 @@ freezing" of ``brails/compilers/README.rst`` defines:
   ``s01_footprints`` (``footprint``), ``s01_local`` (``local``),
   ``s02_nsi_join`` (``nsi``), ``s02_derived``, ``s02_count_class``,
   ``s02_group_class``, ``s02_unit_cut``, ``s03_story_counts``, ``s07_derived``,
-  ``s08_derived`` and ``s10_derived`` (``derived``), ``s04_unit_budget``,
-  ``s04_story_draw``, ``s05_imputation``, ``s07_pair_redraw`` and
-  ``s09_nonresidential_year`` (``imputed``), and
-  ``s06_residential_year``, ``s08_structure`` and ``s10_nonresidential_structure``
-  (``drawn``).
+  ``s08_derived`` and ``s10_derived`` (``derived``), ``s04_unit_cut``,
+  ``s04_unit_budget``, ``s04_story_draw``, ``s05_imputation``, ``s07_pair_redraw``
+  and ``s09_nonresidential_year`` (``imputed``), and ``s06_residential_year``,
+  ``s08_structure`` and ``s10_nonresidential_structure`` (``drawn``).
 - Records: the records of withheld values ``s02_withheld``, ``s02_withheld_join``,
-  ``s03_withheld``, ``s04_withheld``, ``s04_withheld_join``, ``s07_withheld`` and the
+  ``s03_withheld``, ``s04_unit_withheld``, ``s04_unit_withheld_join``,
+  ``s04_withheld``, ``s04_withheld_join``, ``s05_withheld``, ``s07_withheld`` and the
   six frozen right after ``s10``.
 - Views: ``s05_view``, ``s08_view`` and ``s15_output``, the compiled
   inventory.
@@ -971,12 +1012,13 @@ Possible worlds
 ---------------
 
 A run computes the worlds 0 to ``n_worlds - 1``, numbered as the section
-"Possible worlds" of ``brails/compilers/README.rst`` describes. The
-footprints, the NSI values, the local values and the story counts of ``s03``
-are the same in every world. The values that the steps from ``s04`` on draw
-or copy can differ between worlds:
+"Possible worlds" of ``brails/compilers/README.rst`` describes. The footprints, the
+NSI values, the local values as the local inventory states them and the story counts
+of ``s03`` are the same in every world. The values that the steps from ``s04`` on
+draw or copy can differ between worlds:
 
-- the story count that ``s04_story_draw`` draws;
+- the story count that ``s04_story_draw`` draws, and the unit counts and occupancy
+  classes cut to the capacity it gives;
 - the occupancy class and unit count that the budget gives, and which targets it
   makes dwellings, and with it whether ``s06`` or ``s09`` gives the building its
   year;
@@ -1023,15 +1065,17 @@ exceptions. The records of the parts that the stacked merge joins become one rec
 which keeps only some of their values, as stated below. A bare ``RES3`` takes a
 ``RES3`` subclass, and a unit count flagged as a minimum on ``RES1``, ``RES3A`` to
 ``RES3F``, a bare ``RES3`` or a record of the group ``HOUSING`` or of no group is
-replaced by the unit budget's unit count, which is at least as large, as the table
-below states. A local unit count of housing above the capacity of its footprint, the
-housing units its gross area holds at ``min_unit_area_sqft`` per unit, is cut to it,
-never below one unit, and a local occupancy class whose least unit count the
-capacity does not hold is lowered to the occupancy class the capacity holds, where
-the footprint holds a story count at ``s02_nsi_join``. From ``s11`` on, the merged
-inventory leaves a local ``GrossArea`` out, the output's ``GrossArea`` is the area of
-``s12``, and the local one is kept as ``LocalGrossArea``. And ``s15`` writes
-``Excluded`` for every building in every world, over a local one.
+replaced by the unit budget's unit count, which is at least as large, or equal to the
+capacity of the building where the minimum exceeds it, as the table below states. A
+local unit count of housing above the capacity of its footprint, the housing units
+its gross area holds at ``min_unit_area_sqft`` per unit, is cut to it, never below
+one unit, and a local occupancy class whose least unit count the capacity does not
+hold is lowered to the occupancy class the capacity holds (``s02_nsi_join``,
+``s04_unit_cut`` and ``s04_unit_budget``). A footprint without a story count is not
+cut. From ``s11`` on, the merged inventory leaves a local ``GrossArea`` out, the
+output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
+``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
+world, over a local one.
 
 With ``local_polygons``, ``compile`` joins the local polygons with the footprints
 before ``s01_footprints``. A footprint is left out where its outline equals a local
@@ -1206,12 +1250,12 @@ class.
        that the budget ranks ahead of every footprint the local inventory does not
        hold
 
-An outcome with a unit count of the record's own is then cut to the capacity of the
-footprint, as ``s02_nsi_join`` states. A count of rooms or beds and a unit count on
-another occupancy class are not cut. Where a claim, a cut or a derived occupancy
-class replaces a local value or a value of the NSI join, the value is withheld from
-its source, with a ``withheld`` row in the report, as ``s02_nsi_join`` and
-``s04_unit_budget`` state.
+Each outcome of a housing occupancy class in the table is then cut to the capacity of
+the footprint, as ``s02_nsi_join``, ``s04_unit_cut`` and ``s04_unit_budget`` state. A
+count of rooms or beds and a unit count on another occupancy class are not cut. Where
+a claim, a cut or a derived occupancy class replaces a local value or a value of the
+NSI join, the value is withheld from its source, with a ``withheld`` row in the
+report, as those steps state.
 
 With ``merge_stacked``, the records of the footprints that the stacked merge joins
 become one record of the merged footprint, which is one building whatever uses its
