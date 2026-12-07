@@ -133,11 +133,11 @@ STORY_COUNT_RES1_COLUMNS = ('asset_id', 'from_height')
 # value counts as false.
 LOCAL_RECORD_COLUMNS = (
     'asset_id',  # the asset the record reached
-    'local_id',  # the record's id
+    'local_id',
     'world',
     'match',  # how the record found its footprint
-    'rekeyed',  # flag: the record took a new id, a kept footprint holding its own
-    'occupancy_group',  # where the record states no occupancy class, else None
+    'rekeyed',  # flag: the record took an asset id other than its own
+    'occupancy_group',  # the record's, where it states no occupancy class, else None
     'states_use',  # flag: the record states a use
     'claim',  # flag: the unit budget holds the record as a claim in the world
     'masked_nsi',  # flag: an NSI point on the record's footprint was masked
@@ -211,7 +211,7 @@ UNIT_MAXIMUM_NSI_CUT_COLUMNS = (
 )
 UNIT_MAXIMUM_LOCAL_CUT_COLUMNS = (
     'asset_id',
-    'local_id',  # the record's id
+    'local_id',
     'world',
     'feature',  # one of UNIT_MAXIMUM_LOCAL_FEATURES
     'before',  # the record's value before the cut
@@ -277,7 +277,7 @@ class CompilationReport:
     excluded from a world, with the run's timings, notices, input coverage, schema
     check, the story counts it changed and, after :meth:`set_local`, what became of
     the records of a local inventory. After :meth:`set_unit_maximum`, it also holds
-    what a least gross area of a housing unit cut and left unplaced. The section
+    the cut unit counts and occupancy classes and the units without room. The section
     "The compilation report" of the README beside this module states what the rows
     hold and what :meth:`summary` counts.
 
@@ -719,7 +719,7 @@ class CompilationReport:
         over_capacity: pd.DataFrame,
     ) -> None:
         """
-        Store what a least gross area of a housing unit cut and left unplaced.
+        Store the cut unit counts and occupancy classes and the units without room.
 
         :meth:`summary` then holds ``unit_maximum``, which counts the cuts over the
         assets it reads and the rest over the whole area compiled, in the worlds it
@@ -1439,7 +1439,7 @@ class CompilationReport:
         self, selected: list[int] | None, *, keep_outside: bool
     ) -> dict[str, object]:
         """
-        Count what the least gross area of a housing unit cut and left unplaced.
+        Tally the cut unit counts and occupancy classes and the units without room.
 
         Args:
             selected (list[int] or None):
@@ -1531,7 +1531,7 @@ class CompilationReport:
 
     def _unit_maximum_notice(self, selected: list[int] | None) -> list[str]:
         """
-        Write the notice of what the least gross area of a housing unit cut.
+        Write the notice of the cuts and of the units without room.
 
         Args:
             selected (list[int] or None):

@@ -426,7 +426,6 @@ _UNIT_CUT_COLUMNS = (
     'written',
 )
 
-# The columns of the log local_records.
 _LOCAL_RECORDS_COLUMNS = (
     'local_id',
     'asset_id',
@@ -454,12 +453,9 @@ _FOLD_COLUMNS = (
 # (asset id, world, property); write refuses a file it names.
 MISSING_DEFAULTS_LOG = 'missing_defaults'
 
-# Every log a run can hold, in the order of the labels of the steps that write them.
-# A run holds local_records, join_masked and local_heights only with a local
-# inventory, local_overlaps only with local_polygons, stacked_parts,
-# stacked_asset_ids and stacked_floors only with merge_stacked, and
-# stacked_local_fold only with both a local inventory and merge_stacked. write
-# without detailed removes a file at the stem under any of these names.
+# Every log a run can hold, in the order of the labels of the steps that write them;
+# the README, describing each of the eight not in every run, states when it is held.
+# write without detailed removes a file at the stem under any of these names.
 LOG_NAMES = (
     'local_records',
     'local_overlaps',
@@ -919,9 +915,9 @@ class CompilerInputs(NamedTuple):
                 the default, gives no local inventory.
             read_census (bool, optional):
                 Whether to read the park points and the census tables, as
-                ``compiler`` reads them, around the footprints and the local records
-                kept and, for the tables, whole for their counties, so that
-                ``compile`` finds all it would read. ``False``, the default, leaves
+                ``compiler`` reads them, so that ``compile`` finds all it would read:
+                the park points around the footprints and the local records kept, and
+                the tables whole for their counties. ``False``, the default, leaves
                 them to the compiler.
 
         Returns:
@@ -1159,7 +1155,7 @@ class CompilerInputs(NamedTuple):
         )
         census = {}
         if read_census:
-            # The footprints of compile hold the local records kept.
+            # The footprints compile reads include the local polygons kept.
             extent = shapely.box(
                 *shapely.union_all(
                     [
@@ -1792,7 +1788,8 @@ def _build_local_record_rows(
             The study area's data, with the local inventory keyed by the joined
             footprints.
         logs (Mapping[str, pandas.DataFrame]):
-            The logs of the run.
+            The logs of the run, whose ``local_records``, ``budget`` and
+            ``join_masked`` are read.
         outcomes (Mapping[tuple[str, int], tuple[object, object]]):
             The occupancy class and unit count of each building a local record
             reached, by asset and world.
@@ -1930,7 +1927,8 @@ def _build_local_value_rows(
             The sources of the run, whose withheld records and NSI join parts are
             read.
         logs (Mapping[str, pandas.DataFrame]):
-            The logs of the run.
+            The logs of the run, whose ``local_records``, ``stacked_local_fold``,
+            ``join_links`` and ``join_masked`` are read.
 
     Returns:
         pandas.DataFrame:
@@ -2273,9 +2271,9 @@ def _read_local_record(  # noqa: C901, PLR0911
     Read what a local record's occupancy and unit count make of its footprint.
 
     The table of the section "Local inputs" of the README beside this module states
-    the reading, row by row in the order of the conditions below. What the join is
-    given does not depend on the join's values, so a caller before the join passes
-    ``None`` for both.
+    the reading, row by row in the order of the conditions below. ``join_value``
+    depends on neither ``observed_class`` nor ``join_units``, so a caller that needs
+    only ``join_value``, before the join has run, passes ``None`` for both.
 
     Args:
         features (Mapping[str, Any]):
@@ -2292,8 +2290,8 @@ def _read_local_record(  # noqa: C901, PLR0911
 
     Returns:
         _LocalReading:
-            What the join is given, the occupancy class ``s02_nsi_join`` derives and
-            the record's role in ``s04_unit_budget``.
+            The record's ``join_value``, the occupancy class ``s02_nsi_join`` derives
+            and the record's role in ``s04_unit_budget``.
     """
     occupancy, group, units, flagged = _read_local_occupancy(features)
     lower = 'a unit count flagged as a minimum is a lower bound'
@@ -2525,11 +2523,9 @@ def _is_plausible_pair(
     """
     Say whether an imputed occupancy class and story count may stand together.
 
-    The check the compiler passes to :meth:`ObservedDonorImputer.impute_stage` as
-    ``validate`` calls this function with the asset id, the world and the features, a
-    donor's values in place. It keeps the imputer's signature for ``validate`` and
-    reads only ``features``.
-
+    The validation that :func:`_make_draw_validation` returns calls it with the asset
+    id, the world and the features after the copy of a donor's values. It keeps the
+    signature the imputer gives ``validate`` and reads only ``features``.
 
     Args:
         asset_id (object):
@@ -2687,7 +2683,7 @@ def _name_draw_donors(
             The view :data:`STAGE_S05_VIEW`, whose occupancy classes give the tiers
             and whose footprint polygons the buildings that s05 did not reach take.
         n_worlds (int):
-            The number of worlds.
+            The number of worlds computed.
 
     Returns:
         AssetInventory:
@@ -2753,7 +2749,7 @@ def _build_world_inventory(
             By asset id and feature, the value in each world, ``None`` in a world
             without one. An asset without values holds none.
         n_worlds (int):
-            The number of worlds.
+            The number of worlds computed.
         vector_features (Collection[str] | None, optional):
             The features whose values are vectors, as ``_build_inventory`` takes
             them.
@@ -2839,7 +2835,7 @@ def _fit_claim(claim: UnitClaim, capacity: int) -> UnitClaim:
 
     Args:
         claim (UnitClaim):
-            The claim.
+            The occupancy classes and least unit count of a footprint's claim.
         capacity (int):
             The footprint's capacity; a capacity of 0 counts as one unit.
 
@@ -3186,14 +3182,15 @@ def _read_census_tables(
     vintage: int,
 ) -> tuple[dict[str, pd.DataFrame], str]:
     """
-    Read the ACS tables of fields of CompilerInputs for whole counties.
+    Read the ACS tables that fill fields of CompilerInputs, for whole counties.
 
     Args:
         scraper (ACSTableScraper):
             The ACS scraper, holding the checked Census API key.
         names (Sequence[str]):
-            The fields of :class:`CompilerInputs` whose tables are read, keys of
-            :data:`_ACS_TABLE_REQUESTS`.
+            The names of the :class:`CompilerInputs` fields to fill. Each is a key of
+            :data:`_ACS_TABLE_REQUESTS`, which gives the ACS table and the level read
+            for it.
         counties (Sequence[str]):
             The five-digit FIPS codes of the counties whose tables are read.
         vintage (int):
@@ -3518,7 +3515,7 @@ class HazusEQInventoryCompiler:
             )
             raise ValueError(msg)
         self.local_overlap_share = local_overlap_share
-        # Refuses a limit that is not a finite number above zero.
+        # Refuses a min_unit_area_sqft that is not a finite number above zero.
         unit_capacity(None, min_unit_area_sqft)
         self.min_unit_area_sqft = float(min_unit_area_sqft)
         for name, vintage in (
@@ -4287,7 +4284,7 @@ class HazusEQInventoryCompiler:
             )
             raise ValueError(msg)
 
-        # The classes of the Hazus replacement cost table, and the bare RES3.
+        # The Hazus replacement cost table's occupancy classes and the bare RES3.
         classes = (*get_hazus_base_replacement_cost()[0], MULTI_FAMILY_CLASS)
         not_classes = [
             asset.features[OCCUPANCY_KEY]
@@ -4484,7 +4481,10 @@ class HazusEQInventoryCompiler:
         footprints = inputs.footprints.inventory
         source_ids = list(footprints)
         record_ids = list(local)
-        # As for the id ranks, a repeated vertex makes two outlines differ.
+        # Normalized outlines are compared vertex by vertex, as the asset id ranking
+        # of brails/utils/asset_id.py compares them, so that the join and the ids
+        # agree on which outlines are equal: a repeated vertex makes two outlines
+        # differ in both.
         sources = shapely.normalize(
             [footprints[a].get_geometry() or Polygon() for a in source_ids]
         )
@@ -4892,7 +4892,8 @@ class HazusEQInventoryCompiler:
             sources (_WorldSources):
                 The sources of the run, whose local records are read.
             logs (dict[str, pandas.DataFrame]):
-                The logs of the run.
+                The logs of the run, whose ``unit_cut``, ``join_unlinked``,
+                ``budget_gaps``, ``local_records`` and ``stacked_parts`` are read.
             report (CompilationReport):
                 The report, which receives the counts of the unit maximum.
             outcomes (Mapping[tuple[str, int], tuple[object, object]]):
@@ -4906,8 +4907,9 @@ class HazusEQInventoryCompiler:
         rows = []
         if STAGE_S01_LOCAL in sources.parts['local']:
             local = sources.freeze.read(STAGE_S01_LOCAL).inventory
-            # The record of each building, and for a merged footprint whose records
-            # were folded, that of its head where it holds one.
+            # The local record of each building. A merged footprint whose records
+            # were folded takes the record of its head part, where the head holds
+            # one.
             records = logs['local_records']
             parts = logs.get('stacked_parts')
             heads = (
@@ -4977,7 +4979,7 @@ class HazusEQInventoryCompiler:
         n_computed: int,
     ) -> None:
         """
-        Hand the report what became of the local records, and note its main counts.
+        Hand the report what became of the local records, and add a notice of them.
 
         Args:
             inputs (CompilerInputs):
@@ -4987,7 +4989,8 @@ class HazusEQInventoryCompiler:
                 The sources of the run, whose withheld records and NSI join parts
                 are read.
             logs (dict[str, pandas.DataFrame]):
-                The logs of the run.
+                The logs of the run, from which the report's section ``local`` is
+                built.
             report (CompilationReport):
                 The report, which receives :meth:`CompilationReport.set_local` and a
                 notice.
@@ -5175,7 +5178,8 @@ class HazusEQInventoryCompiler:
                                     count,
                                 )
                             )
-                    # The stated count, else the story count of the part's height.
+                    # A story count or floor count the part states, else the story
+                    # count of its height.
                     whole = _whole_story_count(stated)
                     floors[key] = whole or stories_inferer.stories_of(features)
                     if (
@@ -5902,7 +5906,7 @@ class HazusEQInventoryCompiler:
 
         Args:
             asset_id (str):
-                The footprint.
+                The footprint's asset id.
             features (Mapping[str, Any]):
                 The local record's values.
             reading (_LocalReading):
@@ -5954,7 +5958,7 @@ class HazusEQInventoryCompiler:
         inferer: StoriesFromHeightInferer,
     ) -> _StoryCountsBeforeJoin:
         """
-        Run the part of s03 before the NSI join, which reads the footprint heights.
+        Run the part of s03 that precedes the NSI join and reads footprint heights.
 
         Args:
             sources (_WorldSources):
@@ -5979,7 +5983,9 @@ class HazusEQInventoryCompiler:
         )
         counts = inferer.draw(passing)[STORIES_FROM_HEIGHT_KEY]
 
-        # A local height is in meters, and its source names its packaged scale.
+        # Meters is the unit a local inventory defines for a height (the README's
+        # "Local inputs"), and LocalHeightSource stands in for the footprint
+        # provider, which selects the packaged scale.
         heights = AssetInventory()
         for asset_id, asset in merged.inventory.items():
             if LOCAL_HEIGHT_KEY in asset.features:
@@ -6210,9 +6216,9 @@ class HazusEQInventoryCompiler:
             donors (AssetInventory):
                 The observed donors, those of ``s05_imputation``.
             check (Callable[[object, Mapping[str, Any]], bool]):
-                The structure type check, which refuses a drawn story count that
-                leaves a footprint with a local building type and an occupancy class
-                of its own no structure type.
+                The structure type check. It refuses a drawn story count where a
+                footprint with a local building type and an occupancy class of its
+                own would be left without a structure type.
 
         Returns:
             tuple[dict[str, list[int | None]], dict[str, list]]:
@@ -6694,7 +6700,8 @@ class HazusEQInventoryCompiler:
             local_claims
         )
         # A footprint has an observed occupancy class where one of
-        # _OCCUPANCY_SOURCE_LABELS holds its class, and a claim is reached as well.
+        # _OCCUPANCY_SOURCE_LABELS holds its class. The unit budget takes these
+        # footprints and the claims as its reached footprints.
         reached_ids = [
             a
             for a, source in occupancy_source.items()
@@ -6897,7 +6904,7 @@ class HazusEQInventoryCompiler:
             sources (_WorldSources):
                 The sources, whose frozen local records the claims read.
             budget (ACSUnitBudget):
-                The budget.
+                The unit budget, built with the compiler's settings.
             merged (AssetInventory):
                 World 0 merged after s03. Read and not changed.
             occupancy_source (Mapping[str, str | None]):
@@ -7014,7 +7021,7 @@ class HazusEQInventoryCompiler:
 
         Args:
             world (int):
-                The world.
+                The index of the world whose claims are cut.
             working (AssetInventory):
                 The world's working inventory, with its story counts.
             claims (Mapping[str, UnitClaim]):
@@ -7340,9 +7347,9 @@ class HazusEQInventoryCompiler:
             _ImputationOutcome:
                 The imputer, its targets and its log.
         """
-        # A claim's unit count before the budget is missing or a minimum, and one on
-        # an occupancy class outside UNIT_COUNT_CLASSES counts no housing units, so
-        # neither donor gives one.
+        # A claim's unit count before the budget is missing or a minimum, and a unit
+        # count on an occupancy class outside UNIT_COUNT_CLASSES counts no housing
+        # units, so neither kind of donor gives one.
         for asset_id, asset in list(donors.inventory.items()):
             if UNITS_KEY in asset.features and (
                 asset_id in local_claims.claims
@@ -7444,10 +7451,6 @@ class HazusEQInventoryCompiler:
                 asset.features.pop(UNITS_KEY, None)
 
         values = {asset_id: asset.features for asset_id, asset in imputed.items()}
-        # A target whose donor is a claim copies no unit count, a target whose
-        # residential occupancy class comes from the footprints can hold none after
-        # the budget, a donor of another occupancy class can give it one outside the
-        # range of its own, and a donor of a larger gross area one above its capacity.
         filled: dict[str, dict[str, list]] = {}
         withheld: dict[str, dict[str, list]] = {}
         # (world, asset id, feature, old value, reason) per value the fill writes
