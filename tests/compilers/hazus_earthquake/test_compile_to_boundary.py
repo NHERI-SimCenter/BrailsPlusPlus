@@ -113,6 +113,7 @@ SETTINGS_KEYS = [
     'budget_options',
     'sampler_options',
     'merge_stacked',
+    'min_unit_area_sqft',
     'local_overlap_share',
 ]
 

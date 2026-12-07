@@ -131,6 +131,7 @@ from brails.constants import (
     GEOID_LENGTH,
     GROSS_AREA_KEY,
     HEIGHT_CLASS_KEY,
+    IMPUTATION_DONOR_KEY,
     LOCAL_ASSET_ID_KEY,
     LOCAL_GROSS_AREA_KEY,
     LOCAL_HEIGHT_KEY,
@@ -150,6 +151,7 @@ from brails.constants import (
     YEAR_BUILT_KEY,
 )
 from brails.imputers.observed_donor_imputer.donor_records import (
+    LOG_COLUMNS,
     OUTCOME_NO_AREA,
     OUTCOME_NO_DONOR,
 )
@@ -280,6 +282,7 @@ from brails.utils.unit_count_rules import (
     HOUSING_CLASSES,
     HOUSING_GROUP,
     LODGING_CLASSES,
+    MIN_UNIT_AREA_SQFT,
     MULTI_FAMILY_CLASS,
     NONRESIDENTIAL_GROUP,
     OCCUPANCY_GROUPS,
@@ -293,6 +296,7 @@ from brails.utils.unit_count_rules import (
     gross_area,
     occupancy_tier,
     stated_number,
+    unit_capacity,
     unit_contribution,
     unit_range,
 )
@@ -300,7 +304,7 @@ from brails.utils.world_values import collapse_realizations
 from brails.validators.schema_validator import SchemaValidator
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Hashable, Sequence
+    from collections.abc import Callable, Collection, Hashable, Sequence
 
     from shapely.geometry.base import BaseGeometry
 
@@ -445,6 +449,7 @@ LOG_NAMES = (
     'join_branch_counts',
     'join_masked',
     'stories',
+    'story_draw',
     'local_heights',
     'budget',
     'budget_diagnostic',
@@ -473,6 +478,7 @@ STAGE_S02_WITHHELD = 's02_withheld'
 STAGE_S03_STORY_COUNTS = 's03_story_counts'
 STAGE_S03_WITHHELD = 's03_withheld'
 STAGE_S04_UNIT_BUDGET = 's04_unit_budget'
+STAGE_S04_STORY_DRAW = 's04_story_draw'
 STAGE_S04_WITHHELD = 's04_withheld'
 STAGE_S04_WITHHELD_JOIN = 's04_withheld_join'
 STAGE_S05_IMPUTATION = 's05_imputation'
@@ -606,8 +612,8 @@ _RESERVED_OPTIONS = {
     # The budget and the pair re-draw need the imputer's default status.
     'imputer_options': ('seed', 'status_key', 'status_values', 'status_name'),
     # The compiler passes these itself; it sets warn_gaps since it reports the gaps,
-    # and threshold_sqft to 0 so that the budget drops no footprint, which leaves
-    # drop_without_acs nothing to do.
+    # threshold_sqft to 0 so that the budget drops no footprint, which leaves
+    # drop_without_acs nothing to do, and min_unit_area_sqft from its own argument.
     'budget_options': (
         'b25024',
         'mh_park_points',
@@ -616,6 +622,7 @@ _RESERVED_OPTIONS = {
         'threshold_sqft',
         'drop_without_acs',
         'warn_gaps',
+        'min_unit_area_sqft',
     ),
     # The compiler reads the features under their default names.
     'sampler_options': (
@@ -2519,6 +2526,144 @@ def _is_plausible_pair(
     return not is_implausible(occupancy, stories)
 
 
+def _make_early_draw_check(
+    own_classes: Mapping[str, str],
+) -> Callable[[object, int, Mapping[str, Any]], bool]:
+    """
+    Return the check of a story count drawn at ``s04_story_draw``.
+
+    Args:
+        own_classes (Mapping[str, str]):
+            The occupancy class each target holds of its own, by asset id.
+
+    Returns:
+        Callable[[object, int, Mapping[str, Any]], bool]:
+            The check the imputer takes as ``validate``: :func:`_is_plausible_pair`
+            of the features after the copy, with the target's own occupancy class
+            in place of the copied one where it holds one.
+    """
+
+    def validate(asset_id: object, world: int, features: Mapping[str, Any]) -> bool:
+        own = own_classes.get(asset_id)
+        if own is not None:
+            features = {**features, OCCUPANCY_KEY: own}
+        return _is_plausible_pair(asset_id, world, features)
+
+    return validate
+
+
+def _name_draw_donors(
+    named: AssetInventory,
+    draw: AssetInventory,
+    drawn_from: Mapping[str, Sequence[object]],
+    view: AssetInventory,
+    n_worlds: int,
+) -> AssetInventory:
+    """
+    Name the donor of the story count of ``s04_story_draw`` among the donors of s05.
+
+    Args:
+        named (AssetInventory):
+            The donor whose values each target of s05 kept, per world, as
+            :func:`imputation_donors_from_log` gives it.
+        draw (AssetInventory):
+            The part :data:`STAGE_S04_STORY_DRAW`.
+        drawn_from (Mapping[str, Sequence[object]]):
+            The donor of each story count the early draw gave, per world.
+        view (AssetInventory):
+            The view :data:`STAGE_S05_VIEW`, whose occupancy classes give the tiers
+            and whose footprint polygons the buildings that s05 did not reach take.
+        n_worlds (int):
+            The number of worlds.
+
+    Returns:
+        AssetInventory:
+            One asset per building with a donor in some world, in ascending order of
+            the id as a string, holding :data:`IMPUTATION_DONOR_KEY` per world: where
+            the building kept the drawn story count, the early draw's donor if its
+            occupancy class is of the building's tier there, and none otherwise;
+            elsewhere the donor of s05.
+    """
+
+    def per_world(value: object) -> list:
+        return list(value) if isinstance(value, list) else [value] * n_worlds
+
+    def find_tier(asset_id: object, world: int) -> str | None:
+        asset = view.inventory.get(asset_id)
+        occupancy = (
+            None
+            if asset is None
+            else per_world(asset.features.get(OCCUPANCY_KEY))[world]
+        )
+        return None if is_missing_value(occupancy) else occupancy_tier(occupancy)
+
+    donors = {
+        asset_id: per_world(asset.features.get(IMPUTATION_DONOR_KEY))
+        for asset_id, asset in named.inventory.items()
+    }
+    for asset_id, asset in draw.inventory.items():
+        for world, stories in enumerate(per_world(asset.features.get(STORIES_KEY))):
+            if stories is None:
+                continue
+            donor = drawn_from[asset_id][world]
+            tier = find_tier(asset_id, world)
+            donors.setdefault(asset_id, [None] * n_worlds)[world] = (
+                donor
+                if tier is not None and find_tier(donor, world) == tier
+                else None
+            )
+    ids = sorted(donors, key=str)
+    return _build_world_inventory(
+        ids,
+        {a: (named.inventory.get(a) or view.inventory[a]).coordinates for a in ids},
+        {a: {IMPUTATION_DONOR_KEY: donors[a]} for a in ids},
+        n_worlds,
+    )
+
+
+def _build_world_inventory(
+    ids: Sequence[str],
+    coordinates: Mapping[str, Any],
+    by_world: Mapping[str, Mapping[str, list]],
+    n_worlds: int,
+    vector_features: Collection[str] | None = None,
+) -> AssetInventory:
+    """
+    Build an inventory of new assets from values held per world.
+
+    Args:
+        ids (Sequence[str]):
+            The asset ids, in the order of the inventory.
+        coordinates (Mapping[str, Any]):
+            The coordinates of each asset.
+        by_world (Mapping[str, Mapping[str, list]]):
+            By asset id and feature, the value in each world, ``None`` in a world
+            without one. An asset without values holds none.
+        n_worlds (int):
+            The number of worlds.
+        vector_features (Collection[str] | None, optional):
+            The features whose values are vectors, as ``_build_inventory`` takes
+            them.
+
+    Returns:
+        AssetInventory:
+            The inventory, each value one where every world holds the same.
+    """
+    return _build_inventory(
+        ids,
+        coordinates,
+        {
+            asset_id: {
+                feature: collapse_realizations(values)
+                for feature, values in features.items()
+            }
+            for asset_id, features in by_world.items()
+        },
+        n_pw=n_worlds,
+        vector_features=vector_features,
+    )
+
+
 def _write_coded_values(
     asset_id: str, features: dict[str, Any], values: Mapping[str, Any], label: str
 ) -> None:
@@ -3010,6 +3155,7 @@ class HazusEQInventoryCompiler:
         acs_vintage: int = DEFAULT_ACS_VINTAGE,
         block_group_vintage: int = DEFAULT_TIGER_VINTAGE,
         local_overlap_share: float = DEFAULT_LOCAL_OVERLAP_SHARE,
+        min_unit_area_sqft: float = MIN_UNIT_AREA_SQFT,
     ) -> None:
         """
         Store the compiler's settings and refuse any that a component would refuse.
@@ -3054,7 +3200,8 @@ class HazusEQInventoryCompiler:
             budget_options (Mapping[str, object], optional):
                 Keyword arguments of :class:`ACSUnitBudget` other than its table,
                 mobile-home park points, imputer, seed, ``threshold_sqft``,
-                ``drop_without_acs`` and ``warn_gaps``, which the compiler sets.
+                ``drop_without_acs``, ``warn_gaps`` and ``min_unit_area_sqft``, which
+                the compiler sets.
             sampler_options (Mapping[str, object], optional):
                 Keyword arguments of :class:`ACSYearBuiltSampler` other than its
                 tables, seed and world, which the compiler passes.
@@ -3083,6 +3230,10 @@ class HazusEQInventoryCompiler:
                 cover it remove it, used only where ``CompilerInputs.local_polygons``
                 is true. It must lie below the stacked merge's ``COPY_IOU``. Defaults
                 to :data:`DEFAULT_LOCAL_OVERLAP_SHARE`.
+            min_unit_area_sqft (float, optional):
+                The least gross area of a housing unit in square feet, which sets
+                the unit capacity that the unit budget reads. Defaults to
+                :data:`~brails.utils.unit_count_rules.MIN_UNIT_AREA_SQFT`.
 
         Raises:
             TypeError:
@@ -3097,8 +3248,9 @@ class HazusEQInventoryCompiler:
                 refuses the state with its completed tables (a state outside the West
                 Coast region, or one without a RES1 distribution); if the zone or the
                 method is refused by :class:`HazusEQDesignLevelInferer`; if
-                ``imputer_options`` holds ``n_batches``; or if the join or the
-                imputer refuses its settings.
+                ``imputer_options`` holds ``n_batches``; if ``min_unit_area_sqft`` is
+                not a finite number above zero; or if the join or the imputer refuses
+                its settings.
             NotImplementedError:
                 If the design level method is not implemented.
         """
@@ -3134,6 +3286,9 @@ class HazusEQInventoryCompiler:
             )
             raise ValueError(msg)
         self.local_overlap_share = local_overlap_share
+        # Refuses a limit that is not a finite number above zero.
+        unit_capacity(None, min_unit_area_sqft)
+        self.min_unit_area_sqft = float(min_unit_area_sqft)
         for name, vintage in (
             ('acs_vintage', acs_vintage),
             ('block_group_vintage', block_group_vintage),
@@ -3340,6 +3495,7 @@ class HazusEQInventoryCompiler:
             'budget_options': dict(self.budget_options),
             'sampler_options': dict(self.sampler_options),
             'merge_stacked': merge_stacked,
+            'min_unit_area_sqft': self.min_unit_area_sqft,
         }
         if inputs.local is not None:
             settings['local_overlap_share'] = self.local_overlap_share
@@ -3466,14 +3622,30 @@ class HazusEQInventoryCompiler:
         if inputs.local is not None:
             logs['local_heights'] = heights
 
-        # The unit budget and the imputation read world 0 as s03 leaves it, with the
-        # source of each footprint's occupancy class, and the budget is given the
+        # The early draw, the unit budget and the imputation read world 0 as s03
+        # leaves it, with the source of each footprint's occupancy class. The draw
+        # and s05 take the same observed donors, and the budget is given the
         # imputer that s05 then runs on the budget's targets.
         started = time.perf_counter()
         merged = sources.merge_world(0)
         occupancy_source = _read_occupancy_sources(merged)
+        local_claims = self._read_local_claims(inputs, sources, merged)
+        donors = _select_observed_donors(
+            merged,
+            occupancy_source,
+            local_claims.reclassed_claims,
+            vector_features=DEFAULT_VECTOR_FEATURES,
+        )
+        # The reads above are timed with the unit budget.
+        read = time.perf_counter() - started
+        started = time.perf_counter()
+        drawn, drawn_from = self._draw_story_counts(
+            logs, report, n_computed, merged, donors
+        )
+        report.set_timing(STAGE_S04_STORY_DRAW, time.perf_counter() - started)
+        started = time.perf_counter() - read
         imputer = ObservedDonorImputer(**self.imputer_options, seed=self.seed)
-        allocation, local_claims = self._allocate_units(
+        status = self._allocate_units(
             inputs,
             sources,
             logs,
@@ -3484,6 +3656,9 @@ class HazusEQInventoryCompiler:
             occupancy_source,
             imputer,
             boundary_assets,
+            local_claims,
+            drawn,
+            floors,
         )
         report.set_timing('s04_unit_budget', time.perf_counter() - started)
         started = time.perf_counter()
@@ -3495,19 +3670,27 @@ class HazusEQInventoryCompiler:
             merged,
             occupancy_source,
             imputer,
-            allocation,
+            donors,
+            status,
             local_claims,
             report,
         )
         report.set_timing('s05_imputation', time.perf_counter() - started)
-        del merged, allocation
+        del merged, donors, drawn
         self._freeze_view(STAGE_S05_VIEW, sources, report, n_computed)
         sources.freeze.freeze(
             STAGE_S05_DONORS,
-            imputation_donors_from_log(
-                imputation.log, imputation.targets, n_worlds=n_computed
+            _name_draw_donors(
+                imputation_donors_from_log(
+                    imputation.log, imputation.targets, n_worlds=n_computed
+                ),
+                sources.freeze.read(STAGE_S04_STORY_DRAW),
+                drawn_from,
+                sources.freeze.read(STAGE_S05_VIEW),
+                n_computed,
             ),
         )
+        del drawn_from
         imputer = imputation.imputer
         del imputation
 
@@ -5439,6 +5622,129 @@ class HazusEQInventoryCompiler:
         _note_local_heights(heights, report)
         return heights
 
+    def _draw_story_counts(
+        self,
+        logs: dict[str, pd.DataFrame],
+        report: CompilationReport,
+        n_computed: int,
+        merged: AssetInventory,
+        donors: AssetInventory,
+    ) -> tuple[dict[str, list[int | None]], dict[str, list]]:
+        """
+        Run s04_story_draw: draw a story count for every footprint without one.
+
+        The section "The run" of the README beside this module states the procedure.
+
+        Args:
+            logs (dict[str, pandas.DataFrame]):
+                The logs, which receive ``story_draw``.
+            report (CompilationReport):
+                The report, which receives a notice of the footprints that no donor
+                gives a story count.
+            n_computed (int):
+                The number of worlds computed.
+            merged (AssetInventory):
+                World 0 merged after s03. Read and not changed.
+            donors (AssetInventory):
+                The observed donors, those of ``s05_imputation``.
+
+        Returns:
+            tuple[dict[str, list[int | None]], dict[str, list]]:
+                Per world, the story count drawn for each footprint without one,
+                ``None`` in a world where no donor gave one, and the donor of each
+                drawn story count.
+        """
+        missing = [
+            asset_id
+            for asset_id, asset in merged.inventory.items()
+            if is_missing_value(asset.features.get(STORIES_KEY))
+        ]
+        own_classes = {
+            asset_id: merged.inventory[asset_id].features[OCCUPANCY_KEY]
+            for asset_id in missing
+            if not is_missing_value(
+                merged.inventory[asset_id].features.get(OCCUPANCY_KEY)
+            )
+        }
+        drawn: dict[str, list[int | None]] = {
+            a: [None] * n_computed for a in missing
+        }
+        drawn_from: dict[str, list] = {a: [None] * n_computed for a in missing}
+        logged = []
+        # The second run takes the nearest donors at any distance, for the worlds
+        # in which the first found no donor within the cap or in the block group.
+        for any_distance in (False, True):
+            ids = [a for a in missing if None in drawn[a]]
+            if not ids:
+                break
+            features = {
+                asset_id: {
+                    key: value
+                    for key, value in merged.inventory[asset_id].features.items()
+                    if key not in (OCCUPANCY_KEY, UNITS_KEY)
+                }
+                | {STORIES_KEY: collapse_realizations(drawn[asset_id])}
+                for asset_id in ids
+            }
+            options = dict(self.imputer_options)
+            if any_distance:
+                options['cap_m'] = math.inf
+            targets = _build_inventory(
+                ids,
+                {a: merged.inventory[a].coordinates for a in ids},
+                features,
+                n_pw=n_computed,
+            )
+            result = ObservedDonorImputer(**options, seed=self.seed).impute_stage(
+                targets,
+                donors,
+                n_worlds=n_computed,
+                validate=_make_early_draw_check(own_classes),
+            )
+            named = imputation_donors_from_log(
+                result.log, targets, n_worlds=n_computed
+            ).inventory
+            open_worlds = {
+                (a, w) for a in ids for w in range(n_computed) if drawn[a][w] is None
+            }
+            for asset_id, asset in result.imputed.inventory.items():
+                stories = asset.features.get(STORIES_KEY)
+                for world in range(n_computed):
+                    value = stories[world] if isinstance(stories, list) else stories
+                    if drawn[asset_id][world] is None and value is not None:
+                        drawn[asset_id][world] = value
+                        donor = named[asset_id].features[IMPUTATION_DONOR_KEY]
+                        drawn_from[asset_id][world] = (
+                            donor[world] if isinstance(donor, list) else donor
+                        )
+            log = result.log[
+                [
+                    (a, w) in open_worlds
+                    for a, w in zip(result.log['asset_id'], result.log['world'])
+                ]
+            ].copy()
+            log['any_distance'] = any_distance
+            logged.append(log)
+        story_draw = (
+            pd.concat(logged, ignore_index=True)
+            if logged
+            else pd.DataFrame(columns=[*LOG_COLUMNS, 'any_distance'])
+        )
+        story_draw['values'] = [
+            json.dumps(dict(values), default=str, sort_keys=True)
+            for values in story_draw['values']
+        ]
+        logs['story_draw'] = story_draw
+        without = sum(None in counts for counts in drawn.values())
+        if without:
+            report.note(
+                f'Story counts: {without} footprint{"s" * (without != 1)} found no '
+                'donor of a story count at any distance, and the unit budget read '
+                f'{"their plan areas" if without != 1 else "its plan area"} at one '
+                'story.'
+            )
+        return drawn, drawn_from
+
     def _read_local_claims(  # noqa: C901
         self,
         inputs: CompilerInputs,
@@ -5542,7 +5848,7 @@ class HazusEQInventoryCompiler:
             replaced,
         )
 
-    def _allocate_units(
+    def _allocate_units(  # noqa: C901
         self,
         inputs: CompilerInputs,
         sources: _WorldSources,
@@ -5554,9 +5860,12 @@ class HazusEQInventoryCompiler:
         occupancy_source: Mapping[str, str | None],
         imputer: ObservedDonorImputer,
         boundary_assets: frozenset[str] | None,
-    ) -> tuple[UnitBudgetResult, _LocalClaims]:
+        local_claims: _LocalClaims,
+        drawn: Mapping[str, list[int | None]],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
+    ) -> dict[str, bool]:
         """
-        Run s04: the unit budget.
+        Run s04_unit_budget: the unit budget, called once per world.
 
         The section "The run" of the README beside this module states the procedure,
         and the section "Local inputs" states which local records the step passes as
@@ -5568,7 +5877,8 @@ class HazusEQInventoryCompiler:
                 the budget reads.
             sources (_WorldSources):
                 The sources, to which the budget's values are added as the part
-                :data:`STAGE_S04_UNIT_BUDGET`, the occupancy classes it relabels and
+                :data:`STAGE_S04_UNIT_BUDGET`, the drawn story counts as the part
+                :data:`STAGE_S04_STORY_DRAW`, the occupancy classes it relabels and
                 the local values its claims replace as the record
                 :data:`STAGE_S04_WITHHELD`, and, with a local inventory, the join's
                 values its claims replace as the record
@@ -5595,37 +5905,35 @@ class HazusEQInventoryCompiler:
             boundary_assets (frozenset[str] | None):
                 The footprints inside the boundary, whose block groups the notice of
                 the gaps counts, or ``None`` without a boundary.
+            local_claims (_LocalClaims):
+                The local records as the budget reads them.
+            drawn (Mapping[str, list[int | None]]):
+                The story counts of ``s04_story_draw``, per world.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint, as
+                :func:`~brails.utils.unit_count_rules.gross_area` takes them.
 
         Returns:
-            tuple[UnitBudgetResult, _LocalClaims]:
-                The budget's allocation, whose values s05's targets carry, and the
-                local records as the budget read them.
+            dict[str, bool]:
+                The residential status that s05 gives the imputer, false for a
+                footprint the budget passes on in any world and true for one it makes
+                a dwelling or a mobile home or takes as a claim in every world.
         """
-        local_claims = self._read_local_claims(inputs, sources, merged)
         claims, reclassed_claims, priority, nonresidential, derived, replaced = (
             local_claims
         )
-
         # A footprint has an observed occupancy class where one of
         # _OCCUPANCY_SOURCE_LABELS holds its class, and a claim is reached as well.
-        with_occupancy_source = _select_assets(
-            merged,
-            (
-                a
-                for a, source in occupancy_source.items()
-                if source in _OCCUPANCY_SOURCE_LABELS or a in claims
-            ),
-            vector_features=DEFAULT_VECTOR_FEATURES,
-        )
-        without_occupancy_source = _select_assets(
-            merged,
-            (
-                a
-                for a, source in occupancy_source.items()
-                if source not in _OCCUPANCY_SOURCE_LABELS and a not in claims
-            ),
-            vector_features=DEFAULT_VECTOR_FEATURES,
-        )
+        reached_ids = [
+            a
+            for a, source in occupancy_source.items()
+            if source in _OCCUPANCY_SOURCE_LABELS or a in claims
+        ]
+        target_ids = [
+            a
+            for a, source in occupancy_source.items()
+            if source not in _OCCUPANCY_SOURCE_LABELS and a not in claims
+        ]
         relabel = {
             a: source
             for a, source in occupancy_source.items()
@@ -5644,82 +5952,139 @@ class HazusEQInventoryCompiler:
             seed=self.seed,
             threshold_sqft=0,
             warn_gaps=False,
+            min_unit_area_sqft=self.min_unit_area_sqft,
             **self.budget_options,
         )
-        allocation = budget.allocate(
-            without_occupancy_source,
-            with_occupancy_source,
-            n_worlds=n_computed,
-            relabel_sources=relabel,
-            claims=claims,
-            priority=priority,
-            nonresidential=nonresidential,
+        # The plan area of each footprint's outline in square feet, as s12 reads it;
+        # the budget refuses an outline it cannot read.
+        plans = {}
+        for asset_id, asset in merged.inventory.items():
+            try:
+                with_area = AssetInventory.has_area(asset.coordinates)
+            except ValueError:
+                continue
+            if with_area:
+                plan = (
+                    AssetInventory.centroid_and_plan_area(asset.coordinates)[2]
+                    / UNIT_TO_METER['ft'] ** 2
+                )
+                if plan > 0:
+                    plans[asset_id] = plan
+        allocations = self._call_budget_per_world(
+            budget,
+            merged,
+            drawn,
+            plans,
+            floors,
+            target_ids,
+            reached_ids,
+            relabel,
+            local_claims,
+            n_computed,
         )
-        if allocation.dropped:
-            msg = (
-                f'The unit budget dropped {len(allocation.dropped)} footprint(s) at '
-                'a threshold_sqft of 0, which the compiler does not handle.'
-            )
-            raise RuntimeError(msg)
-        logs['budget'] = allocation.log
-        logs['budget_diagnostic'] = allocation.diagnostic
-        logs['budget_gaps'] = allocation.gaps
+
+        passed, status, values = self._combine_budget_worlds(allocations, n_computed)
+        logs['budget'] = pd.concat(
+            [a.log.assign(world=w) for w, a in enumerate(allocations)],
+            ignore_index=True,
+        )
+        logs['budget_diagnostic'] = pd.concat(
+            [a.diagnostic for a in allocations], ignore_index=True
+        )
+        logs['budget_gaps'] = gaps = pd.concat(
+            [a.gaps.assign(world=w) for w, a in enumerate(allocations)],
+            ignore_index=True,
+        )
         logs['budget_nonresidential'] = pd.DataFrame(
-            {'asset_id': list(allocation.nonresidential)}, dtype=object
-        )
-        gaps = allocation.gaps
-        self._note_budget_gaps(report, gaps, merged, boundary_assets)
-        replaced[:0] = [
-            (
-                row.asset_id,
-                row.feature,
-                row.source,
-                row.value,
-                'a footprint near a mobile-home park point made a mobile home',
+            sorted(passed, key=lambda pair: (pair[1], str(pair[0]))),
+            columns=['asset_id', 'world'],
+        ).astype({'asset_id': object, 'world': int})
+        self._note_budget_gaps(report, gaps, merged, boundary_assets, n_computed)
+        # (world, asset id, feature, source label, value, reason) per value the
+        # budget replaces, in each world.
+        replacements = []
+        for world, allocation in enumerate(allocations):
+            replacements.extend(
+                (
+                    world,
+                    row.asset_id,
+                    row.feature,
+                    row.source,
+                    row.value,
+                    'a footprint near a mobile-home park point made a mobile home',
+                )
+                for row in allocation.withheld.itertuples(index=False)
             )
-            for row in allocation.withheld.itertuples(index=False)
-        ]
+            replacements.extend((world, *entry) for entry in replaced)
         # A record withholds a feature of an asset from one source, so the join's
         # values that a claim replaces have a record of their own.
-        withheld: dict[str, dict[str, str]] = {}
-        withheld_join: dict[str, dict[str, str]] = {}
-        for asset_id, feature, source, _, _ in replaced:
+        withheld: dict[str, dict[str, list]] = {}
+        withheld_join: dict[str, dict[str, list]] = {}
+        for world, asset_id, feature, source, _, _ in replacements:
             record = (
                 withheld_join
                 if source != 'local' and asset_id in claims
                 else withheld
             )
-            record.setdefault(asset_id, {})[feature] = source
+            record.setdefault(asset_id, {}).setdefault(feature, [None] * n_computed)[
+                world
+            ] = source
         kept = sorted(merged.inventory, key=str)
-        sources.add_withheld(
-            STAGE_S04_WITHHELD,
-            _build_inventory(sorted(withheld, key=str), centroids, withheld),
-        )
-        if inputs.local is not None:
+        for stage, record in (
+            (STAGE_S04_WITHHELD, withheld),
+            *(
+                ()
+                if inputs.local is None
+                else ((STAGE_S04_WITHHELD_JOIN, withheld_join),)
+            ),
+        ):
             sources.add_withheld(
-                STAGE_S04_WITHHELD_JOIN,
-                _build_inventory(
-                    sorted(withheld_join, key=str), centroids, withheld_join
+                stage,
+                _build_world_inventory(
+                    sorted(record, key=str), centroids, record, n_computed
                 ),
             )
         sources.add_part(
             'imputed',
             STAGE_S04_UNIT_BUDGET,
-            _build_inventory(
+            _build_world_inventory(
                 kept,
                 centroids,
-                {
-                    asset_id: asset.features
-                    for asset_id, asset in allocation.imputed.inventory.items()
-                },
-                n_pw=n_computed,
-                vector_features=allocation.imputed.vector_features,
+                {a: values[a] for a in kept if a in values},
+                n_computed,
+                vector_features=allocations[0].imputed.vector_features,
             ),
         )
+        # A drawn story count stays where the footprint holds an occupancy class
+        # after the budget and is not passed on. Elsewhere s05 copies a story count,
+        # with the occupancy class of the same donor where the footprint holds none.
+        story_draw = {}
+        for asset_id, counts in drawn.items():
+            own = not is_missing_value(
+                merged.inventory[asset_id].features.get(OCCUPANCY_KEY)
+            )
+            budgeted = values.get(asset_id, {}).get(
+                OCCUPANCY_KEY, [None] * n_computed
+            )
+            kept_counts = [
+                count
+                if budgeted[w] is not None or (own and (asset_id, w) not in passed)
+                else None
+                for w, count in enumerate(counts)
+            ]
+            if any(count is not None for count in kept_counts):
+                story_draw[asset_id] = {STORIES_KEY: kept_counts}
+        sources.add_part(
+            'imputed',
+            STAGE_S04_STORY_DRAW,
+            _build_world_inventory(kept, centroids, story_draw, n_computed),
+        )
 
+        by_world: dict[int, list] = {world: [] for world in range(n_computed)}
+        for world, *entry in replacements:
+            by_world[world].append(entry)
         for world in range(n_computed):
-            for asset_id, feature, source, old, reason in replaced:
-                new = allocation.imputed.inventory[asset_id].features.get(feature)
+            for asset_id, feature, source, old, reason in by_world[world]:
                 report.record_action(
                     asset_id,
                     feature,
@@ -5727,11 +6092,149 @@ class HazusEQInventoryCompiler:
                     action='withheld',
                     world=world,
                     old=old,
-                    new=new[world] if isinstance(new, list) else new,
+                    new=values.get(asset_id, {}).get(feature, [None] * n_computed)[
+                        world
+                    ],
                     source=source,
                     reason=reason,
                 )
-        return allocation, local_claims
+        return status
+
+    def _call_budget_per_world(
+        self,
+        budget: ACSUnitBudget,
+        merged: AssetInventory,
+        drawn: Mapping[str, list[int | None]],
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
+        target_ids: Sequence[str],
+        reached_ids: Sequence[str],
+        relabel: Mapping[str, str],
+        local_claims: _LocalClaims,
+        n_computed: int,
+    ) -> list[UnitBudgetResult]:
+        """
+        Call the unit budget once per world, on that world's gross areas.
+
+        Args:
+            budget (ACSUnitBudget):
+                The budget.
+            merged (AssetInventory):
+                World 0 merged after s03. Read and not changed.
+            drawn (Mapping[str, list[int | None]]):
+                The story counts of ``s04_story_draw``, per world.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint, as
+                :func:`~brails.utils.unit_count_rules.gross_area` takes them.
+            target_ids (Sequence[str]):
+                The budget's targets.
+            reached_ids (Sequence[str]):
+                The footprints with an observed occupancy class, and the claims.
+            relabel (Mapping[str, str]):
+                The footprints the mobile-home rule may convert, with the source of
+                their occupancy class.
+            local_claims (_LocalClaims):
+                The local records as the budget reads them.
+            n_computed (int):
+                The number of worlds computed.
+
+        Returns:
+            list[UnitBudgetResult]:
+                The budget's result in each world, in world order.
+        """
+        allocations: list[UnitBudgetResult] = []
+        for world in range(n_computed):
+            # The world's working inventory: world 0 with its drawn story counts.
+            working = _select_assets(merged, merged.inventory)
+            for asset_id, counts in drawn.items():
+                if counts[world] is not None:
+                    asset = merged.inventory[asset_id]
+                    working.inventory[asset_id] = Asset(
+                        asset_id,
+                        asset.coordinates,
+                        {**asset.features, STORIES_KEY: counts[world]},
+                    )
+            gross_areas = {}
+            for asset_id, plan in plans.items():
+                stories = stated_number(
+                    working.inventory[asset_id].features.get(STORIES_KEY)
+                )
+                gross_areas[asset_id] = gross_area(
+                    plan,
+                    1.0 if stories is None else stories,
+                    floors.get(asset_id, ()),
+                )
+            allocations.append(
+                budget.allocate(
+                    _select_assets(
+                        working, target_ids, vector_features=DEFAULT_VECTOR_FEATURES
+                    ),
+                    _select_assets(
+                        working, reached_ids, vector_features=DEFAULT_VECTOR_FEATURES
+                    ),
+                    world=world,
+                    relabel_sources=relabel,
+                    claims=local_claims.claims,
+                    priority=local_claims.priority,
+                    nonresidential=local_claims.nonresidential,
+                    gross_areas=gross_areas,
+                )
+            )
+        return allocations
+
+    @staticmethod
+    def _combine_budget_worlds(
+        allocations: Sequence[UnitBudgetResult], n_computed: int
+    ) -> tuple[set[tuple[str, int]], dict[str, bool], dict[str, dict]]:
+        """
+        Combine the unit budget's results of every world.
+
+        Args:
+            allocations (Sequence[UnitBudgetResult]):
+                The budget's result in each world, in world order.
+            n_computed (int):
+                The number of worlds computed.
+
+        Returns:
+            tuple[set[tuple[str, int]], dict[str, bool], dict[str, dict]]:
+                Each footprint passed on, with the world; the residential status
+                that s05 gives the imputer; and the budget's values of each
+                footprint, per feature and world.
+
+        Raises:
+            RuntimeError:
+                If a world's budget dropped a footprint, which the compiler's
+                ``threshold_sqft`` of 0 rules out.
+        """
+        dropped = {a for allocation in allocations for a in allocation.dropped}
+        if dropped:
+            msg = (
+                f'The unit budget dropped {len(dropped)} footprint(s) at a '
+                'threshold_sqft of 0, which the compiler does not handle.'
+            )
+            raise RuntimeError(msg)
+        passed = {
+            (asset_id, world)
+            for world, allocation in enumerate(allocations)
+            for asset_id in allocation.nonresidential
+        }
+        status = {}
+        for asset_id in {a for a, _ in passed}:
+            status[asset_id] = False
+        for asset_id in set(allocations[0].residential) - status.keys():
+            if all(a.residential.get(asset_id) is True for a in allocations):
+                status[asset_id] = True
+        # The budget's values of each footprint, per feature and world.
+        values: dict[str, dict[str, list]] = {}
+        for world, allocation in enumerate(allocations):
+            for asset_id, asset in allocation.imputed.inventory.items():
+                for feature, value in asset.features.items():
+                    values.setdefault(asset_id, {}).setdefault(
+                        feature, [None] * n_computed
+                    )[world] = value[0] if isinstance(value, list) else value
+        return passed, status, values
 
     @staticmethod
     def _note_budget_gaps(
@@ -5739,6 +6242,7 @@ class HazusEQInventoryCompiler:
         gaps: pd.DataFrame,
         merged: AssetInventory,
         boundary_assets: frozenset[str] | None,
+        n_computed: int,
     ) -> None:
         """
         Add to the report the notices of the unit budget's gaps.
@@ -5747,20 +6251,35 @@ class HazusEQInventoryCompiler:
             report (CompilationReport):
                 The report, which receives the notices.
             gaps (pandas.DataFrame):
-                The budget's log ``budget_gaps``.
+                The budget's log ``budget_gaps``, with the column ``world``.
             merged (AssetInventory):
-                World 0 merged after s03, whose block groups the boundary's
-                footprints lie in. Read and not changed.
+                World 0 merged after s03, which gives the block group of each
+                footprint inside the boundary. Read and not changed.
             boundary_assets (frozenset[str] | None):
                 The footprints inside the boundary, whose block groups the notice of
                 the gaps counts, or ``None`` without a boundary.
+            n_computed (int):
+                The number of worlds computed.
         """
-        short = gaps[gaps['kind'] == GAP_CANDIDATE_SHORTFALL]
-        over = gaps[gaps['kind'] == GAP_UNITS_OVER_CAPACITY]
-        if len(short) or len(over):
+        # The notices give the largest count over the worlds of each count summed
+        # over one world's gaps.
+        inside_groups = (
+            None
+            if boundary_assets is None
+            else {
+                merged.inventory[a].features.get(BLOCK_GROUP_KEY)
+                for a in boundary_assets
+                if a in merged.inventory
+            }
+        )
+        found = []
+        for world in range(n_computed):
+            world_gaps = gaps[gaps['world'] == world]
+            short = world_gaps[world_gaps['kind'] == GAP_CANDIDATE_SHORTFALL]
+            over = world_gaps[world_gaps['kind'] == GAP_UNITS_OVER_CAPACITY]
             groups = set(short['block_group']) | set(over['block_group'])
-            lost = gaps[
-                gaps['kind'].isin(
+            lost = world_gaps[
+                world_gaps['kind'].isin(
                     [
                         GAP_BIN_WITHOUT_BUILDING,
                         GAP_MOBILE_HOME_SHORTFALL,
@@ -5768,11 +6287,34 @@ class HazusEQInventoryCompiler:
                         GAP_UNITS_OVER_CAPACITY,
                     ]
                 )
-                & gaps['block_group'].isin(groups)
+                & world_gaps['block_group'].isin(groups)
             ]
-            units = int(lost['units'].sum())
-            buildings = int(short['count'].sum())
-            where = f'In {len(groups)} block group{"s" * (len(groups) != 1)}, '
+            inside = groups & (inside_groups or set())
+            beyond = world_gaps[world_gaps['kind'] == GAP_UNITS_BEYOND_CENSUS]
+            found.append(
+                (
+                    len(groups),
+                    int(lost['units'].sum()),
+                    int(short['count'].sum()),
+                    len(inside),
+                    int(lost.loc[lost['block_group'].isin(inside), 'units'].sum()),
+                    int(beyond['count'].sum()),
+                    beyond['block_group'].nunique(),
+                    int(beyond['units'].sum()),
+                )
+            )
+        (
+            n_groups,
+            units,
+            buildings,
+            n_inside,
+            held,
+            claimed,
+            in_groups,
+            beyond_units,
+        ) = (max(counts) for counts in zip(*found))
+        if n_groups:
+            where = f'In {n_groups} block group{"s" * (n_groups != 1)}, '
             sentences = []
             if units:
                 sentences.append(
@@ -5793,17 +6335,11 @@ class HazusEQInventoryCompiler:
                     'the census.'
                 )
             if boundary_assets is not None:
-                inside = groups & {
-                    merged.inventory[a].features.get(BLOCK_GROUP_KEY)
-                    for a in boundary_assets
-                    if a in merged.inventory
-                }
-                held = int(lost.loc[lost['block_group'].isin(inside), 'units'].sum())
                 sentences.append(
-                    f'Of these block groups, {len(inside)} '
-                    f'hold{"s" * (len(inside) == 1)} footprints inside the boundary'
+                    f'Of these block groups, {n_inside} '
+                    f'hold{"s" * (n_inside == 1)} footprints inside the boundary'
                     + (f', with {held} of these housing units.' if held else '.')
-                    if inside
+                    if n_inside
                     else 'None of these block groups holds footprints inside the '
                     'boundary.'
                 )
@@ -5811,16 +6347,12 @@ class HazusEQInventoryCompiler:
                 'The log budget_gaps lists the units and buildings by block group.'
             )
             report.note(' '.join(sentences))
-        beyond = gaps[gaps['kind'] == GAP_UNITS_BEYOND_CENSUS]
-        if len(beyond):
-            claimed = int(beyond['count'].sum())
-            in_groups = beyond['block_group'].nunique()
-            held = int(beyond['units'].sum())
+        if claimed:
             report.note(
                 f'In {in_groups} block group{"s" * (in_groups != 1)}, {claimed} '
                 f'local record{"s" * (claimed != 1)} '
-                f'hold{"s" * (claimed == 1)} {held} '
-                f'unit{"s" * (held != 1)} more than the census counts for '
+                f'hold{"s" * (claimed == 1)} {beyond_units} '
+                f'unit{"s" * (beyond_units != 1)} more than the census counts for '
                 'buildings of their size, as the log budget_gaps records under '
                 f'{GAP_UNITS_BEYOND_CENSUS}.'
             )
@@ -5834,16 +6366,19 @@ class HazusEQInventoryCompiler:
         merged: AssetInventory,
         occupancy_source: Mapping[str, str | None],
         imputer: ObservedDonorImputer,
-        allocation: UnitBudgetResult,
+        donors: AssetInventory,
+        status: Mapping[str, bool],
         local_claims: _LocalClaims,
         report: CompilationReport,
     ) -> _ImputationOutcome:
         """
         Run s05: fill what is still missing from observed donors.
 
-        The targets carry the values of s04's allocation, and the imputer takes each
-        target's residential status from it in place of its own status round. The
-        section "The run" of the README beside this module states the procedure.
+        The targets hold, in each world, their features in that world's merged
+        inventory after ``s04_unit_budget``, and for a target whose residential
+        status the budget decided, the imputer takes that status in place of its own
+        status round. The section "The run" of the README beside this module states
+        the procedure.
 
         Args:
             sources (_WorldSources):
@@ -5857,20 +6392,23 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s03, as s04 read it. Read and not changed.
+                World 0 merged after s03, as ``s04_unit_budget`` read it. Read and
+                not changed.
             occupancy_source (Mapping[str, str | None]):
-                The source of each footprint's occupancy class in ``merged``, as s04
-                read it.
+                The source of each footprint's occupancy class in ``merged``, as
+                ``s04_unit_budget`` read it.
             imputer (ObservedDonorImputer):
-                The imputer s04's budget was given.
-            allocation (UnitBudgetResult):
-                The allocation of s04, whose values the targets carry.
+                The imputer the unit budget was given.
+            donors (AssetInventory):
+                The observed donors, those of ``s04_story_draw``. A claim whose
+                occupancy class ``s04_unit_budget`` replaces is none, since its
+                occupancy class is not known before the budget.
+            status (Mapping[str, bool]):
+                The residential status ``s04_unit_budget`` gives targets.
             local_claims (_LocalClaims):
-                The local records as s04 read them. A claim whose occupancy class s04
-                replaces is no donor, since its occupancy class is not known before
-                the budget, and a target that a local record names
-                ``NONRESIDENTIAL`` draws from the donors of the nonresidential tier
-                alone.
+                The local records as ``s04_unit_budget`` read them. A target that a
+                local record names ``NONRESIDENTIAL`` draws from the donors of the
+                nonresidential tier alone.
             report (CompilationReport):
                 The report, which receives a row for each unit count the step fills
                 or replaces, in the world it fills or replaces it.
@@ -5879,13 +6417,6 @@ class HazusEQInventoryCompiler:
             _ImputationOutcome:
                 The imputer, its targets and its log.
         """
-        # Every footprint the budget kept that is not an observed donor is a target.
-        donors = _select_observed_donors(
-            merged,
-            occupancy_source,
-            local_claims.reclassed_claims,
-            vector_features=DEFAULT_VECTOR_FEATURES,
-        )
         # A claim's unit count before the budget is missing or a minimum, and one on
         # an occupancy class outside UNIT_COUNT_CLASSES counts no housing units, so
         # neither donor gives one.
@@ -5899,22 +6430,23 @@ class HazusEQInventoryCompiler:
                     asset.coordinates,
                     {k: v for k, v in asset.features.items() if k != UNITS_KEY},
                 )
-        # Each target holds a copy of its merged features, updated with the features
-        # the unit budget allocated.
-        target_features = {}
-        for asset_id, asset in merged.inventory.items():
-            if asset_id in donors.inventory:
-                continue
-            features = dict(asset.features)
-            budgeted = allocation.imputed.inventory.get(asset_id)
-            if budgeted is not None:
-                features.update(budgeted.features)
-            target_features[asset_id] = features
-        targets = _build_inventory(
-            target_features,
-            {a: merged.inventory[a].coordinates for a in target_features},
-            target_features,
-            n_pw=n_computed,
+        # Every footprint that is not an observed donor is a target, with its
+        # features in each world's merged inventory.
+        target_ids = [a for a in merged.inventory if a not in donors.inventory]
+        by_world: dict[str, dict[str, list]] = {a: {} for a in target_ids}
+        for world in range(n_computed):
+            merged_world = sources.merge_world(world)
+            for asset_id in target_ids:
+                for key, value in merged_world.inventory[asset_id].features.items():
+                    by_world[asset_id].setdefault(key, [None] * n_computed)[
+                        world
+                    ] = value
+            del merged_world
+        targets = _build_world_inventory(
+            target_ids,
+            {a: merged.inventory[a].coordinates for a in target_ids},
+            by_world,
+            n_computed,
         )
         # A target that a local record names NONRESIDENTIAL draws only from the donors
         # whose occupancy class is of the nonresidential tier, which excludes lodging.
@@ -5949,7 +6481,7 @@ class HazusEQInventoryCompiler:
                 _select_assets(targets, ids, n_pw=n_computed),
                 pool,
                 n_worlds=n_computed,
-                status=allocation.residential,
+                status=status,
                 # A copy passes when its occupancy class and story count are a
                 # plausible pair.
                 validate=_is_plausible_pair,

@@ -78,6 +78,7 @@ from brails.utils.unit_count_rules import (
     UNIT_MIDPOINTS,
     WHOLE_UNIT_MIDPOINTS,
     stated_number,
+    unit_capacity,
     unit_contribution,
     unit_range,
     whole_number,
@@ -536,12 +537,12 @@ class ACSUnitBudget:
             ValueError:
                 If a threshold, radius, factor or ``mh_min_area_sqft`` is negative,
                 ``mh_max_area_sqft`` is below ``mh_min_area_sqft``, the gross area
-                per unit is not positive, the table lacks a column, holds a GEOID
-                that is not a string of :data:`~brails.constants.GEOID_LENGTH`
-                digits or repeats one, a mobile-home park geometry is not a point,
-                or a mobile-home park array is not of longitude and latitude pairs,
-                or ``imputer`` reads a status other than the residential occupancy
-                classes, its default.
+                per unit is not a finite number above zero, the table lacks a
+                column, holds a GEOID that is not a string of
+                :data:`~brails.constants.GEOID_LENGTH` digits or repeats one, a
+                mobile-home park geometry is not a point, or a mobile-home park array
+                is not of longitude and latitude pairs, or ``imputer`` reads a status
+                other than the residential occupancy classes, its default.
         """
         status = (imputer.status_key, set(imputer.status_values))
         if status != (OCCUPANCY_KEY, set(UNIT_COUNT_CLASSES)):
@@ -563,9 +564,8 @@ class ACSUnitBudget:
                 f'mh_min_area_sqft ({mh_min_area_sqft}).'
             )
             raise ValueError(msg)
-        if not min_unit_area_sqft > 0:
-            msg = 'min_unit_area_sqft must be positive.'
-            raise ValueError(msg)
+        # Refuses a limit that is not a finite number above zero.
+        unit_capacity(None, min_unit_area_sqft)
         self.b25024 = b25024
         self.mh_park_points = mh_park_points
         self.imputer = imputer
@@ -920,7 +920,7 @@ class ACSUnitBudget:
                 block_group,
                 math.inf,
                 gross_sqft * UNIT_TO_METER['ft'] ** 2,
-                math.floor(gross_sqft / self.min_unit_area_sqft),
+                unit_capacity(gross_sqft, self.min_unit_area_sqft) or 0,
                 source,
                 math.nan if stories is None else stories,
             )

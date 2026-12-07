@@ -45,6 +45,7 @@ from brails.constants import (
     GROSS_AREA_KEY,
     OCCUPANCY_GROUP_KEY,
     OCCUPANCY_KEY,
+    REPLACEMENT_COST_KEY,
     STORIES_KEY,
     UNITS_IS_MINIMUM_KEY,
     UNITS_KEY,
@@ -169,7 +170,15 @@ def test_units_of_housing_and_lodging() -> None:
     inputs = build_inputs()
     inputs = inputs._replace(local=AssetInventory())
     for asset_id, features in (
-        ('u04', {OCCUPANCY_GROUP_KEY: 'RES4', UNITS_KEY: 120}),
+        # Its own value, since no building of its occupancy class gives a rate.
+        (
+            'u04',
+            {
+                OCCUPANCY_GROUP_KEY: 'RES4',
+                UNITS_KEY: 120,
+                REPLACEMENT_COST_KEY: 1.0e6,
+            },
+        ),
         ('u06', {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8}),
     ):
         ring = square(*FOOTPRINTS[asset_id][:3])

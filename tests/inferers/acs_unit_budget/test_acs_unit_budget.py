@@ -1955,10 +1955,11 @@ class TestArguments:
         with pytest.raises(ValueError, match=match):
             budget(table({}), [], **window)
 
-    def test_unit_area_not_positive(self) -> None:
-        """A gross area per unit of zero raises."""
-        with pytest.raises(ValueError, match='positive'):
-            budget(table({}), [], min_unit_area_sqft=0.0)
+    @pytest.mark.parametrize('limit', [0.0, -300.0, math.inf, math.nan, True])
+    def test_unit_area_not_positive(self, limit: object) -> None:
+        """A gross area per unit that is not a finite number above zero raises."""
+        with pytest.raises(ValueError, match='finite number above zero'):
+            budget(table({}), [], min_unit_area_sqft=limit)
 
     def test_inventories(self) -> None:
         """Several worlds, shared assets and zero worlds raise."""

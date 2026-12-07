@@ -314,9 +314,10 @@ def test_claims(
 ) -> None:
     """A claim takes one of its occupancy classes and a unit count in its range."""
     log = compiled.logs['budget']
-    assert log.loc[log['asset_id'] == asset_id, 'outcome'].tolist() == [
-        OUTCOME_CLAIM
-    ]
+    assert (
+        log.loc[log['asset_id'] == asset_id, 'outcome'].tolist()
+        == [OUTCOME_CLAIM] * N_WORLDS
+    )
     for world in range(N_WORLDS):
         occupancy, _, units, units_code = outcome(compiled, asset_id, world)
         assert occupancy in classes
@@ -388,7 +389,8 @@ def test_flagged_counts(compiled: CompilationResult) -> None:
 
 def test_targets(compiled: CompilationResult) -> None:
     """A record of no stated use ranks first, and a nonresidential one passes on."""
-    log = compiled.logs['budget'].set_index('asset_id')
+    log = compiled.logs['budget']
+    log = log[log['world'] == 0].set_index('asset_id')
     assert log.loc['u06', 'priority']
     assert {'h02', 'u12'} <= set(compiled.logs['budget_nonresidential']['asset_id'])
     assert set(log.index[log['outcome'] == OUTCOME_NONRESIDENTIAL]) >= {'h02', 'u12'}
@@ -447,10 +449,16 @@ def test_notices(compiled: CompilationResult) -> None:
     (beyond,) = [n for n in notices if 'more than the census' in n]
     gaps = compiled.logs['budget_gaps']
     gaps = gaps[gaps['kind'] == GAP_UNITS_BEYOND_CENSUS]
+    # Each count is the largest over the worlds of its sum in one world.
+    per_world = gaps.groupby('world').agg(
+        groups=('block_group', 'nunique'),
+        count=('count', 'sum'),
+        units=('units', 'sum'),
+    )
     assert (
-        f'In {gaps["block_group"].nunique()} block groups, '
-        f'{int(gaps["count"].sum())} local records hold {int(gaps["units"].sum())} '
-        'units'
+        f'In {per_world["groups"].max()} block groups, '
+        f'{int(per_world["count"].max())} local records hold '
+        f'{int(per_world["units"].max())} units'
     ) in beyond
 
 

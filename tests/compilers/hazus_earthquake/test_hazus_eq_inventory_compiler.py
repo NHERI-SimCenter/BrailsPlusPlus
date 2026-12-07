@@ -175,6 +175,7 @@ FREEZE_ORDER = (
     's04_withheld',
     's04_withheld_join',
     's04_unit_budget',
+    's04_story_draw',
     's05_imputation',
     's05_view',
     's05_donors',
@@ -205,6 +206,7 @@ TIMED_ONCE = (
     's02_nsi_join',
     's03_story_counts',
     's03_nsi_story_counts',
+    's04_story_draw',
     's04_unit_budget',
     's05_imputation',
     's05_view_freeze',
@@ -1472,9 +1474,10 @@ class TestStoriesUnitsAndImputation:
     def test_imputed_targets(self, compiled: object) -> None:
         """A house and a store without a story count each get an imputed count, and the store gets no units."""
         result = compiled(n_worlds=3)
-        nonresidential = set(result.logs['budget_nonresidential']['asset_id'])
-        assert nonresidential
+        passed = result.logs['budget_nonresidential']
+        assert len(passed)
         for world in range(3):
+            nonresidential = set(passed.loc[passed['world'] == world, 'asset_id'])
             features = features_in(result.inventory, world)
             # RES1 without an NSI count or a height.
             assert features['w03'][SOURCE_STRING_KEY][STORIES_CODE] == 'I'
@@ -1550,16 +1553,26 @@ class TestStoriesUnitsAndImputation:
         with pytest.raises(RuntimeError, match='dropped 1 footprint'):
             compiler.compile(study_area)
 
-    def test_small_footprint_kept(self, compiled: object) -> None:
-        """A small footprint without a dwelling takes an occupancy class outside RES1 to RES3F."""
+    def test_small_footprint_passed_on_where_no_dwelling(
+        self, compiled: object
+    ) -> None:
+        """A small footprint one world makes a dwelling is passed on in the others."""
         result = compiled(n_worlds=3)
         log = result.logs['budget']
-        # d01 lies under the budget's default threshold of 1,000 sq ft.
-        assert (log.loc[log['asset_id'] == 'd01', 'plan_area_sqft'] < 1000).all()
-        assert 'd01' in set(result.logs['budget_nonresidential']['asset_id'])
+        log = log[log['asset_id'] == 'd01']
+        # d01 lies under the budget's default threshold of 1,000 sq ft, and its drawn
+        # story count of world 1 gives it a capacity of one unit.
+        assert (log['plan_area_sqft'] < 1000).all()
+        assert dict(zip(log['world'], log['outcome'])) == {
+            0: 'nonresidential',
+            1: 'dwelling',
+            2: 'nonresidential',
+        }
+        passed = result.logs['budget_nonresidential']
+        assert set(passed.loc[passed['asset_id'] == 'd01', 'world']) == {0, 2}
         for world in range(3):
-            features = features_in(result.inventory, world)['d01']
-            assert features[OCCUPANCY_KEY] not in UNIT_COUNT_CLASSES
+            occupancy = features_in(result.inventory, world)['d01'][OCCUPANCY_KEY]
+            assert (occupancy in UNIT_COUNT_CLASSES) == (world == 1)
         rows = result.report.exclusions
         assert 's04_unit_budget' not in set(rows['stage'])
         assert 'dropped' not in set(rows['category'])
@@ -1631,13 +1644,28 @@ class TestStoriesUnitsAndImputation:
                 UNITS_KEY,
                 STORIES_KEY,
             }
-        # The budget gives no story count, and the two parts share no value.
+        # The budget gives no story count, the draw only story counts, and no two
+        # parts hold a value of one feature in one world.
         budget = read('s04_unit_budget').inventory
-        imputation = read('s05_imputation').inventory
         assert all(STORIES_KEY not in a.features for a in budget.values())
-        assert all(
-            not set(budget[a].features) & set(imputation[a].features) for a in kept
-        )
+        draw = read('s04_story_draw')
+        assert draw.n_pw == 3
+        assert {k for a in draw.inventory.values() for k in a.features} == {
+            STORIES_KEY
+        }
+        for world in range(3):
+            held = [
+                features_in(read(stage), world)
+                for stage in ('s04_unit_budget', 's04_story_draw', 's05_imputation')
+            ]
+            for asset_id in kept:
+                keys = [
+                    {k for k, v in part[asset_id].items() if v is not None}
+                    for part in held
+                ]
+                assert not keys[0] & keys[1]
+                assert not keys[1] & keys[2]
+                assert not keys[0] & keys[2]
         for stage in (
             's03_story_counts',
             's03_withheld',
@@ -1792,10 +1820,10 @@ class TestStoryCountsAtEntry:
 
 
 class TestWorlds:
-    """A world does not depend on the number of worlds compiled."""
+    """The worlds of a compilation and the number of worlds compiled."""
 
     def test_merge_keys_do_not_depend_on_n_worlds(self, study_area: object) -> None:
-        """World 0's last merged inventory holds the same features at one world and seven."""
+        """World 0's last merge holds the same features at one world and seven."""
         real = hc._WorldSources.merge_world
         keys = {}
         for n_worlds in (1, 7):
@@ -1822,8 +1850,10 @@ class TestWorlds:
             }
         assert keys[1] == keys[7]
 
-    def test_world_unchanged_when_n_worlds_changes(self, compiled: object) -> None:
-        """World 2 of three worlds and of five are the same, rows included."""
+    def test_world_unchanged_from_three_worlds_to_five(
+        self, compiled: object
+    ) -> None:
+        """At this seed, world 2 of three worlds and of five match, rows included."""
         three, five = compiled(n_worlds=3), compiled(n_worlds=5)
         assert features_in(three.inventory, 2) == features_in(five.inventory, 2)
         for frame in ('records', 'exclusions'):
@@ -1831,6 +1861,47 @@ class TestWorlds:
             assert rows == rows_of(getattr(five.report, frame), 2)
         assert rows_of(three.report.records, 2)
         assert rows_of(three.report.exclusions, 2)
+
+    @pytest.mark.parametrize('seed', [SEED, SEED + 1, SEED + 2, SEED + 3])
+    def test_worlds_unchanged_from_two_worlds_to_ten(
+        self, study_area: object, seed: int
+    ) -> None:
+        """Worlds 0 and 1 of two worlds and of ten match, rows included."""
+        real = HazusEQInventoryCompiler._combine_budget_worlds
+        statuses = []
+
+        def combine(allocations: list, n_computed: int) -> tuple:
+            combined = real(allocations, n_computed)
+            statuses.append(combined[1])
+            return combined
+
+        with mock.patch.object(
+            HazusEQInventoryCompiler, '_combine_budget_worlds', side_effect=combine
+        ):
+            two, ten = (
+                HazusEQInventoryCompiler(
+                    seismic_zone='4',
+                    seed=seed,
+                    n_worlds=n_worlds,
+                    projected_crs=METRIC_CRS,
+                ).compile(study_area)
+                for n_worlds in (2, 10)
+            )
+        if seed == SEED + 1:
+            # u04 is a dwelling in worlds 0 and 1 and passed on in a later world, so
+            # its status for s05 is true in the run of two and false in that of ten.
+            assert (statuses[0]['u04'], statuses[1]['u04']) == (True, False)
+        for world in (0, 1):
+            assert features_in(two.inventory, world) == features_in(
+                ten.inventory, world
+            )
+            for frame in ('records', 'exclusions'):
+                rows = rows_of(getattr(two.report, frame), world)
+                assert rows == rows_of(getattr(ten.report, frame), world)
+            assert rows_of(two.report.exclusions, world)
+            local = rows_of(two.report._local['records'], world)
+            assert local
+            assert local == rows_of(ten.report._local['records'], world)
 
     def test_worlds_differ(self, compiled: object) -> None:
         """The study area's imputed values differ between worlds somewhere."""
@@ -2337,8 +2408,9 @@ class TestYearsAndTypes:
         assert mixed
         for asset_id in mixed:
             features = result.inventory.inventory[asset_id].features
-            assert features[EXCLUDED_KEY] is False
             for world, codes in enumerate(features[SOURCE_STRING_KEY]):
+                if features_in(result.inventory, world)[asset_id][EXCLUDED_KEY]:
+                    continue
                 residential = (
                     features_in(result.inventory, world)[asset_id][OCCUPANCY_KEY]
                     in UNIT_COUNT_CLASSES
@@ -2764,6 +2836,7 @@ class TestYearAndValueOfTheRest:
         # The buildings that named c02 as their s05 donor take c02's rate.
         served = log[log['donor_id'] == 'c02']
         assert set(zip(served['asset_id'], served['world'])) == {
+            ('u04', 0),
             ('u11', 3),
             ('u13', 4),
             ('u13', 9),
@@ -3121,7 +3194,13 @@ class TestLastSteps:
             inputs.nsi_points.inventory[12].features.update(
                 {OCCUPANCY_KEY: 'RES1', UNITS_KEY: 1, STORIES_KEY: nsi_res1_stories}
             )
-        with warnings.catch_warnings(record=True) as caught:
+        allocate = hc.ACSUnitBudget.allocate
+        with (
+            warnings.catch_warnings(record=True) as caught,
+            mock.patch.object(
+                hc.ACSUnitBudget, 'allocate', autospec=True, side_effect=allocate
+            ) as allocated,
+        ):
             warnings.simplefilter('always')
             result = HazusEQInventoryCompiler(
                 seismic_zone='4',
@@ -3175,6 +3254,10 @@ class TestLastSteps:
                 area_source = AREA_FROM_PARTS
             assert math.isclose(features[GROSS_AREA_KEY], expected)
             assert sources.loc[(merged_id, world), 'area_source'] == area_source
+            # The unit budget reads the same area for its capacity.
+            call = allocated.call_args_list[world].kwargs
+            assert call['world'] == world
+            assert math.isclose(call['gross_areas'][merged_id], expected)
             value = values.loc[(merged_id, world)]
             assert math.isclose(
                 features[REPLACEMENT_COST_KEY],
@@ -3438,6 +3521,7 @@ class TestBudgetGapsNotice:
                 study_area._replace(footprints=footprints, local=None)
             )
         gaps = result.logs['budget_gaps']
+        gaps = gaps[gaps['world'] == 0]
         # Below one unit of capacity, d01 takes none of its block group's 24 units.
         assert (
             gaps.loc[gaps['kind'] == GAP_BIN_WITHOUT_BUILDING, 'units'].sum() == 24
