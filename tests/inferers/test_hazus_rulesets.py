@@ -266,11 +266,12 @@ def _split_cells() -> Iterator[tuple[str, str, str, dict]]:
 
 
 def test_within_type_splits_cover_only_building_types_without_weight() -> None:
-    """Every building type with a split has no weight in its printed row."""
+    """A building type with a split outside RES1 has no weight in its printed row."""
     type_lists, type_weights = get_hazus_occ_type_mapping()
     membership = get_hazus_general_type_membership()
     for occupancy, band, era, split in _split_cells():
-        assert occupancy != 'RES1'
+        if occupancy == 'RES1':
+            continue
         row = dict(
             zip(
                 type_lists['West Coast'][band],
@@ -303,8 +304,20 @@ def test_industrial_wood_without_weight_splits_to_w2() -> None:
     }
 
 
-def test_the_within_type_splits_number_33() -> None:
-    """33 splits are held, and none for GOV2 steel."""
+def test_res1_splits_concrete_to_c2_in_every_era() -> None:
+    """The RES1 split gives C2 100 in each era, where California gives C2 none."""
+    type_lists, type_weights = get_hazus_occ_type_mapping()
+    position = type_lists['West Coast']['RES1'].index('C2')
+    splits = get_hazus_west_coast_within_type_splits()['RES1']
+    assert splits == {
+        '': {era: {'C2': 100} for era in ('pre_1950', '1950_to_1970', 'post_1970')}
+    }
+    for era in splits['']:
+        assert type_weights['West Coast']['RES1'][era]['California'][position] == 0
+
+
+def test_the_within_type_splits_number_36() -> None:
+    """36 splits are held, and none for GOV2 steel."""
     membership = get_hazus_general_type_membership()
     held = {
         (occupancy, band, era, building_type)
@@ -312,10 +325,9 @@ def test_the_within_type_splits_number_33() -> None:
         for building_type, members in membership.items()
         if set(members) & set(split)
     }
-    assert len(held) == 33
+    assert len(held) == 36
     assert ('GOV2', 'low_rise', '1950_to_1970', 'S') not in held
     splits = get_hazus_west_coast_within_type_splits()
-    assert 'RES1' not in splits
     mid_rise = splits['IND4']['mid_rise']['1950_to_1970']
     assert {name: mid_rise[name] for name in ('S1', 'S2', 'S4', 'S5')} == {
         'S1': 36,

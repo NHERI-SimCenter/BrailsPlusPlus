@@ -1305,30 +1305,56 @@ def test_a_named_steel_res1_draws_from_its_fallback(
     assert (verdict.types, verdict.weights) == expected
 
 
+@pytest.mark.parametrize('trusted', [(), ('a',)], ids=['unnamed', 'named'])
 @pytest.mark.parametrize('design_level', ['Pre-Code', *LATER_LEVELS])
-def test_a_named_concrete_res1_draws_c2(
+@pytest.mark.parametrize('year', [1930, 1960, 1990])
+def test_a_concrete_res1_draws_c2_from_its_split_in_every_era(
     build_inventory: Callable[..., AssetInventory],
+    year: int,
     design_level: str,
+    trusted: tuple,
 ) -> None:
-    """A named RES1 with C draws C2 alone at every design level."""
-    features = dict(CONCRETE_RES1, DesignLevel=design_level)
-    inferer = _inferer(trusted_building_type_assets={'a'})
-    verdict = inferer._resolve(features, set(), fallback=True)
+    """A RES1 with C draws C2 with the weight 100 of its split, named or not."""
+    features = dict(
+        CONCRETE_RES1, NumberOfStories=1, YearBuilt=year, DesignLevel=design_level
+    )
+    inferer = _inferer(trusted_building_type_assets=trusted)
+    verdict = inferer._resolve(features, set(), fallback=bool(trusted))
     inventory = build_inventory({'a': features})
     assert inferer.check(inventory).loc['a', 'diagnosis'] == DIAGNOSIS_OK
-    assert (verdict.types, verdict.weights) == (('C2',), (1.0,))
+    assert inferer.draw(inventory)['a'] == 'C2'
+    assert (verdict.types, verdict.weights) == (('C2',), (100.0,))
 
 
-def test_an_untrusted_res1_with_a_fallback_building_type_stays_infeasible(
+def test_a_concrete_res1_keeps_the_weight_its_row_gives_c2() -> None:
+    """Where the RES1 row gives C2 weight, as in Alaska, the split is not read."""
+    type_lists, type_weights = get_hazus_occ_type_mapping()
+    position = type_lists['West Coast']['RES1'].index('C2')
+    for era, year in YEAR_BY_ERA.items():
+        weight = type_weights['West Coast']['RES1'][era]['Alaska'][position]
+        features = dict(CONCRETE_RES1, NumberOfStories=1, YearBuilt=year)
+        verdict = _inferer(state='Alaska')._resolve(features, set())
+        assert weight not in (0, 100)
+        assert (verdict.types, verdict.weights) == (('C2',), (float(weight),))
+
+
+@pytest.mark.parametrize('state', ['Texas', 'Pennsylvania'])
+def test_outside_the_west_coast_a_concrete_res1_stays_infeasible(state: str) -> None:
+    """In Texas and Pennsylvania a RES1 with C is infeasible, named or not."""
+    inferer = _inferer(state=state)
+    unnamed = inferer._resolve(dict(CONCRETE_RES1), set())
+    named = inferer._resolve(dict(CONCRETE_RES1), set(), fallback=True)
+    assert unnamed.diagnosis == named.diagnosis == DIAGNOSIS_INFEASIBLE
+
+
+def test_an_untrusted_steel_res1_stays_infeasible(
     build_inventory: Callable[..., AssetInventory],
 ) -> None:
-    """Assets the caller does not name are diagnosed as without the keyword."""
-    inventory = build_inventory(
-        {'steel': dict(STEEL_RES1), 'concrete': dict(CONCRETE_RES1)}
-    )
+    """A steel RES1 the caller does not name is diagnosed as without the keyword."""
+    inventory = build_inventory({'steel': dict(STEEL_RES1)})
     named_other = _inferer(trusted_building_type_assets={'other'}).check(inventory)
     default = _inferer().check(inventory)
-    assert all(default['diagnosis'] == DIAGNOSIS_INFEASIBLE)
+    assert default.loc['steel', 'diagnosis'] == DIAGNOSIS_INFEASIBLE
     assert named_other.equals(default)
 
 
@@ -1424,29 +1450,19 @@ def test_the_fallback_draws_differ_by_world(
 def test_outside_the_west_coast_a_named_steel_res1_stays_infeasible(
     build_inventory: Callable[..., AssetInventory],
 ) -> None:
-    """In the Mid-West a named steel RES1 is infeasible, a concrete one draws C2."""
+    """In the Mid-West a named steel RES1 is infeasible."""
     res1 = {'OccupancyClass': 'RES1', 'DesignLevel': 'Pre-Code'}
     steel = build_inventory({'steel': dict(res1, BuildingType='S')})
-    concrete = build_inventory({'concrete': dict(res1, BuildingType='C')})
-    inferer = _inferer(
-        state='Iowa', trusted_building_type_assets={'steel', 'concrete'}
-    )
+    inferer = _inferer(state='Iowa', trusted_building_type_assets={'steel'})
     assert inferer.check(steel).loc['steel', 'diagnosis'] == DIAGNOSIS_INFEASIBLE
-    assert inferer.draw(concrete)['concrete'] == 'C2'
 
 
 @pytest.mark.parametrize('year', [1930, 1960, 1990])
-@pytest.mark.parametrize(
-    ('building_type', 'expected'), [('S', ('S3',)), ('C', ('C2',))]
-)
-def test_a_trusted_steel_or_concrete_res1_draws_its_fallback_in_every_era(
-    year: int, building_type: str, expected: tuple
-) -> None:
-    """The RES1 fallbacks hold in every West Coast era."""
-    features = dict(HOME, YearBuilt=year, DesignLevel='Moderate-Code')
-    features['BuildingType'] = building_type
+def test_a_trusted_steel_res1_draws_its_fallback_in_every_era(year: int) -> None:
+    """The RES1 fallback for steel applies in every West Coast era."""
+    features = dict(STEEL_RES1, YearBuilt=year, DesignLevel='Moderate-Code')
     verdict = _inferer()._resolve(features, set(), fallback=True)
-    assert verdict.types == expected
+    assert verdict.types == ('S3',)
 
 
 # ---------------------------------------------------------------------
@@ -1618,6 +1634,7 @@ def test_yields_structure_type_reads_the_splits_and_the_fallbacks() -> None:
     )
     assert not inferer.yields_structure_type('RES1', 1, 'S')
     assert inferer.yields_structure_type('RES1', 1, 'S', trusted_building_type=True)
+    assert inferer.yields_structure_type('RES1', 1, 'C')
 
 
 def test_yields_structure_type_without_a_year_accepts_any_era() -> None:

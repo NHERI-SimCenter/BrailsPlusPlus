@@ -2523,6 +2523,9 @@ BUILDING_TYPE_LOCAL = {
     'h08': {BUILDING_TYPE_KEY: 'S', YEAR_BUILT_KEY: 1930},
     'c05': {BUILDING_TYPE_KEY: 'C'},
 }
+# Footprints whose NSI house trusted_compile gives the building type C, each with
+# the NSI id of its house and a local year, one in each era.
+NSI_CONCRETE_HOUSES = {'h02': (2, 1930), 'h03': (3, 1960), 'h05': (5, 1990)}
 STRUCTURE_CODE = HAZUS_EQ_SOURCE_FEATURES.index(STRUCTURE_TYPE_KEY)
 HEIGHT_CLASS_CODE = HAZUS_EQ_SOURCE_FEATURES.index(HEIGHT_CLASS_KEY)
 
@@ -2530,10 +2533,11 @@ HEIGHT_CLASS_CODE = HAZUS_EQ_SOURCE_FEATURES.index(HEIGHT_CLASS_KEY)
 @pytest.fixture(scope='module')
 def trusted_compile() -> tuple[CompilationResult, list]:
     """
-    Compile the study area with the local values of ``BUILDING_TYPE_LOCAL``.
+    Compile the study area with ``BUILDING_TYPE_LOCAL`` and ``NSI_CONCRETE_HOUSES``.
 
-    NSI's house on h01 is given the building type S, which its RES1 cell gives no
-    weight.
+    NSI's house on h01 is given the building type S, and the houses of
+    ``NSI_CONCRETE_HOUSES`` the building type C with a local record of their year
+    only. The RES1 cells give neither building type weight.
 
     Returns:
         tuple[CompilationResult, list]:
@@ -2547,6 +2551,12 @@ def trusted_compile() -> tuple[CompilationResult, list]:
             asset_id, Asset(asset_id, square(x, y, side), dict(features))
         )
     inputs.nsi_points.inventory[1].features[BUILDING_TYPE_KEY] = 'S'
+    for asset_id, (fd_id, year) in NSI_CONCRETE_HOUSES.items():
+        inputs.nsi_points.inventory[fd_id].features[BUILDING_TYPE_KEY] = 'C'
+        x, y, side = FOOTPRINTS[asset_id][:3]
+        inputs.local.add_asset(
+            asset_id, Asset(asset_id, square(x, y, side), {YEAR_BUILT_KEY: year})
+        )
     spy = mock.Mock(wraps=hc.HazusEQStructureTypeInferer)
     with mock.patch.object(hc, 'HazusEQStructureTypeInferer', spy):
         result = HazusEQInventoryCompiler(
@@ -2556,7 +2566,7 @@ def trusted_compile() -> tuple[CompilationResult, list]:
 
 
 class TestTrustedBuildingTypeFallback:
-    """A local building type without weight draws from STRUCTURE_TYPE_FALLBACKS."""
+    """Building types the tables give no weight are drawn, withheld or excluded."""
 
     def test_a_local_steel_res1_draws_s3_or_s5(self, trusted_compile: tuple) -> None:
         """A local RES1 of building type S draws S3 or S5 at Pre-Code, S3 later."""
@@ -2597,6 +2607,22 @@ class TestTrustedBuildingTypeFallback:
         for world in range(3):
             values = features_in(result.inventory, world)['h01']
             assert values[STRUCTURE_TYPE_KEY] in {'W1', 'RM1'}
+
+    def test_an_nsi_concrete_res1_draws_c2_in_every_era(
+        self, trusted_compile: tuple
+    ) -> None:
+        """NSI's C on a RES1 is not withheld and draws C2 in every era."""
+        result, _ = trusted_compile
+        records = result.report.records
+        resolved = records[records['stage'] == 's08_resolution']
+        assert not set(NSI_CONCRETE_HOUSES) & set(resolved['asset_id'])
+        for world in range(3):
+            features = features_in(result.inventory, world)
+            for asset_id, (_, year) in NSI_CONCRETE_HOUSES.items():
+                values = features[asset_id]
+                assert values[YEAR_BUILT_KEY] == year
+                assert values[OCCUPANCY_KEY] == 'RES1'
+                assert values[STRUCTURE_TYPE_KEY] == 'C2'
 
     def test_a_local_res2_without_a_building_type_draws_mh(
         self, trusted_compile: tuple

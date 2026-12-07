@@ -125,12 +125,7 @@ MULTIFAMILY_OCCUPANCIES = (
 # trusted_building_type_assets whose building type neither the cell nor a within-type
 # split gives weight. Keyed by the occupancy class and the building type.
 STRUCTURE_TYPE_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = (
-    MappingProxyType(
-        {
-            ('RES1', 'S'): ('S3', 'S5'),
-            ('RES1', 'C'): ('C2',),
-        }
-    )
+    MappingProxyType({('RES1', 'S'): ('S3', 'S5')})
 )
 
 # Story band whose cell, of the same occupancy class and era, an asset named in
@@ -852,6 +847,9 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             row = self._completed_weights[frame.occupancy][frame.band][frame.era]
         if not row:
             return (), ()
+        # The RES1 tables have no story band, so the band a RES1 frame carries is
+        # not read.
+        band = '' if frame.occupancy == 'RES1' else frame.band
         members = self._membership.get(frame.general_type)
         legal = frame.design_level in self._unreinforced_design_levels
         admitted = [
@@ -872,7 +870,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         ):
             split = (
                 self._within_type_splits.get(frame.occupancy, {})
-                .get(frame.band, {})
+                .get(band, {})
                 .get(frame.era, {})
             )
             kept = [
@@ -880,9 +878,6 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 for structure_type in admitted
                 if structure_type in members
             ]
-        # The RES1 tables have no story band, so the band a RES1 frame carries is
-        # not read.
-        band = '' if frame.occupancy == 'RES1' else frame.band
         if (
             frame.fallback
             and sum(weight for _, weight in kept) <= 0

@@ -1643,17 +1643,28 @@ def get_hazus_west_coast_within_type_splits() -> dict[
     The 6.0 rows of :func:`get_hazus_occ_type_mapping` give some building types no
     weight in a printed West Coast cell, where the 7.0 edition still prints how the
     building type divides among its structure types. These within-type splits are
-    transcribed from Tables A-2 to A-10 of the 7.0 edition, Appendix A. None is held
-    for a building type that the 6.0 row gives weight, and none for RES1. The section
-    "Within-type splits" of the README beside this module states which are taken.
+    transcribed from Tables A-2 to A-10, A-18 and A-19 of the 7.0 edition, Appendix
+    A. The RES1 split before 1950, where Table A-17 is misprinted, repeats the later
+    ones. None is held for a building type that the 6.0 row gives weight, except for
+    RES1, whose rows differ by state: its split of C serves the states whose row
+    gives C none. The section "Within-type splits" of the README beside this module
+    states which are taken.
 
     Returns:
         dict[str, dict[str, dict[str, dict]]]:
             Occupancy class to story band to era to the printed percentages of the
             structure types of each building type that has a split, which sum to 100
-            within that building type.
+            within that building type. RES1, whose tables have no story band, is
+            held under the story band ``''``.
     """
     return {
+        'RES1': {
+            '': {
+                'pre_1950': {'C2': 100},
+                '1950_to_1970': {'C2': 100},
+                'post_1970': {'C2': 100},
+            },
+        },
         'RES3': {
             'high_rise': {
                 'pre_1950': {'RM2': 100},
