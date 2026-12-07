@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from brails.constants import OCCUPANCY_KEY, UNITS_KEY
 from brails.types.asset_inventory import SOURCE_CODES
 
 if TYPE_CHECKING:
@@ -195,6 +196,34 @@ LOCAL_NSI_DIFFERS = 'differs'
 # height replaced NSI's.
 LOCAL_REPLACED_NSI = 'nsi'
 
+# The columns of the frames :meth:`CompilationReport.set_unit_maximum` takes: one row
+# per cut of a building's NSI unit count, per local record, world and feature a cut
+# lowered, per NSI point a caller reports as left unlinked for lack of room, and per
+# block group, world and size bin whose housing units no building had room for. A row
+# whose world is missing holds in every world.
+UNIT_MAXIMUM_NSI_CUT_COLUMNS = (
+    'asset_id',
+    'world',
+    'units_before',
+    'units_after',
+    'class_before',  # the building's occupancy class before the cut
+    'class_after',
+)
+UNIT_MAXIMUM_LOCAL_CUT_COLUMNS = (
+    'asset_id',
+    'local_id',  # the record's id
+    'world',
+    'feature',  # one of UNIT_MAXIMUM_LOCAL_FEATURES
+    'before',  # the record's value before the cut
+    'after',
+    'units',  # the building's unit count in the world after the compilation
+)
+UNIT_MAXIMUM_NO_ROOM_COLUMNS = ('fd_id', 'units')
+UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS = ('block_group', 'world', 'bin', 'units')
+
+# The features of a local record that a cut lowers.
+UNIT_MAXIMUM_LOCAL_FEATURES = (UNITS_KEY, OCCUPANCY_KEY)
+
 
 def _check_in_set(value: str, valid: Collection[str], kind: str) -> str:
     """
@@ -223,6 +252,23 @@ def _check_in_set(value: str, valid: Collection[str], kind: str) -> str:
     return value
 
 
+def _select_world_rows(frame: pd.DataFrame, world: int) -> pd.DataFrame:
+    """
+    Keep the rows that hold in one world: those of the world and those without one.
+
+    Args:
+        frame (pandas.DataFrame):
+            Rows with a ``world`` column, missing where a row holds in every world.
+        world (int):
+            The world whose rows are kept.
+
+    Returns:
+        pandas.DataFrame:
+            The rows of ``frame`` that hold in ``world``.
+    """
+    return frame[frame['world'].isna() | (frame['world'] == world)]
+
+
 class CompilationReport:
     """
     Record what a compilation did to each asset, world by world.
@@ -230,9 +276,10 @@ class CompilationReport:
     A report holds one row per action taken on a feature and one row per asset
     excluded from a world, with the run's timings, notices, input coverage, schema
     check, the story counts it changed and, after :meth:`set_local`, what became of
-    the records of a local inventory. The section "The compilation report" of the
-    README beside this module states what the rows hold and what :meth:`summary`
-    counts.
+    the records of a local inventory. After :meth:`set_unit_maximum`, it also holds
+    what a least gross area of a housing unit cut and left unplaced. The section
+    "The compilation report" of the README beside this module states what the rows
+    hold and what :meth:`summary` counts.
 
     A row names one of the steps the compiler gave the constructor, and an exclusion
     one of its categories. Its action must be one of :data:`ACTIONS` and its source a
@@ -316,6 +363,7 @@ class CompilationReport:
         self._schema_refusals: pd.DataFrame | None = None
         self._story_counts: tuple | None = None
         self._local: dict[str, object] | None = None
+        self._unit_maximum: dict[str, object] | None = None
         self._timings: dict[tuple[str, int | None], float] = {}
         self._computed: int | None = None
         self._manifest_stages: list[str] = []
@@ -662,6 +710,93 @@ class CompilationReport:
             else {},
         }
 
+    def set_unit_maximum(
+        self,
+        min_unit_area_sqft: float,
+        nsi_cut: pd.DataFrame,
+        local_cut: pd.DataFrame,
+        no_room: pd.DataFrame,
+        over_capacity: pd.DataFrame,
+    ) -> None:
+        """
+        Store what a least gross area of a housing unit cut and left unplaced.
+
+        :meth:`summary` then holds ``unit_maximum``, which counts the cuts over the
+        assets it reads and the rest over the whole area compiled, in the worlds it
+        reads, as the section "The summary" of the README beside this module states.
+        Where a count is not zero, the summary adds a notice of the counts of the
+        whole area.
+
+        Args:
+            min_unit_area_sqft (float):
+                The least gross area of a housing unit, in square feet.
+            nsi_cut (pandas.DataFrame):
+                One row per cut of a building's NSI unit count to what its gross
+                area holds, with the columns of
+                :data:`UNIT_MAXIMUM_NSI_CUT_COLUMNS`.
+            local_cut (pandas.DataFrame):
+                One row per local record, world and feature that a cut lowered, with
+                the columns of :data:`UNIT_MAXIMUM_LOCAL_CUT_COLUMNS`.
+            no_room (pandas.DataFrame):
+                One row per NSI point a caller reports as left unlinked for lack of
+                room, with its housing units, in the columns of
+                :data:`UNIT_MAXIMUM_NO_ROOM_COLUMNS`.
+            over_capacity (pandas.DataFrame):
+                One row per block group, world and size bin whose housing units no
+                building had room for, with the columns of
+                :data:`UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS`.
+
+        Raises:
+            ValueError:
+                If the report holds no world count, if ``min_unit_area_sqft`` is
+                not a finite number above zero, if a frame lacks one of its
+                columns, or if ``feature`` of ``local_cut`` holds a value other
+                than a missing one and those of
+                :data:`UNIT_MAXIMUM_LOCAL_FEATURES`; the message names them.
+        """
+        if self._computed is None:
+            msg = (
+                'The unit maximum is counted per world, and the report holds no '
+                'world count.'
+            )
+            raise ValueError(msg)
+        if (
+            isinstance(min_unit_area_sqft, bool)
+            or not isinstance(min_unit_area_sqft, numbers.Real)
+            or not 0 < min_unit_area_sqft < float('inf')
+        ):
+            msg = (
+                'min_unit_area_sqft must be a finite number above zero, not '
+                f'{min_unit_area_sqft!r}.'
+            )
+            raise ValueError(msg)
+        frames = {}
+        for name, frame, columns in (
+            ('nsi_cut', nsi_cut, UNIT_MAXIMUM_NSI_CUT_COLUMNS),
+            ('local_cut', local_cut, UNIT_MAXIMUM_LOCAL_CUT_COLUMNS),
+            ('no_room', no_room, UNIT_MAXIMUM_NO_ROOM_COLUMNS),
+            ('over_capacity', over_capacity, UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS),
+        ):
+            missing = [column for column in columns if column not in frame]
+            if missing:
+                msg = f'The frame {name} lacks the columns {missing}.'
+                raise ValueError(msg)
+            frames[name] = frame[list(columns)].copy()
+        held = frames['local_cut']['feature']
+        other = sorted(
+            set(held[held.notna()]) - set(UNIT_MAXIMUM_LOCAL_FEATURES), key=str
+        )
+        if other:
+            msg = (
+                f'The column feature of the frame local_cut holds {other}, which '
+                f'are not among {list(UNIT_MAXIMUM_LOCAL_FEATURES)}.'
+            )
+            raise ValueError(msg)
+        self._unit_maximum = {
+            'min_unit_area_sqft': float(min_unit_area_sqft),
+            **frames,
+        }
+
     def set_timing(
         self, stage: str, seconds: float, *, world: int | None = None
     ) -> None:
@@ -886,7 +1021,7 @@ class CompilationReport:
             exclusions['category'] == DROPPED_CATEGORY, 'asset_id'
         ]
 
-        notices = list(self._notices)
+        notices = [*self._notices, *self._unit_maximum_notice(selected)]
         if self._inside is not None and not keep_outside:
             notices.append(
                 'The actions, exclusions and schema check count the '
@@ -959,6 +1094,10 @@ class CompilationReport:
         if self._local is not None:
             summary['local'] = self._summarize_local(
                 exclusions, groups, selected, keep_outside=keep_outside
+            )
+        if self._unit_maximum is not None:
+            summary['unit_maximum'] = self._summarize_unit_maximum(
+                selected, keep_outside=keep_outside
             )
         if self._inside is not None:
             summary['boundary'] = {
@@ -1294,6 +1433,210 @@ class CompilationReport:
             },
             'values': by_feature,
         }
+
+    def _summarize_unit_maximum(
+        self, selected: list[int] | None, *, keep_outside: bool
+    ) -> dict[str, object]:
+        """
+        Count what the least gross area of a housing unit cut and left unplaced.
+
+        Args:
+            selected (list[int] or None):
+                The worlds the summary reads, or ``None`` where they are not known;
+                the worlds the frames name are read then.
+            keep_outside (bool):
+                Whether to count the cuts of the assets outside the boundary of
+                :meth:`set_boundary` too.
+
+        Returns:
+            dict[str, object]:
+                The counts the section "The summary" of the README beside this
+                module lists under ``unit_maximum``.
+        """
+        held = self._unit_maximum
+        nsi_cut, local_cut = (
+            self._select_inside(held[name], keep_outside=keep_outside)
+            for name in ('nsi_cut', 'local_cut')
+        )
+        over = held['over_capacity']
+        worlds = selected
+        if worlds is None:
+            worlds = sorted(
+                {
+                    int(world)
+                    for frame in (nsi_cut, local_cut, over)
+                    for world in frame['world'].dropna()
+                }
+            )
+        nsi_by_world, local_by_world, over_by_world = {}, {}, {}
+        for world in worlds:
+            cut = _select_world_rows(nsi_cut, world)
+            res1 = (cut['class_after'] == 'RES1') & (cut['class_before'] != 'RES1')
+            nsi_by_world[world] = {
+                'buildings': int(cut['asset_id'].nunique()),
+                'units_removed': float(
+                    (
+                        pd.to_numeric(cut['units_before'])
+                        - pd.to_numeric(cut['units_after'])
+                    ).sum()
+                ),
+                'res1': int(cut.loc[res1, 'asset_id'].nunique()),
+            }
+            local = _select_world_rows(local_cut, world)
+            counts = local[local['feature'] == UNITS_KEY]
+            classes = local[local['feature'] == OCCUPANCY_KEY]
+            local_by_world[world] = {
+                UNITS_KEY: {
+                    'records': int(counts['local_id'].nunique()),
+                    'units_removed': float(
+                        (
+                            pd.to_numeric(counts['before'])
+                            - pd.to_numeric(counts['after'])
+                        ).sum()
+                    ),
+                },
+                OCCUPANCY_KEY: {
+                    'records': int(classes['local_id'].nunique()),
+                    'units_held': float(
+                        pd.to_numeric(
+                            classes.drop_duplicates('asset_id')['units']
+                        ).sum()
+                    ),
+                },
+            }
+            gaps = _select_world_rows(over, world)
+            by_block_group = (
+                pd.to_numeric(gaps['units']).groupby(gaps['block_group']).sum()
+            )
+            by_block_group = by_block_group[by_block_group > 0]
+            over_by_world[world] = {
+                'units': float(by_block_group.sum()),
+                'block_groups': len(by_block_group),
+                'by_block_group': {
+                    block_group: float(units)
+                    for block_group, units in by_block_group.items()
+                },
+            }
+        return {
+            'min_unit_area_sqft': held['min_unit_area_sqft'],
+            'nsi_cut': nsi_by_world,
+            'local_cut': local_by_world,
+            'no_room': {
+                'points': len(held['no_room']),
+                'units': float(pd.to_numeric(held['no_room']['units']).sum()),
+            },
+            'over_capacity': over_by_world,
+        }
+
+    def _unit_maximum_notice(self, selected: list[int] | None) -> list[str]:
+        """
+        Write the notice of what the least gross area of a housing unit cut.
+
+        Args:
+            selected (list[int] or None):
+                The worlds the summary reads, or ``None`` where they are not known.
+
+        Returns:
+            list[str]:
+                The notice, with the counts of the whole area compiled, or no notice
+                before :meth:`set_unit_maximum` or where every count is 0.
+        """
+        if self._unit_maximum is None:
+            return []
+        counts = self._summarize_unit_maximum(selected, keep_outside=True)
+        nsi, local, over = (
+            counts[key] for key in ('nsi_cut', 'local_cut', 'over_capacity')
+        )
+        worlds = list(nsi)
+        no_room = counts['no_room']
+        sentences = []
+        # Each sentence with its counts, one value per world read, and whether the
+        # counts are kept per world. A sentence takes each count with the plural
+        # suffix it needs.
+        for write, values, by_world in (
+            (
+                lambda b, u, r: (
+                    f'{b[0]} building{b[1]} lost {u[0]} NSI housing unit{u[1]} to '
+                    f'the cut, and {r[0]} of them became RES1'
+                ),
+                [
+                    [nsi[world][key] for world in worlds]
+                    for key in ('buildings', 'units_removed', 'res1')
+                ],
+                True,
+            ),
+            (
+                lambda n, u, c: (
+                    f'{n[0]} local unit count{n[1]} lost {u[0]} housing unit{u[1]} '
+                    f'to the cut, and {c[0]} local occupancy '
+                    f'class{"es" if c[1] else ""} '
+                    f'{"were" if c[1] else "was"} lowered'
+                ),
+                [
+                    [local[world][feature][key] for world in worlds]
+                    for feature, key in (
+                        (UNITS_KEY, 'records'),
+                        (UNITS_KEY, 'units_removed'),
+                        (OCCUPANCY_KEY, 'records'),
+                    )
+                ],
+                True,
+            ),
+            (
+                lambda p, u: (
+                    f'{p[0]} NSI point{p[1]} with {u[0]} housing unit{u[1]} '
+                    f'{"stay" if p[1] else "stays"} unlinked for lack of room'
+                ),
+                [[no_room['points']], [no_room['units']]],
+                False,
+            ),
+            (
+                lambda u, g: (
+                    f'{u[0]} housing unit{u[1]} in {g[0]} block group{g[1]} found '
+                    'no building with room for them'
+                ),
+                [
+                    [over[world][key] for world in worlds]
+                    for key in ('units', 'block_groups')
+                ],
+                True,
+            ),
+        ):
+            if not any(any(counted) for counted in values):
+                continue
+            clause = ''
+            if by_world and any(min(v) != max(v) for v in values):
+                clause = f' (the range over the {len(worlds)} selected worlds)'
+            elif by_world and len(worlds) == 1:
+                clause = f' (world {worlds[0]})'
+            spans = [
+                (
+                    f'{min(v):g}'
+                    if min(v) == max(v)
+                    else f'{min(v):g} to {max(v):g}',
+                    '' if min(v) == max(v) == 1 else 's',
+                )
+                for v in values
+            ]
+            sentences.append(write(*spans) + clause + '.')
+        if not sentences:
+            return []
+        limit = counts['min_unit_area_sqft']
+        unlinked = ' or left unlinked' if no_room['points'] else ''
+        return [
+            ' '.join(
+                [
+                    "Unit counts above what a building's gross area holds at "
+                    f'{limit:g} square feet per housing unit are cut.',
+                    *sentences,
+                    f'Units cut{unlinked} return to the census counts that the unit '
+                    'budget places, only as far as the census count of their size '
+                    'bin goes and only where a building has room. The summary '
+                    'counts the cuts by world, and the units no building could hold '
+                    'by world and block group.',
+                ]
+            )
+        ]
 
     def _select_inside(
         self, frame: pd.DataFrame, *, keep_outside: bool

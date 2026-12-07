@@ -513,6 +513,29 @@ rows. Its keys are these:
     and withheld, and how many equal NSI's value of the same building or differ from
     it
 
+- ``unit_maximum``, only after ``set_unit_maximum``, with which a caller hands the
+  report what a least gross area of a housing unit cut and left unplaced. It holds
+  that area, as ``min_unit_area_sqft`` in square feet, and:
+
+  - ``nsi_cut``: per world, the buildings whose NSI unit count was cut to what their
+    gross area holds (``buildings``), the housing units removed (``units_removed``),
+    and how many of those buildings became ``RES1`` (``res1``)
+  - ``local_cut``: per world, under ``NumberOfUnits``, the local records whose unit
+    count was cut (``records``) and the housing units removed (``units_removed``),
+    and under ``OccupancyClass``, the local records whose occupancy class was lowered
+    (``records``) and the housing units their buildings hold (``units_held``)
+  - ``no_room``: the NSI points a caller reports as left unlinked for lack of room,
+    and their housing units (``points``, ``units``)
+  - ``over_capacity``: per world, the housing units that no building of their block
+    group had room for (``units``), the block groups that hold any
+    (``block_groups``), and the units of each such block group (``by_block_group``)
+
+  The cuts count the assets the summary reads, and a cut given without a world
+  counts in every world read. The points and the block groups count the whole area
+  compiled. Where a count is not zero, ``notices`` gains one notice of the counts of
+  the whole area compiled. It gives a count that differs between the worlds read as a
+  range, and names the world where one world is read.
+
 Counts are keyed in sorted order. ``save`` writes a setting or a schema
 check result that JSON cannot hold as its ``str`` text, and JSON writes the
 world keys of ``by_world`` as text.

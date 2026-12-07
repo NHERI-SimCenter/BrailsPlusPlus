@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -53,6 +54,10 @@ from brails.compilers.compilation_report import (
     RECORD_COLUMNS,
     RECORD_DTYPES,
     STORY_COUNT_RES1_COLUMNS,
+    UNIT_MAXIMUM_LOCAL_CUT_COLUMNS,
+    UNIT_MAXIMUM_NO_ROOM_COLUMNS,
+    UNIT_MAXIMUM_NSI_CUT_COLUMNS,
+    UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS,
     CompilationReport,
 )
 from brails.constants import (
@@ -1036,6 +1041,226 @@ def test_set_local_refuses_values_and_counts_it_does_not_know() -> None:
     )
     local = report.summary()['local']
     assert (local['claims'], local['rekeyed']) == (0, 0)
+
+
+def unit_maximum_frames() -> dict[str, pd.DataFrame]:
+    """
+    Return the four frames of ``set_unit_maximum`` for a run of two worlds.
+
+    Returns:
+        dict[str, pandas.DataFrame]:
+            The frames, by the name of the argument that takes each.
+    """
+    # n1, n2 and n4 are cut in every world, n3 in world 1 only and n5 in world 0
+    # only; n2 and n4 become RES1.
+    nsi_cut = pd.DataFrame(
+        [
+            ('n1', None, 10, 3, 'RES3D', 'RES3B'),
+            ('n2', None, 3, 1, 'RES3B', 'RES1'),
+            ('n3', 1, 4, 2, 'RES3B', 'RES3A'),
+            ('n4', None, 2, 1, 'RES3A', 'RES1'),
+            ('n5', 0, 4, 2, 'RES3B', 'RES3A'),
+        ],
+        columns=list(UNIT_MAXIMUM_NSI_CUT_COLUMNS),
+    )
+    # L1's unit count is cut in both worlds, L2's in world 1 only, and L3's
+    # occupancy class is lowered in both.
+    local_cut = pd.DataFrame(
+        [
+            ('a', 'L1', 0, 'NumberOfUnits', 8, 4, 4),
+            ('a', 'L1', 1, 'NumberOfUnits', 8, 4, 4),
+            ('b', 'L2', 1, 'NumberOfUnits', 6, 2, 2),
+            ('c', 'L3', 0, 'OccupancyClass', 'RES3C', 'RES3A', 2),
+            ('c', 'L3', 1, 'OccupancyClass', 'RES3C', 'RES3A', 2),
+        ],
+        columns=list(UNIT_MAXIMUM_LOCAL_CUT_COLUMNS),
+    )
+    no_room = pd.DataFrame([(7, 6.0)], columns=list(UNIT_MAXIMUM_NO_ROOM_COLUMNS))
+    over_capacity = pd.DataFrame(
+        [
+            ('bg1', 0, '5-9', 4.0),
+            ('bg1', 0, '2', 2.0),
+            ('bg1', 1, '5-9', 4.0),
+            ('bg2', 1, '10-19', 12.0),
+        ],
+        columns=list(UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS),
+    )
+    return {
+        'nsi_cut': nsi_cut,
+        'local_cut': local_cut,
+        'no_room': no_room,
+        'over_capacity': over_capacity,
+    }
+
+
+def unit_maximum_notice(summary: dict) -> str | None:
+    """
+    Return the notice of the unit maximum among a summary's notices.
+
+    Args:
+        summary (dict):
+            A summary of :meth:`CompilationReport.summary`.
+
+    Returns:
+        str or None:
+            The notice, or ``None`` where the summary holds none.
+    """
+    found = [n for n in summary['notices'] if n.startswith('Unit counts above')]
+    return found[0] if found else None
+
+
+def test_the_unit_maximum_in_the_summary(tmp_path: Path) -> None:
+    """set_unit_maximum gives each count per world read, the cuts of the inside."""
+    report = new_report(11)
+    report.set_world_count(2)
+    assert 'unit_maximum' not in report.summary()
+    report.set_unit_maximum(300, **unit_maximum_frames())
+    whole = report.summary()['unit_maximum']
+    assert whole == {
+        'min_unit_area_sqft': 300.0,
+        'nsi_cut': {
+            world: {'buildings': 4, 'units_removed': 12.0, 'res1': 2}
+            for world in (0, 1)
+        },
+        'local_cut': {
+            0: {
+                'NumberOfUnits': {'records': 1, 'units_removed': 4.0},
+                'OccupancyClass': {'records': 1, 'units_held': 2.0},
+            },
+            1: {
+                'NumberOfUnits': {'records': 2, 'units_removed': 8.0},
+                'OccupancyClass': {'records': 1, 'units_held': 2.0},
+            },
+        },
+        'no_room': {'points': 1, 'units': 6.0},
+        'over_capacity': {
+            0: {'units': 6.0, 'block_groups': 1, 'by_block_group': {'bg1': 6.0}},
+            1: {
+                'units': 16.0,
+                'block_groups': 2,
+                'by_block_group': {'bg1': 4.0, 'bg2': 12.0},
+            },
+        },
+    }
+    second = report.summary(worlds=[1])['unit_maximum']
+    assert [list(second[key]) for key in ('nsi_cut', 'local_cut')] == [[1], [1]]
+    assert second['over_capacity'] == {1: whole['over_capacity'][1]}
+
+    report.set_boundary(['a', 'b', 'n1', 'n2', 'n3'], footprints=8)
+    inside = report.summary()['unit_maximum']
+    assert inside['nsi_cut'] == {
+        0: {'buildings': 2, 'units_removed': 9.0, 'res1': 1},
+        1: {'buildings': 3, 'units_removed': 11.0, 'res1': 1},
+    }
+    assert inside['local_cut'][1]['OccupancyClass'] == {
+        'records': 0,
+        'units_held': 0.0,
+    }
+    assert inside['no_room'] == whole['no_room']
+    assert inside['over_capacity'] == whole['over_capacity']
+    assert report.summary(keep_outside=True)['unit_maximum'] == whole
+
+    report.save(tmp_path / 'report.parquet')
+    saved = json.loads((tmp_path / 'report_summary.json').read_text('utf-8'))
+    assert saved['unit_maximum'] == json.loads(json.dumps(inside))
+
+
+def test_the_unit_maximum_notice_gives_the_worlds() -> None:
+    """The notice gives a range where the worlds differ, or the one world read."""
+    report = new_report(11)
+    report.set_world_count(2)
+    report.set_unit_maximum(300, **unit_maximum_frames())
+    # The notice counts the whole area, whatever the boundary.
+    report.set_boundary(['a'], footprints=8)
+    both = unit_maximum_notice(report.summary())
+    assert both.startswith(
+        "Unit counts above what a building's gross area holds at 300"
+    )
+    assert 'lost 12 NSI housing units to the cut' in both
+    assert 'became RES1. ' in both
+    assert '1 to 2 local unit counts lost 4 to 8 housing units' in both
+    assert 'and 1 local occupancy class was lowered (the range over the 2' in both
+    assert '1 NSI point with 6 housing units' in both
+    assert '6 to 16 housing units in 1 to 2 block groups' in both
+    assert 'Units cut or left unlinked return' in both
+    first = unit_maximum_notice(report.summary(worlds=[1]))
+    assert 'became RES1 (world 1).' in first
+    assert '2 local unit counts lost 8 housing units' in first
+    frames = {
+        **unit_maximum_frames(),
+        'no_room': unit_maximum_frames()['no_room'][:0],
+    }
+    report.set_unit_maximum(300, **frames)
+    assert 'Units cut return' in unit_maximum_notice(report.summary())
+
+
+def test_no_unit_maximum_notice_where_every_count_is_zero() -> None:
+    """With nothing cut or left unplaced, the counts are 0 and there is no notice."""
+    report = new_report(11)
+    report.set_world_count(1)
+    frames = {name: frame.iloc[:0] for name, frame in unit_maximum_frames().items()}
+    report.set_unit_maximum(300, **frames)
+    summary = report.summary()
+    assert summary['unit_maximum']['nsi_cut'] == {
+        0: {'buildings': 0, 'units_removed': 0.0, 'res1': 0}
+    }
+    assert summary['unit_maximum']['no_room'] == {'points': 0, 'units': 0.0}
+    assert unit_maximum_notice(summary) is None
+    frames['no_room'] = unit_maximum_frames()['no_room']
+    report.set_unit_maximum(300, **frames)
+    notice = unit_maximum_notice(report.summary())
+    assert 'with 6 housing units stays unlinked' in notice
+    assert 'stays unlinked for lack of room. Units cut' in notice
+    assert not any(words in notice for words in ('lost', 'local', 'units in'))
+
+
+@pytest.mark.parametrize(
+    ('name', 'frame', 'words'),
+    [
+        (
+            'nsi_cut',
+            pd.DataFrame(columns=list(UNIT_MAXIMUM_NSI_CUT_COLUMNS[:4])),
+            r"nsi_cut lacks the columns \['class_before', 'class_after'\]",
+        ),
+        (
+            'over_capacity',
+            pd.DataFrame(columns=['block_group', 'units']),
+            r"over_capacity lacks the columns \['world', 'bin'\]",
+        ),
+        (
+            'local_cut',
+            pd.DataFrame(
+                [('a', 'L1', 0, 'NumberOfStories', 3, 2, 4)],
+                columns=list(UNIT_MAXIMUM_LOCAL_CUT_COLUMNS),
+            ),
+            r"feature of the frame local_cut holds \['NumberOfStories'\]",
+        ),
+    ],
+)
+def test_set_unit_maximum_refuses_a_frame_it_cannot_count(
+    name: str, frame: pd.DataFrame, words: str
+) -> None:
+    """A frame without its columns, or a feature that no cut lowers, is refused."""
+    frames = {**unit_maximum_frames(), name: frame}
+    report = new_report(11)
+    report.set_world_count(1)
+    with pytest.raises(ValueError, match=words):
+        report.set_unit_maximum(300, **frames)
+
+
+@pytest.mark.parametrize('limit', [0, -1.0, math.inf, math.nan, True, '300'])
+def test_set_unit_maximum_refuses_a_limit(limit: object) -> None:
+    """A limit that is not a finite number above zero is refused."""
+    report = new_report(11)
+    report.set_world_count(1)
+    with pytest.raises(ValueError, match='finite number above zero'):
+        report.set_unit_maximum(limit, **unit_maximum_frames())
+
+
+def test_set_unit_maximum_needs_the_world_count() -> None:
+    """The unit maximum is refused before the report holds a world count."""
+    with pytest.raises(ValueError, match='no world count'):
+        new_report(11).set_unit_maximum(300, **unit_maximum_frames())
 
 
 def test_save_logs_writes_each_log_by_name(tmp_path: Path) -> None:
