@@ -976,7 +976,9 @@ class NSIFootprintJoin:
         if no_class:
             raise ValueError(
                 f'{len(no_class)} NSI point(s) carry no parseable '
-                f'{OCCUPANCY_KEY}: {_preview(no_class)}.'
+                f'{OCCUPANCY_KEY}: {_preview(no_class)}; to_simcenter of '
+                'brails.scrapers.nsi_parser.nsi_conventions renames the fields of '
+                "points that still carry NSI's own names."
             )
         return records
 

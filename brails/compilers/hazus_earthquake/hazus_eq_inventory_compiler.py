@@ -234,7 +234,6 @@ from brails.inferers.stories_from_height_inferer.stories_from_height_inferer imp
 from brails.scrapers.mobile_home_park_scraper.mobile_home_park_scraper import (
     MobileHomeParkScraper,
 )
-from brails.scrapers.nsi_parser.nsi_conventions import NSI_TO_SIMCENTER
 from brails.scrapers.nsi_parser.nsi_parser import NSI_Parser
 from brails.scrapers.overture_maps_scraper.overture_maps_footprint_scraper import (
     OvertureMapsFootprintScraper,
@@ -3675,24 +3674,23 @@ class HazusEQInventoryCompiler:
                 strings, or the local inventory fails a check that the README's
                 section "Local inputs" lists.
             ValueError:
-                If an NSI point holds a field that ``to_simcenter`` renames, a key of
-                ``NSI_TO_SIMCENTER``; if the local inventory fails a check that the
-                README's section "Local inputs" lists; if no footprint lies inside
-                the boundary, found right after ``s01_footprints`` and before the
-                census tables are read; if the inputs name a state other than by its
-                full name, or name none and their block groups lie in two states or
-                more, none of them the compiler's, or name a state in which none
-                lies, or if the state of the study area is other than the compiler's
-                or one the inferers refuse with the compiler's seismic zone, checked
-                before anything is read or, for block groups given as ``None``, right
-                after they are read; or as the components raise, among them a
-                footprint outside every block group and, with ``merge_stacked``, a
-                footprint that is not Overture's; or, for a census table given as
-                ``None``, if a store holds a value that cannot be a Census API key or
-                a table the year sampler reads holds an estimate the Census Bureau
-                does not publish where the run reads it; or, where both the census
-                tables and the block groups are read, if ``acs_vintage`` and
-                ``block_group_vintage`` are of different decades.
+                If the local inventory fails a check that the README's section "Local
+                inputs" lists; if no footprint lies inside the boundary, found right
+                after ``s01_footprints`` and before the census tables are read; if
+                the inputs name a state other than by its full name, or name none and
+                their block groups lie in two states or more, none of them the
+                compiler's, or name a state in which none lies, or if the state of
+                the study area is other than the compiler's or one the inferers
+                refuse with the compiler's seismic zone, checked before anything is
+                read or, for block groups given as ``None``, right after they are
+                read; or as the components raise, among them a footprint outside
+                every block group and, with ``merge_stacked``, a footprint that is
+                not Overture's; or, for a census table given as ``None``, if a store
+                holds a value that cannot be a Census API key or a table the year
+                sampler reads holds an estimate the Census Bureau does not publish
+                where the run reads it; or, where both the census tables and the
+                block groups are read, if ``acs_vintage`` and ``block_group_vintage``
+                are of different decades.
             LookupError:
                 If a census table is given as ``None`` and no Census API key is
                 found.
@@ -4198,9 +4196,8 @@ class HazusEQInventoryCompiler:
                 Shapely Polygon or MultiPolygon, the notices are not a tuple of
                 strings, or as :meth:`_check_local` raises.
             ValueError:
-                If an NSI point holds a field that ``to_simcenter`` renames, a key of
-                ``NSI_TO_SIMCENTER``, as :meth:`_check_local` raises, as
-                :func:`_study_area_state` raises, or as :meth:`check_state` raises.
+                As :meth:`_check_local`, :func:`_study_area_state` or
+                :meth:`check_state` raises.
         """
         not_strings = [
             a for a in inputs.footprints.inventory if not isinstance(a, str)
@@ -4222,23 +4219,6 @@ class HazusEQInventoryCompiler:
                 f'{inputs.notices!r}.'
             )
             raise TypeError(msg)
-        raw = [
-            fd_id
-            for fd_id, asset in inputs.nsi_points.inventory.items()
-            if not NSI_TO_SIMCENTER.keys().isdisjoint(asset.features)
-        ]
-        if raw:
-            held = sorted(
-                NSI_TO_SIMCENTER.keys()
-                & inputs.nsi_points.inventory[raw[0]].features
-            )
-            msg = (
-                f"{len(raw)} NSI point(s) hold fields under NSI's own names; point "
-                f'{raw[0]!r} holds {", ".join(held)}. The compiler reads NSI points '
-                'only under the names that to_simcenter of '
-                'brails.scrapers.nsi_parser.nsi_conventions gives.'
-            )
-            raise ValueError(msg)
         named = _study_area_state(inputs, self.state) or self.state
         state, seismic_zone = (
             (None, self.seismic_zone) if named is None else self.check_state(named)

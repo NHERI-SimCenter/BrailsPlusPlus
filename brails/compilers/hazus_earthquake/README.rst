@@ -46,10 +46,11 @@ The caller gives the data of the study area in a ``CompilerInputs``:
 - the building footprints, as polygons, each carrying ``type`` where the file
   is to be written with ``integer_ids``;
 - the points of the National Structure Inventory (NSI) under the SimCenter names,
-  as the NSI reader returns them with ``simcenter_format=True``. The compiler
-  refuses the points if any of them holds a field that ``to_simcenter`` of
-  ``brails/scrapers/nsi_parser/nsi_conventions.py`` renames, a key of
-  ``NSI_TO_SIMCENTER``;
+  as the NSI reader returns them with ``simcenter_format=True``. A field that
+  ``to_simcenter`` of ``brails/scrapers/nsi_parser/nsi_conventions.py`` renames, a
+  key of ``NSI_TO_SIMCENTER``, is not read while it keeps its NSI name; ``fd_id``
+  and ``cbfips``, which ``to_simcenter`` passes through, are read under their NSI
+  names;
 - optionally, three tables of the American Community Survey: B25024, the housing
   units by the number of units in their building, per block group; B25034, the
   housing units by the year their building was built, per block group and per tract;

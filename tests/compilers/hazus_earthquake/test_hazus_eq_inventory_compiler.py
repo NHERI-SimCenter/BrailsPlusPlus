@@ -440,32 +440,36 @@ class TestCompileArguments:
                 seismic_zone='4', seed=SEED, merge_stacked=True
             ).compile(study_area)
 
-    @pytest.mark.parametrize(
-        ('nsi_names', 'change'),
-        [
-            (True, None),
-            # Converted points of which one holds NSI's resunits in place of
-            # NumberOfUnits.
-            (
-                False,
-                lambda features: features.update(resunits=features.pop(UNITS_KEY)),
-            ),
-            (False, lambda features: features.update(occtype='RES1-1SNB')),
-        ],
-        ids=['as_nsi_serves_them', 'unit_count_not_renamed', 'under_both_names'],
-    )
-    def test_points_under_nsi_names_refused(
-        self,
-        nsi_names: bool,  # noqa: FBT001
-        change: Callable[[dict], None] | None,
-    ) -> None:
-        """Points where one holds a field that to_simcenter renames are refused."""
-        inputs = build_inputs(nsi_names=nsi_names)
-        if change:
-            change(inputs.nsi_points.inventory[1].features)
-        with pytest.raises(ValueError, match="NSI's own names") as raised:
-            HazusEQInventoryCompiler(seismic_zone='4', seed=SEED).compile(inputs)
-        assert 'to_simcenter' in str(raised.value)
+    def test_points_under_nsi_names_refused_by_the_join(self) -> None:
+        """Points under NSI's own names are refused by the join."""
+        compiler = HazusEQInventoryCompiler(seismic_zone='4', seed=SEED)
+        with pytest.raises(ValueError, match='parseable OccupancyClass') as raised:
+            compiler.compile(build_inputs(nsi_names=True))
+        assert 'to_simcenter of brails.scrapers.nsi_parser' in str(raised.value)
+        assert "NSI's own names" in str(raised.value)
+
+    def test_point_with_an_nsi_name_not_read_compiles(self) -> None:
+        """A point that holds NSI's firmzone beside the SimCenter names compiles."""
+        inputs = build_inputs()
+        inputs.nsi_points.inventory[1].features['firmzone'] = 'X'
+        compiler = HazusEQInventoryCompiler(seismic_zone='4', seed=SEED)
+        result = compiler.compile(inputs)
+        assert 1 in set(result.logs['join_links']['fd_id'])
+
+    def test_unit_count_under_nsi_name_not_read(self) -> None:
+        """A unit count left under NSI's resunits compiles as no unit count."""
+        compiler = HazusEQInventoryCompiler(seismic_zone='4', seed=SEED)
+        left, removed = build_inputs(), build_inputs()
+        features = left.nsi_points.inventory[1].features
+        features['resunits'] = features.pop(UNITS_KEY)
+        del removed.nsi_points.inventory[1].features[UNITS_KEY]
+        compiled = compiler.compile(left).inventory.inventory
+        expected = compiler.compile(removed).inventory.inventory
+        # The field is carried to the house of point 1, and nothing else differs.
+        assert compiled['h01'].features.pop('resunits') == 1
+        assert {a: x.features for a, x in compiled.items()} == {
+            a: x.features for a, x in expected.items()
+        }
 
     def test_inputs_not_modified(self, study_area: object, compiled: object) -> None:
         """A run leaves every input as it was."""
