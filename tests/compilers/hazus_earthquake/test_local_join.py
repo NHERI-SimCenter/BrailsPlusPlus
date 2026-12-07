@@ -153,7 +153,7 @@ def spine_of(result: CompilationResult) -> dict[str, dict[str, Any]]:
 
     Args:
         result (CompilationResult):
-            A compilation's result.
+            The compilation whose s01_footprints stage is read.
 
     Returns:
         dict[str, dict[str, Any]]:
@@ -353,7 +353,7 @@ def test_overlap_share(polygons: list, share: float, *, removed: bool) -> None:
     ],
 )
 def test_overlap_share_refused(share: object, error: type, words: str) -> None:
-    """The constructor refuses a share that is not a number from 0 to below 0.75."""
+    """A share that is not a number from 0 to below COPY_IOU is refused."""
     with pytest.raises(error, match=words):
         HazusEQInventoryCompiler(seismic_zone='4', local_overlap_share=share)
 
@@ -427,7 +427,7 @@ def test_footprint_release() -> None:
 
 
 def test_record_id_held_by_a_kept_footprint() -> None:
-    """A record whose id a footprint kept holds takes a new id and keeps its own."""
+    """The record gets a new asset id and keeps its own id as LocalAssetId."""
     result = COMPILER.compile(with_polygons({'h01': (square(100, 40, 5), {})}))
     record = result.logs['local_records'].set_index('local_id').loc['h01']
     assert record['rekeyed']

@@ -282,7 +282,7 @@ class TestFold:
         assert {feature for _, _, feature in rows} == {OCCUPANCY_KEY}
 
     def test_flagged_sum_inside_the_class(self) -> None:
-        """A flagged sum inside the shared occupancy class keeps the class."""
+        """A shared occupancy class stays where a flagged sum is within its range."""
         folded, rows = fold(
             ('a', use('RES3C', 3, **{UNITS_IS_MINIMUM_KEY: True})),
             ('b', use('RES3C', 5, **{UNITS_IS_MINIMUM_KEY: False})),

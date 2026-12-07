@@ -593,7 +593,7 @@ class TestOneWorld:
             )
 
     def test_gaps_of_that_world_alone(self) -> None:
-        """One world's gaps are its alone, and their largest are the call's."""
+        """Gaps differ by world; a call over the worlds takes the largest of each."""
         rows = table({BG_A: {'006': (9, 2)}})
         # Capacities of 6 and 30 units.
         reached = inventory(

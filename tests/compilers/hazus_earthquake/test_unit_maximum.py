@@ -136,7 +136,7 @@ def compile_area(
         inputs (CompilerInputs):
             The study area.
         n_worlds (int, optional):
-            The number of worlds.
+            The number of possible worlds compiled.
         **options (object):
             Further arguments of the compiler.
 
@@ -213,11 +213,11 @@ def values(result: CompilationResult, asset_id: str, world: int) -> dict:
 
     Args:
         result (CompilationResult):
-            The compilation.
+            The compilation to read.
         asset_id (str):
-            The building.
+            The building's asset id.
         world (int):
-            The world.
+            The world whose features are returned.
 
     Returns:
         dict:
@@ -307,7 +307,7 @@ def test_dwelling_keeps_its_drawn_story_count() -> None:
 
 
 def test_own_class_passed_on_keeps_no_drawn_story_count() -> None:
-    """Its own occupancy class keeps no drawn story count where passed on."""
+    """Passed on, a footprint of its own occupancy class has no drawn story count."""
     inputs = build_inputs()
     inputs.footprints.inventory['u04'].features[OCCUPANCY_KEY] = 'RES1'
     result = compile_area(inputs)
@@ -452,13 +452,13 @@ def test_census_excess_notice_takes_the_largest_world() -> None:
 
 @pytest.mark.parametrize('limit', [0, -1.0, math.inf, math.nan, True, 'x'])
 def test_limit_refused(limit: object) -> None:
-    """The compiler refuses a limit that is not a finite number above zero."""
+    """A min_unit_area_sqft that is not a finite number above zero is refused."""
     with pytest.raises(ValueError, match='finite number above zero'):
         HazusEQInventoryCompiler(seismic_zone='4', min_unit_area_sqft=limit)
 
 
 def test_limit_reaches_the_budget() -> None:
-    """The compiler's limit sets the budget's, which budget_options cannot hold."""
+    """min_unit_area_sqft reaches the budget, and budget_options cannot hold it."""
     with pytest.raises(TypeError, match='min_unit_area_sqft'):
         HazusEQInventoryCompiler(
             seismic_zone='4', budget_options={'min_unit_area_sqft': 250}
@@ -475,7 +475,7 @@ def test_limit_reaches_the_budget() -> None:
     assert built.call_args.kwargs['min_unit_area_sqft'] == 250.0
     assert join.call_args.kwargs['min_unit_area_sqft'] == 250.0
     assert result.report.summary()['unit_maximum']['min_unit_area_sqft'] == 250.0
-    # The cuts read the limit too.
+    # The cuts read min_unit_area_sqft too.
     log = result.logs['unit_cut']
     assert not log.empty
     for row in log.itertuples(index=False):
@@ -685,7 +685,7 @@ def build_cut_inputs() -> CompilerInputs:
         'u02': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8, STORIES_KEY: 1},
     }
     inputs = build_inputs()._replace(local=local_records(records))
-    # An NSI RES3C point of 6 units on n01, whose local count outranks it.
+    # An NSI RES3C point of 6 units on n01, whose local unit count outranks it.
     features = dict(inputs.nsi_points.inventory[1].features)
     features.update({'fd_id': 101, OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 6})
     inputs.nsi_points.add_asset(101, Asset(101, [lonlat(22, 302)], features))
@@ -765,12 +765,12 @@ def test_cuts_before_the_budget() -> None:
         for asset_id, expected in (('u04', ('RES3C', 7)), ('d01', ('RES1', 1))):
             features = values(result, asset_id, world)
             assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == expected
-        # n02's count is cut, coded I, where its drawn story count needs it.
+        # n02's unit count is cut, coded I, where its drawn story count holds fewer.
         features = values(result, 'n02', world)
         assert features[UNITS_KEY] == min(8, capacity(features))
         cut_here = features[UNITS_KEY] < 8
         assert cut_here == (features[SOURCE_STRING_KEY][UNITS_CODE] == 'I')
-        # The budget of the world reads the cut count.
+        # The budget of the world reads the cut unit count.
         assert reached[world] == features[UNITS_KEY]
         cut_worlds.extend([world] * cut_here)
     cut = log[log['stage'] == 's04_unit_cut']
@@ -805,7 +805,7 @@ def add_point(
         fd_id (int):
             The point's id.
         asset_id (str):
-            The footprint.
+            The footprint's asset id.
         occupancy (str):
             The point's occupancy class.
         units (int):
@@ -852,7 +852,7 @@ def test_origin_of_a_cut_is_that_of_the_unit_count() -> None:
 
 
 def test_local_count_over_nsi_cut_on_a_drawn_story_count() -> None:
-    """A local count over NSI's, both cut on the draw, withholds both."""
+    """A local unit count over NSI's, both cut on the draw, withholds both."""
     inputs = build_inputs()._replace(
         local=local_records({'n02': {OCCUPANCY_KEY: 'RES3C', UNITS_KEY: 8}})
     )

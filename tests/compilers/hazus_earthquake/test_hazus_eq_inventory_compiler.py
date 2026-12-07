@@ -3638,7 +3638,7 @@ def test_footprint_class_takes_a_unit_count(study_area: CompilerInputs) -> None:
 
 
 def test_footprint_class_replaces_a_copied_count(study_area: CompilerInputs) -> None:
-    """A unit count copied outside the range of the target's class is replaced."""
+    """A copied unit count outside the target's occupancy class range is replaced."""
     footprints = AssetInventory()
     for asset_id, asset in study_area.footprints.inventory.items():
         features = dict(asset.features)

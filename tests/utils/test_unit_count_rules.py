@@ -244,7 +244,7 @@ def test_unit_capacity_of_another_limit() -> None:
 
 
 def test_unit_capacity_in_doubles() -> None:
-    """A NumPy float32 limit gives the capacity that 300.0 gives."""
+    """A float32 min_unit_area_sqft gives the capacity that 300.0 gives."""
     assert unit_capacity(2999.9999, np.float32(300.0)) == 9
 
 
@@ -343,12 +343,12 @@ def test_gross_area_refuses_bad_rows(floors: list) -> None:
 def test_fit_to_capacity(
     occupancy: str | None, units: float | None, capacity: int, expected: tuple
 ) -> None:
-    """A dwelling's class and units are lowered to what its capacity holds."""
+    """A dwelling is lowered to the occupancy class and units its capacity holds."""
     assert fit_to_capacity(occupancy, units, capacity) == expected
 
 
 def test_fit_to_capacity_refused() -> None:
-    """An occupancy class that is not a housing class is refused."""
+    """An occupancy class that is not a housing occupancy class is refused."""
     with pytest.raises(ValueError, match='not a housing occupancy class'):
         fit_to_capacity('COM1', 4, 10)
 

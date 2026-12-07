@@ -1110,7 +1110,7 @@ def unit_maximum_notice(summary: dict) -> str | None:
 
 
 def test_the_unit_maximum_in_the_summary(tmp_path: Path) -> None:
-    """set_unit_maximum gives each count per world read, the cuts of the inside."""
+    """Counts are per world read, no_room once; set_boundary limits only the cuts."""
     report = new_report(11)
     report.set_world_count(2)
     assert 'unit_maximum' not in report.summary()
@@ -1250,7 +1250,7 @@ def test_set_unit_maximum_refuses_a_frame_it_cannot_count(
 
 @pytest.mark.parametrize('limit', [0, -1.0, math.inf, math.nan, True, '300'])
 def test_set_unit_maximum_refuses_a_limit(limit: object) -> None:
-    """A limit that is not a finite number above zero is refused."""
+    """A min_unit_area_sqft that is not a finite number above zero is refused."""
     report = new_report(11)
     report.set_world_count(1)
     with pytest.raises(ValueError, match='finite number above zero'):

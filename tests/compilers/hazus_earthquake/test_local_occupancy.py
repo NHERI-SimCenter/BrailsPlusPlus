@@ -174,7 +174,7 @@ def compile_records(
         records (dict[str, dict[str, Any]]):
             The features of each local record, by the id of its footprint.
         n_worlds (int, optional):
-            The number of worlds. Defaults to N_WORLDS.
+            The number of possible worlds compiled. Defaults to N_WORLDS.
 
     Returns:
         CompilationResult:
@@ -214,7 +214,7 @@ def outcome(result: CompilationResult, asset_id: str, world: int) -> tuple:
         result (CompilationResult):
             The compilation to read.
         asset_id (str):
-            The building to read.
+            The building's asset id.
         world (int):
             The world whose values are returned.
 
@@ -357,7 +357,7 @@ def test_bare_res3(compiled: CompilationResult) -> None:
     } == {'n01', 'u08', 'u09'}
     for world in range(N_WORLDS):
         assert outcome(compiled, 'u08', world)[1] == 'I'
-    # u08 holds a story count of its own, so it would be a donor of its local class.
+    # u08 holds its own story count, so it would donate its local occupancy class.
     assert 'u08' not in set(compiled.logs['imputer']['donor_id'])
 
 
@@ -413,7 +413,7 @@ def test_targets(compiled: CompilationResult) -> None:
 
 
 def test_nonresidential_target(compiled: CompilationResult) -> None:
-    """u12, named NONRESIDENTIAL, takes a nonresidential occupancy class here."""
+    """u12, named NONRESIDENTIAL, gets a nonresidential occupancy class, no units."""
     for world in range(N_WORLDS):
         occupancy, _, units, _ = outcome(compiled, 'u12', world)
         assert occupancy_tier(occupancy) == TIER_NONRESIDENTIAL
@@ -460,7 +460,7 @@ def test_notices(compiled: CompilationResult) -> None:
     (beyond,) = [n for n in notices if 'more than the census' in n]
     gaps = compiled.logs['budget_gaps']
     gaps = gaps[gaps['kind'] == GAP_UNITS_BEYOND_CENSUS]
-    # Each count is the largest over the worlds of its sum in one world.
+    # Each number the notice gives is its largest one-world value over the worlds.
     per_world = gaps.groupby('world').agg(
         groups=('block_group', 'nunique'),
         count=('count', 'sum'),
@@ -527,7 +527,7 @@ def test_own_unit_count_of_a_bare_res3() -> None:
 
 
 def test_no_dwelling_without_units(compiled: CompilationResult) -> None:
-    """A dwelling without a unit count takes its occupancy class's midpoint count."""
+    """A dwelling without a unit count takes the midpoint of its occupancy class."""
     rows = compiled.report.records
     rows = rows[rows['stage'] == STAGE_S05_IMPUTATION]
     # The targets whose donor is a claim, which donates no unit count.

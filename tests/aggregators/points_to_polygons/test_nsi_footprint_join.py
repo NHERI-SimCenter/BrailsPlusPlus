@@ -1389,7 +1389,7 @@ class TestCapacity:
     def test_a_cut_count_is_written_inside_the_local_class(
         self, plan: float, units: int | None, status: str
     ) -> None:
-        """On a local RES3C footprint, a cut count is written only inside RES3C."""
+        """A local RES3C footprint takes a cut unit count only in the RES3C range."""
         result = run(
             footprints({'A': (0, 0, 10)}),
             points(nsi(1, 3, 3, 'RES3B', 4), nsi(2, 6, 6, 'RES3B', 4)),
@@ -1413,7 +1413,7 @@ class TestCapacity:
     def test_a_filled_total_on_a_local_class_is_cut_unwritten(
         self, local: str, derived: dict[str, Any]
     ) -> None:
-        """A midpoint-filled total is cut, unwritten; HOUSING takes the class."""
+        """A midpoint-filled total is cut but not written; HOUSING takes RES3B."""
         result = run(
             footprints({'A': (0, 0, 10)}),
             points(nsi(1, 3, 3, 'RES3C'), nsi(2, 6, 6, 'RES3B', 4)),
@@ -1503,7 +1503,7 @@ class TestCapacity:
     def test_every_point_story_count_is_checked(
         self, position: tuple[float, float], stories: dict[str, int] | None
     ) -> None:
-        """An unlinked point, or one whose count stories replaces, is checked too."""
+        """A point unlinked or with a story count from stories is checked too."""
         records = points(
             nsi(1, 3, 3, 'RES3B', 4, NumberOfStories=2),
             nsi(2, *position, 'RES3B', 4, NumberOfStories=2.5),
@@ -1546,7 +1546,7 @@ class TestCapacity:
     def test_refuses_inputs_of_the_wrong_form(
         self, inputs: dict[str, Any], error: type[Exception], message: str
     ) -> None:
-        """Inputs that are not mappings, and rows of floors that are not valid."""
+        """Inputs that are not mappings, and invalid rows of floors, are refused."""
         given = {'plan_areas': {'A': 1000.0}, **inputs}
         with pytest.raises(error, match=message):
             run(

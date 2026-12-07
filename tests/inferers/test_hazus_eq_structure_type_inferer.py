@@ -1350,7 +1350,7 @@ def test_outside_the_west_coast_a_concrete_res1_stays_infeasible(state: str) -> 
 def test_an_untrusted_steel_res1_stays_infeasible(
     build_inventory: Callable[..., AssetInventory],
 ) -> None:
-    """A steel RES1 the caller does not name is diagnosed as without the keyword."""
+    """Naming another asset leaves a steel RES1 infeasible, as naming none does."""
     inventory = build_inventory({'steel': dict(STEEL_RES1)})
     named_other = _inferer(trusted_building_type_assets={'other'}).check(inventory)
     default = _inferer().check(inventory)
@@ -1483,7 +1483,7 @@ WOOD_W2_CLASSES = (
 
 @pytest.mark.parametrize('year', [1930, 1960, 1990])
 def test_trusted_wood_at_mid_rise_draws_the_low_rise_wood_type(year: int) -> None:
-    """A trusted mid-rise wood building takes the wood type of its low-rise cell."""
+    """Trusted mid-rise wood takes the wood structure type of its low-rise cell."""
     inferer = _inferer(complete_tables=True)
     for occupancy in (*WOOD_W1_CLASSES, *WOOD_W2_CLASSES):
         features = dict(WOOD_APARTMENTS, OccupancyClass=occupancy, YearBuilt=year)

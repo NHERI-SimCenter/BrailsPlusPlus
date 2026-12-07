@@ -253,9 +253,9 @@ def compile_podium(
 
     Args:
         podium (dict[str, Any]):
-            The podium's record.
+            The features of the podium's local record.
         tower (dict[str, Any]):
-            The tower's record.
+            The features of the tower's local record.
 
     Returns:
         tuple[CompilationResult, dict[str, Any]]:

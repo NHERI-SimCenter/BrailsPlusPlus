@@ -111,7 +111,7 @@ def stories_of(result: CompilationResult, asset_id: str) -> list:
         result (CompilationResult):
             The compilation to read.
         asset_id (str):
-            The building to read.
+            The building's asset id.
 
     Returns:
         list:
