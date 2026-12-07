@@ -50,6 +50,7 @@ from brails.utils.unit_count_rules import (
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
     WHOLE_UNIT_MIDPOINTS,
+    compute_footprint_capacity,
     count_band,
     fit_to_capacity,
     gross_area,
@@ -321,6 +322,47 @@ def test_gross_area_refuses_bad_rows(floors: list) -> None:
         ValueError, match='whole numbers of one or more in ascending'
     ):
         gross_area(500.0, 10, floors)
+
+
+@pytest.mark.parametrize(
+    ('asset_id', 'stories', 'limit', 'expected'),
+    [
+        ('a', 3, 300.0, 12),
+        ('a', np.int64(3), 300.0, 12),
+        ('a', 3, 250.0, 14),
+        ('b', 10, 300.0, 5),
+        ('b', 1, 300.0, 1),
+    ],
+)
+def test_compute_footprint_capacity(
+    asset_id: str, stories: Any, limit: float, expected: int
+) -> None:
+    """A footprint holds the housing units of its gross area, rounded down."""
+    plan_areas = {'a': 1200.0, 'b': 500.0}
+    floors = {'b': [(2, 500.0), (10, 80.0)]}
+    capacity = compute_footprint_capacity(
+        asset_id, stories, plan_areas, floors, limit
+    )
+    assert capacity == expected
+
+
+@pytest.mark.parametrize(
+    ('asset_id', 'stories'),
+    [('c', 3), ('a', None), ('a', math.nan), ('a', 'NA'), ('a', '')],
+)
+def test_compute_footprint_capacity_none(asset_id: str, stories: Any) -> None:
+    """A footprint without a plan area or a story count has no capacity."""
+    plan_areas = {'a': 1200.0}
+    assert (
+        compute_footprint_capacity(asset_id, stories, plan_areas, {}, 300.0) is None
+    )
+
+
+@pytest.mark.parametrize('stories', [0, -1, True])
+def test_compute_footprint_capacity_refused(stories: Any) -> None:
+    """A story count that gross_area does not take is refused."""
+    with pytest.raises(ValueError, match='finite numbers above zero'):
+        compute_footprint_capacity('a', stories, {'a': 1200.0}, {}, 300.0)
 
 
 @pytest.mark.parametrize(

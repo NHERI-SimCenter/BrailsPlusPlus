@@ -252,21 +252,21 @@ def _check_in_set(value: str, valid: Collection[str], kind: str) -> str:
     return value
 
 
-def _select_world_rows(frame: pd.DataFrame, world: int) -> pd.DataFrame:
+def _select_world_rows(frame: pd.DataFrame, worlds: list[int]) -> pd.DataFrame:
     """
-    Keep the rows that hold in one world: those of the world and those without one.
+    Keep the rows of the given worlds and those without a world.
 
     Args:
         frame (pandas.DataFrame):
             Rows with a ``world`` column, missing where a row holds in every world.
-        world (int):
-            The world whose rows are kept.
+        worlds (list[int]):
+            The worlds whose rows are kept.
 
     Returns:
         pandas.DataFrame:
-            The rows of ``frame`` that hold in ``world``.
+            The rows of ``frame`` that hold in one of ``worlds``.
     """
-    return frame[frame['world'].isna() | (frame['world'] == world)]
+    return frame[frame['world'].isin(worlds) | frame['world'].isna()]
 
 
 class CompilationReport:
@@ -1219,7 +1219,7 @@ class CompilationReport:
         for name, log in logs.items():
             kept = log
             if selected is not None and 'world' in log.columns:
-                kept = log[log['world'].isin(selected) | log['world'].isna()]
+                kept = _select_world_rows(log, selected)
             kept.to_parquet(directory / f'{stem}_{name}.parquet', index=False)
 
     def _summarize_local(
@@ -1471,7 +1471,7 @@ class CompilationReport:
             )
         nsi_by_world, local_by_world, over_by_world = {}, {}, {}
         for world in worlds:
-            cut = _select_world_rows(nsi_cut, world)
+            cut = _select_world_rows(nsi_cut, [world])
             res1 = (cut['class_after'] == 'RES1') & (cut['class_before'] != 'RES1')
             nsi_by_world[world] = {
                 'buildings': int(cut['asset_id'].nunique()),
@@ -1483,7 +1483,7 @@ class CompilationReport:
                 ),
                 'res1': int(cut.loc[res1, 'asset_id'].nunique()),
             }
-            local = _select_world_rows(local_cut, world)
+            local = _select_world_rows(local_cut, [world])
             counts = local[local['feature'] == UNITS_KEY]
             classes = local[local['feature'] == OCCUPANCY_KEY]
             local_by_world[world] = {
@@ -1505,7 +1505,7 @@ class CompilationReport:
                     ),
                 },
             }
-            gaps = _select_world_rows(over, world)
+            gaps = _select_world_rows(over, [world])
             by_block_group = (
                 pd.to_numeric(gaps['units']).groupby(gaps['block_group']).sum()
             )

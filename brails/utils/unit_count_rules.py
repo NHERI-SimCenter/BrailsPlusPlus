@@ -46,6 +46,7 @@ Housing units, occupancy classes, groups and tiers, gross areas and unit capacit
       are_valid_floor_rows
       gross_area
       unit_capacity
+      compute_footprint_capacity
       fit_to_capacity
 """
 
@@ -53,9 +54,11 @@ from __future__ import annotations
 
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Hashable, Mapping, Sequence
 
 import numpy as np
+
+from brails.types.asset_inventory import is_missing_value
 
 # UNIT_COUNT_CLASSES holds the classes that name a unit band: the
 # single-family, mobile home and multi-family classes of the Hazus Inventory
@@ -422,6 +425,47 @@ def unit_capacity(
         return None
     # In doubles, as gross_area computes the area.
     return math.floor(gross / float(min_unit_area_sqft))
+
+
+def compute_footprint_capacity(
+    asset_id: Hashable,
+    stories: object,
+    plan_areas: Mapping[Hashable, float],
+    floors: Mapping[Hashable, Sequence[tuple[float, float]]],
+    min_unit_area_sqft: float,
+) -> int | None:
+    """
+    Return the housing units a footprint's gross area holds.
+
+    Args:
+        asset_id (Hashable):
+            The footprint's id, by which ``plan_areas`` and ``floors`` are read.
+        stories (object):
+            The footprint's story count, a finite number above zero, or a missing
+            value.
+        plan_areas (Mapping[Hashable, float]):
+            The plan area of each footprint in square feet.
+        floors (Mapping[Hashable, Sequence[tuple[float, float]]]):
+            The rows that :func:`gross_area` takes, for each building of stacked
+            footprints whose parts give different floor counts.
+        min_unit_area_sqft (float):
+            The least gross area per housing unit in square feet.
+
+    Returns:
+        int | None:
+            The capacity, ``None`` where ``plan_areas`` has no entry for the
+            footprint or the story count is missing.
+
+    Raises:
+        ValueError:
+            As :func:`gross_area` and :func:`unit_capacity` raise.
+    """
+    if asset_id not in plan_areas or is_missing_value(stories):
+        return None
+    return unit_capacity(
+        gross_area(plan_areas[asset_id], stories, floors.get(asset_id, ())),
+        min_unit_area_sqft,
+    )
 
 
 def fit_to_capacity(

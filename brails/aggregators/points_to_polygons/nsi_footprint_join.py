@@ -74,13 +74,12 @@ from brails.utils.unit_count_rules import (
     NONRESIDENTIAL_GROUP,
     RES3_CLASSES,
     are_valid_floor_rows,
+    compute_footprint_capacity,
     count_band,
     fit_to_capacity,
-    gross_area,
     occupancy_tier,
     point_class,
     stated_number,
-    unit_capacity,
     unit_contribution,
     unit_range,
     whole_number,
@@ -1127,12 +1126,9 @@ class NSIFootprintJoin:
             asset_id,
             records[_governing(arrivals, records)].features.get(STORIES_KEY),
         )
-        if asset_id not in plan_areas or is_missing_value(story_count):
-            return None
-        area = gross_area(
-            plan_areas[asset_id], story_count, (floors or {}).get(asset_id, ())
+        return compute_footprint_capacity(
+            asset_id, story_count, plan_areas, floors or {}, self.min_unit_area_sqft
         )
-        return unit_capacity(area, self.min_unit_area_sqft)
 
     def _has_room(
         self,

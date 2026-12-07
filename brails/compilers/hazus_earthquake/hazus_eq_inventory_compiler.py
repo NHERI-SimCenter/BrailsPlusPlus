@@ -300,6 +300,7 @@ from brails.utils.unit_count_rules import (
     TIER_NONRESIDENTIAL,
     UNIT_COUNT_CLASSES,
     WHOLE_UNIT_MIDPOINTS,
+    compute_footprint_capacity,
     count_band,
     fit_to_capacity,
     gross_area,
@@ -2792,41 +2793,6 @@ def _write_cut_reasons(min_unit_area_sqft: float) -> dict[str, str]:
         OCCUPANCY_KEY: 'the occupancy class follows the unit count cut to its '
         'gross area',
     }
-
-
-def _compute_capacity(
-    asset_id: str,
-    stories: object,
-    plans: Mapping[str, float],
-    floors: Mapping[str, Sequence[tuple[float, float]]],
-    min_unit_area_sqft: float,
-) -> int | None:
-    """
-    Return the housing units a footprint's gross area holds.
-
-    Args:
-        asset_id (str):
-            The footprint's asset id.
-        stories (object):
-            Its story count, a whole number of one or more, or a missing value.
-        plans (Mapping[str, float]):
-            The plan area of each footprint in square feet.
-        floors (Mapping[str, Sequence[tuple[float, float]]]):
-            The rows of the log ``stacked_floors`` by merged footprint.
-        min_unit_area_sqft (float):
-            The least gross area of a housing unit, in square feet.
-
-    Returns:
-        int | None:
-            The capacity, ``None`` for a footprint without a plan area or a story
-            count.
-    """
-    if asset_id not in plans or is_missing_value(stories):
-        return None
-    return unit_capacity(
-        gross_area(plans[asset_id], stories, floors.get(asset_id, ())),
-        min_unit_area_sqft,
-    )
 
 
 def _fit_claim(claim: UnitClaim, capacity: int) -> UnitClaim:
@@ -5928,7 +5894,7 @@ class HazusEQInventoryCompiler:
         """
         if reading.units is None:
             return None
-        capacity = _compute_capacity(
+        capacity = compute_footprint_capacity(
             asset_id, stories, plans, floors, self.min_unit_area_sqft
         )
         if capacity is None:
@@ -6406,7 +6372,7 @@ class HazusEQInventoryCompiler:
             ):
                 continue
             for world, stories in enumerate(counts):
-                capacity = _compute_capacity(
+                capacity = compute_footprint_capacity(
                     asset_id, stories, plans, floors, self.min_unit_area_sqft
                 )
                 if capacity is None:
@@ -6569,7 +6535,7 @@ class HazusEQInventoryCompiler:
                 if reading.claim is None:
                     continue
                 claims[asset_id] = reading.claim
-                capacity = _compute_capacity(
+                capacity = compute_footprint_capacity(
                     asset_id,
                     features.get(STORIES_KEY),
                     plans,
@@ -7053,7 +7019,7 @@ class HazusEQInventoryCompiler:
         )
         world_claims, cut_rows, claim_cuts = {}, [], []
         for asset_id, claim in claims.items():
-            capacity = _compute_capacity(
+            capacity = compute_footprint_capacity(
                 asset_id,
                 working.inventory[asset_id].features.get(STORIES_KEY),
                 plans,
@@ -7480,7 +7446,7 @@ class HazusEQInventoryCompiler:
                     low <= units <= (units if high is None else high)
                 )
                 count = units if in_range else WHOLE_UNIT_MIDPOINTS[occupancy]
-                capacity = _compute_capacity(
+                capacity = compute_footprint_capacity(
                     asset_id,
                     found.get(STORIES_KEY, (None,))[0],
                     plans,
