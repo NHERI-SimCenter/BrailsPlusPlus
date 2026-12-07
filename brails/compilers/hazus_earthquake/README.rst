@@ -752,7 +752,12 @@ where the loop acted and the building was refused again.
 The structure type. ``HazusEQStructureTypeInferer`` draws a structure type
 for each building the loop admits, from the completed West Coast tables of
 the Hazus manual. A general building type the building holds, such as NSI's
-building type ``W``, restricts the draw to its structure types. A ``RES3``
+building type ``W``, restricts the draw to its structure types. Where the weights
+give that building type no weight in the building's cell, the draw takes the
+*within-type split* that the 7.0 edition of the manual prints for that type, where
+``get_hazus_west_coast_within_type_splits`` holds one (none for ``RES1``), whatever
+the source of the building type, as the section "Within-type splits" of
+``brails/inferers/hazus_inferer_earthquake/README.rst`` states. A ``RES3``
 building whose housing records in NSI are all mobile homes keeps the building
 type of its governing record, ``MH`` where NSI gives the code ``H``, so it
 draws the structure type ``MH`` where the tables give ``MH`` weight on
@@ -1321,10 +1326,13 @@ Some local values act on more than their own feature:
   compiler names the buildings whose building type comes from the local inventory
   in the structure type inferer's ``trusted_building_type_assets``; the buildings
   whose building type comes from NSI or from a caller's footprints are not named.
-  Where the tables give the building type no weight for the building's occupancy
-  class and story band, such a ``RES1`` of building type ``S`` or ``C`` draws from
-  ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building types without weight on
-  RES1" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
+  Where the weights give the building type none for the building's occupancy class
+  and story band, the draw takes a within-type split where one is held, whatever the
+  source of the building type, as ``s08_structure`` states. Where neither gives the
+  building type weight, a ``RES1`` whose building type ``S`` or ``C`` comes from the
+  local inventory draws from ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building
+  types without weight on RES1" of
+  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
 
 The report's summary holds a section ``local`` that counts what became of the local
 records (the section "The summary" of ``brails/compilers/README.rst``), and a notice
@@ -1351,11 +1359,11 @@ These limits hold:
   which no earlier step excluded it.
 - A local ``BuildingType`` that the tables give no weight for the building's
   occupancy class and story band, such as ``MH`` on a ``RES1`` or ``W`` on a
-  ``RES2``, leaves the draw no structure type where ``STRUCTURE_TYPE_FALLBACKS``
-  gives it none, as the section "Building types without weight on RES1" of
-  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states. The building is
-  excluded as ``conflict`` under ``s08_structure_type`` or ``s10_structure_type``,
-  in each world from which no earlier step excluded it.
+  ``RES2``, leaves the draw no structure type where neither a within-type split nor
+  ``STRUCTURE_TYPE_FALLBACKS`` gives it one, as the section "Building types without
+  weight on RES1" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
+  The building is excluded as ``conflict`` under ``s08_structure_type`` or
+  ``s10_structure_type``, in each world from which no earlier step excluded it.
 - A local ``StructureType`` that is not a Hazus structure type, such as
   ``W1X``, is never drawn, so no draw refuses it. Where the building holds no
   height class, the height class operation of ``s08`` excludes it as

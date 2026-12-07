@@ -47,6 +47,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_sampling_height_bands,
     get_hazus_state_region_mapping,
     get_hazus_story_count,
+    get_hazus_west_coast_within_type_splits,
 )
 
 if TYPE_CHECKING:
@@ -250,6 +251,56 @@ def test_type_lists_stay_within_the_structure_types() -> None:
     for region_lists in type_lists.values():
         for row in region_lists.values():
             assert set(row) <= set(STRUCTURE_TYPES)
+
+
+# ---------------------------------------------------------------------
+# get_hazus_west_coast_within_type_splits
+
+
+def _split_cells() -> Iterator[tuple[str, str, str, dict]]:
+    """Yield (occupancy class, story band, era, split) for every split."""
+    for occupancy, bands in get_hazus_west_coast_within_type_splits().items():
+        for band, eras in bands.items():
+            for era, split in eras.items():
+                yield occupancy, band, era, split
+
+
+def test_within_type_splits_cover_only_building_types_without_weight() -> None:
+    """Every building type with a split has no weight in its printed row."""
+    type_lists, type_weights = get_hazus_occ_type_mapping()
+    membership = get_hazus_general_type_membership()
+    for occupancy, band, era, split in _split_cells():
+        assert occupancy != 'RES1'
+        row = dict(
+            zip(
+                type_lists['West Coast'][band],
+                type_weights['West Coast'][occupancy][band][era],
+            )
+        )
+        assert row, (occupancy, band, era)
+        assert set(split) <= set(row)
+        for members in membership.values():
+            listed = [name for name in members if name in split]
+            if not listed:
+                continue
+            assert sum(row[name] for name in listed) == 0, (occupancy, band, era)
+            assert set(listed) == set(members) & set(row)
+            assert sum(split[name] for name in listed) == 100
+
+
+def test_industrial_wood_without_weight_splits_to_w2() -> None:
+    """The low-rise industrial cells without wood weight print W2 100 within wood."""
+    wood = {
+        (occupancy, band, era): split
+        for occupancy, band, era, split in _split_cells()
+        if set(split) & {'W1', 'W2'}
+    }
+    assert wood == {
+        ('IND3', 'low_rise', '1950_to_1970'): {'W1': 0, 'W2': 100},
+        ('IND4', 'low_rise', '1950_to_1970'): {'W1': 0, 'W2': 100},
+        ('IND5', 'low_rise', '1950_to_1970'): {'W1': 0, 'W2': 100},
+        ('IND5', 'low_rise', 'pre_1950'): {'W1': 0, 'W2': 100},
+    }
 
 
 # ---------------------------------------------------------------------

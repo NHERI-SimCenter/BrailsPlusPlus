@@ -50,6 +50,7 @@ README beside this module states which editions of the manual the tables come fr
       get_hazus_height_classes_by_type
       get_hazus_unreinforced_design_levels
       get_hazus_general_type_membership
+      get_hazus_west_coast_within_type_splits
       get_hazus_base_replacement_cost
       get_hazus_region_to_garage
       get_hazus_income_to_const_class
@@ -1142,8 +1143,8 @@ def get_hazus_state_region_mapping() -> dict[str, dict[str, str]]:
     Return the census region, division, and Hazus region group by state.
 
     CensusRegion and CensusDivision transcribe Table 3-1 of the manual and feed the
-    building value tables. RegionGroup transcribes Table A-22 of the 6.0 edition
-    (A-21 in 6.1) and selects the Appendix A structure type tables.
+    building value tables. RegionGroup transcribes Table A-22 of the 7.0 edition and
+    selects the Appendix A structure type tables.
 
     Returns:
         dict[str, dict[str, str]]:
@@ -1630,6 +1631,35 @@ def get_hazus_general_type_membership() -> dict[str, list[str]]:
         'C': ['C1', 'C2', 'C3', 'PC1', 'PC2'],
         'M': ['RM1', 'RM2', 'URM'],
         'MH': ['MH'],
+    }
+
+
+def get_hazus_west_coast_within_type_splits() -> dict[
+    str, dict[str, dict[str, dict]]
+]:
+    """
+    Return the within-type splits of the West Coast tables.
+
+    The 6.0 rows of :func:`get_hazus_occ_type_mapping` give some building types no
+    weight in a printed West Coast cell, where the 7.0 edition still prints how the
+    building type divides among its structure types. These within-type splits are
+    transcribed from Tables A-2 and A-4 of the 7.0 edition, Appendix A. None is held
+    for a building type that the 6.0 row gives weight, and none for RES1. The section
+    "Within-type splits" of the README beside this module states which are taken.
+
+    Returns:
+        dict[str, dict[str, dict[str, dict]]]:
+            Occupancy class to story band to era to the printed percentages of the
+            structure types of each building type that has a split, which sum to 100
+            within that building type.
+    """
+    wood_w2 = {'W1': 0, 'W2': 100}
+    return {
+        'IND3': {'low_rise': {'1950_to_1970': dict(wood_w2)}},
+        'IND4': {'low_rise': {'1950_to_1970': dict(wood_w2)}},
+        'IND5': {
+            'low_rise': {'pre_1950': dict(wood_w2), '1950_to_1970': dict(wood_w2)}
+        },
     }
 
 

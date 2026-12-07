@@ -5,10 +5,11 @@ Hazus earthquake inventory tables
 ``HazusEQHeightClassInferer`` draw from tables of the FEMA Hazus Inventory
 Technical Manual, transcribed in ``hazus_rulesets.py``, each by a getter
 whose docstring names the manual table it transcribes. This page states
-which editions of the manual the tables come from, what the completion of
-the West Coast tables in ``hazus_table_completion.py`` rests on, the scope of
-the rule on unreinforced structure types, and the structure types BRAILS draws
-for building types that the ``RES1`` row gives no weight.
+which editions of the manual the tables come from, what the completion of the West
+Coast tables in ``hazus_table_completion.py`` rests on, the within-type splits taken
+from the 7.0 edition, the scope of the rule on unreinforced structure types, and the
+structure types BRAILS draws for building types that the ``RES1`` row gives no
+weight.
 
 The transcribed tables
 ----------------------
@@ -16,21 +17,18 @@ The transcribed tables
 The Appendix A structure type weights, which ``get_hazus_occ_type_mapping``
 returns, come from the 6.0 edition of the manual:
 https://www.fema.gov/sites/default/files/documents/fema_hazus-6-inventory-technical-manual.pdf.
-The 6.1 edition (August 2024) renumbered that appendix and replaced the
-state-level weight tables with distributions conditioned on the general
-building type, so the weights in ``hazus_rulesets.py`` appear in print only
-in 6.0. The replacement cost, garage and income tables
-(``get_hazus_base_replacement_cost``, ``get_hazus_region_to_garage`` and
-``get_hazus_income_to_const_class``) follow the 6.1 edition and cite its
-numbering.
+The 6.1 edition (August 2024) replaced these weight tables with distributions within
+each building type, so the weights in ``hazus_rulesets.py`` appear in print only in
+6.0. The 7.0 edition (June 2025) prints the same 20 structure type tables as 6.1
+(A-2 to A-21 in 7.0), equal in all 4,010 cells, and BRAILS cites 7.0 for them. The
+replacement cost, garage and income tables (``get_hazus_base_replacement_cost``,
+``get_hazus_region_to_garage`` and ``get_hazus_income_to_const_class``) follow the
+6.1 edition and cite its numbering.
 
 The design levels that admit URM, C3 and S5
 (``get_hazus_unreinforced_design_levels``) transcribe a footnote under the
 Appendix A structure type tables of the 7.0 edition. The 6.1 edition
-carries the same footnote, and the 6.0 edition carries none. Appendix A of
-6.1 and 7.0 is cited by page: both editions print two tables captioned
-A-1, so every caption after the first sits one below the number the
-manual's own cross-references use.
+carries the same footnote, and the 6.0 edition carries none.
 
 The completed West Coast tables
 -------------------------------
@@ -57,13 +55,44 @@ inferer removes them at draw time where the design level bars them, as it
 does for a printed row.
 
 A cell that neither source fills combines the printed rows of its story
-band and era within each general building type. The fallback takes that
-form because the 6.1 edition (p. 5-10) normalizes its structure type
-distributions within each general building type, so that an asset whose
-general type is known draws only that type's specific types. Cells of the
+band and era within each building type. This last route takes that form
+because the 7.0 edition prints its Appendix A distributions within each building
+type (the section "Within-type splits"), so that an asset whose building type is
+known draws that building type's structure types in the shares the printed rows give
+them. Cells of the
 pairs in ``IMPLAUSIBLE_PAIRS`` are filled too, so that an asset with such
 a pair still draws a type, and never serve as sources.
 ``get_west_coast_fill_routes`` states the rule in full.
+
+Within-type splits
+------------------
+
+Where a printed West Coast row of the 6.0 weights gives a building type no weight,
+7.0 can still print how that building type divides among its structure types,
+because it prints each row within each building type: a within-type split.
+``get_hazus_west_coast_within_type_splits`` holds the splits for wood on ``IND3``,
+``IND4`` and ``IND5`` at low-rise, where 7.0 prints ``W2`` 100. The structure type
+inferer draws from a
+within-type split for an asset whose building type is known, whether or not the
+asset is named in ``trusted_building_type_assets``. The splits change no 6.0
+weight. Where the row gives the building type weight, the draw renormalizes the row
+within the building type, and an asset without a building type draws from the
+whole row. Where the 6.0 row puts a building type's weight on ``URM``, ``C3`` or
+``S5`` alone, no split is taken, even where 7.0 prints weight on another structure
+type of that building type, and a design level that bars them leaves the asset
+without a structure type. No cell of the completed tables has a split, since no
+edition prints a row for it.
+
+Table A-3 of the 7.0 edition, captioned low-rise, 1950-1970, reprints Table A-2,
+the low-rise table before 1950, while the 6.0 edition prints both tables as
+captioned and the weights follow it. A low-rise split of 1950 to 1970 is therefore
+taken only where Tables A-2 and A-4, before 1950 and after 1970, print the same
+split.
+
+BRAILS takes no within-type split for ``RES1``, so its building types without
+weight draw only as the section "Building types without weight on RES1" states.
+Nor does it take any from the Mid-West and East Coast tables, which 7.0 prints in
+the same form, so no split adds to the 6.0 weights there.
 
 Scope
 -----
@@ -95,7 +124,7 @@ occupancy class ``RES1`` whose observed general building type is S (steel) or C
 (concrete) then has no structure type to draw. A caller names in
 ``trusted_building_type_assets`` the assets whose building type it trusts, and for
 them ``STRUCTURE_TYPE_FALLBACKS`` gives ``S3`` and ``S5`` for the building type S
-and ``C2`` for the building type C. These changes are specific to BRAILS, and no
+and ``C2`` for the building type C. These fallbacks are specific to BRAILS, and no
 edition of the manual prints them. Each holds the structure types of its building
 type that the West Coast ``RES1`` type list carries, with equal weight where there
 are two, since the manual gives no weight to choose between them. An asset whose
@@ -108,5 +137,6 @@ that does not admit ``S5`` (Pre-Code alone admits it on the West Coast, unless
 ``unreinforced_design_levels`` gives another set), an asset of building type S draws
 ``S3`` alone. The ``RES1`` type lists of the Mid-West and East Coast tables hold no
 steel structure type, so an asset of building type S there stays infeasible. An asset
-the caller does not name, and every other pair of occupancy class and building type
-that the cell gives no weight, stays infeasible.
+not named in ``trusted_building_type_assets``, and every other pair of occupancy
+class and building type to which neither the cell nor a within-type split gives
+weight, stays infeasible.

@@ -60,6 +60,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_state_region_mapping,
     get_hazus_story_count,
     get_hazus_unreinforced_design_levels,
+    get_hazus_west_coast_within_type_splits,
     get_hazus_year_classes,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
@@ -120,8 +121,8 @@ MULTIFAMILY_OCCUPANCIES = (
 )
 
 # Structure types, each with weight 1, for an asset named in
-# trusted_building_type_assets whose building type the cell gives no weight. Keyed
-# by the occupancy class and the general building type.
+# trusted_building_type_assets whose building type neither the cell nor a within-type
+# split gives weight. Keyed by the occupancy class and the building type.
 STRUCTURE_TYPE_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = (
     MappingProxyType(
         {
@@ -197,9 +198,11 @@ class HazusEQStructureTypeInferer(InferenceEngine):
     Two restrictions narrow that cell before the draw. An observed general building
     type keeps only the Hazus types belonging to it, and a design level outside the
     region's legality set removes S5, C3 and URM. What remains is renormalized, so a
-    cell reduced to one type draws that type with certainty. An asset named in
-    ``trusted_building_type_assets`` can draw from ``STRUCTURE_TYPE_FALLBACKS`` where
-    the cell gives its observed general building type no weight.
+    cell reduced to one type draws that type with certainty. Where a West Coast cell
+    gives the asset's building type no weight, the draw takes the within-type split
+    of ``get_hazus_west_coast_within_type_splits``, whether or not the asset is named
+    in ``trusted_building_type_assets``. An asset named there can draw from
+    ``STRUCTURE_TYPE_FALLBACKS`` where neither gives its building type weight.
 
     Where the cell comes out empty, ``check`` reports which features would each, on
     their own, give the asset something to draw. It does not rank them: which of them
@@ -279,9 +282,10 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 completion is the caller's decision.
             trusted_building_type_assets (Collection[Hashable]):
                 Ids of the assets whose observed general building type the caller
-                trusts. Where the cell gives that building type no weight, such an
-                asset draws from ``STRUCTURE_TYPE_FALLBACKS``, each structure type of
-                the entry with weight 1. The default names none.
+                trusts. Where neither the cell nor its within-type split gives that
+                building type weight, such an asset draws from
+                ``STRUCTURE_TYPE_FALLBACKS``, each structure type of the entry with
+                weight 1. The default names none.
 
         Raises:
             ValueError:
@@ -340,6 +344,11 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 )
             self._completed_weights = get_completed_west_coast_weights()
             self._fill_routes = get_west_coast_fill_routes()
+        self._within_type_splits = (
+            get_hazus_west_coast_within_type_splits()
+            if self.region == WEST_COAST
+            else {}
+        )
         self.trusted_building_type_assets = frozenset(trusted_building_type_assets)
 
     def _legality_set(self, override: tuple[str, ...] | None) -> tuple:
@@ -816,7 +825,9 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         Returns:
             tuple[tuple, tuple]:
                 Structure types and their weights, both empty where the frame selects
-                no row at all. A frame with ``fallback`` set can take them from
+                no row at all. Where the row gives the asset's building type no
+                weight, the weights come from the within-type splits of the West
+                Coast tables, and a frame with ``fallback`` set can take them from
                 ``STRUCTURE_TYPE_FALLBACKS``.
         """
         # completed weights replace the printed row except for RES1
@@ -840,6 +851,21 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             if structure_type in admitted
             and (members is None or structure_type in members)
         ]
+        if members is not None and not any(
+            weight
+            for structure_type, weight in zip(types, row)
+            if structure_type in members
+        ):
+            split = (
+                self._within_type_splits.get(frame.occupancy, {})
+                .get(frame.band, {})
+                .get(frame.era, {})
+            )
+            kept = [
+                (structure_type, float(split.get(structure_type, 0)))
+                for structure_type in admitted
+                if structure_type in members
+            ]
         if frame.fallback and sum(weight for _, weight in kept) <= 0:
             entry = STRUCTURE_TYPE_FALLBACKS.get(
                 (frame.occupancy, frame.general_type)

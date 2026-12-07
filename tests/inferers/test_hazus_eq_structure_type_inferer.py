@@ -43,6 +43,7 @@ import pandas as pd
 import pytest
 
 import brails.inferers
+from brails.inferers.hazus_inferer_earthquake import hazus_eq_structure_type_inferer
 from brails.inferers.hazus_inferer_earthquake.hazus_eq_design_level_inferer import (
     CA_DESIGN_LEVELS,
     GENERIC_DESIGN_LEVELS,
@@ -57,6 +58,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_general_type_membership,
     get_hazus_occ_type_mapping,
     get_hazus_unreinforced_design_levels,
+    get_hazus_west_coast_within_type_splits,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     get_completed_west_coast_weights,
@@ -1125,6 +1127,143 @@ def test_the_completion_outside_the_west_coast_is_refused() -> None:
     """Only the West Coast tables are completed."""
     with pytest.raises(ValueError, match='West Coast tables'):
         _inferer(state='Iowa', complete_tables=True)
+
+
+# ---------------------------------------------------------------------
+# within-type splits for a building type the row gives no weight
+
+# A two-story industrial building of wood built 1950 to 1970, whose row gives wood no
+# weight.
+WOOD_INDUSTRY = dict(STORE, OccupancyClass='IND3', BuildingType='W')
+
+# A story count in each story band and a year in each era.
+STORIES_BY_BAND = {'low_rise': 2, 'mid_rise': 5, 'high_rise': 9}
+YEAR_BY_ERA = {'pre_1950': 1930, '1950_to_1970': 1960, 'post_1970': 1990}
+
+
+@pytest.mark.parametrize(
+    ('occupancy', 'year'),
+    [('IND3', 1960), ('IND4', 1960), ('IND5', 1960), ('IND5', 1930)],
+)
+@pytest.mark.parametrize('trusted', [(), ('a',)])
+def test_wood_without_weight_draws_w2_from_its_within_type_split(
+    build_inventory: Callable[..., AssetInventory],
+    occupancy: str,
+    year: int,
+    trusted: tuple,
+) -> None:
+    """A low-rise industrial building of wood draws W2, trusted or not."""
+    features = dict(WOOD_INDUSTRY, OccupancyClass=occupancy, YearBuilt=year)
+    inventory = build_inventory({'a': features})
+    for complete_tables in (False, True):
+        inferer = _inferer(
+            complete_tables=complete_tables,
+            trusted_building_type_assets=trusted,
+        )
+        assert inferer.draw(inventory)['a'] == 'W2'
+
+
+@pytest.mark.parametrize('design_level', ['Pre-Code', 'Moderate-Code'])
+def test_a_split_is_read_only_where_the_row_gives_the_building_type_no_weight(
+    design_level: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A split is read only where the row gives the building type no weight."""
+    # A masonry split where the row puts masonry on URM alone, which Moderate-Code
+    # bars: the row gives masonry weight, so the split is not read.
+    splits = {
+        **get_hazus_west_coast_within_type_splits(),
+        'COM8': {'mid_rise': {'pre_1950': {'RM1': 100, 'RM2': 0, 'URM': 0}}},
+    }
+    monkeypatch.setattr(
+        hazus_eq_structure_type_inferer,
+        'get_hazus_west_coast_within_type_splits',
+        lambda: splits,
+    )
+    inferer = _inferer()
+    type_lists, type_weights = get_hazus_occ_type_mapping()
+    barred = () if design_level == 'Pre-Code' else UNREINFORCED_MASONRY_TYPES
+    building_types = {None: None, **get_hazus_general_type_membership()}
+    checked = 0
+    for occupancy, bands in type_weights['West Coast'].items():
+        if occupancy == 'RES1':
+            continue
+        for band, eras in bands.items():
+            types = type_lists['West Coast'][band]
+            for era, row in eras.items():
+                if not row:
+                    continue
+                split = splits.get(occupancy, {}).get(band, {}).get(era, {})
+                for building_type, members in building_types.items():
+                    printed = {
+                        name: float(weight)
+                        for name, weight in zip(types, row)
+                        if members is None or name in members
+                    }
+                    source = printed
+                    if members is not None and sum(printed.values()) == 0:
+                        source = {
+                            name: float(split.get(name, 0)) for name in printed
+                        }
+                    expected = {
+                        name: weight
+                        for name, weight in source.items()
+                        if name not in barred
+                    }
+                    features = {
+                        'OccupancyClass': occupancy,
+                        'NumberOfStories': STORIES_BY_BAND[band],
+                        'YearBuilt': YEAR_BY_ERA[era],
+                        'DesignLevel': design_level,
+                    }
+                    if building_type is not None:
+                        features['BuildingType'] = building_type
+                    verdict = inferer._resolve(features, set())
+                    if sum(expected.values()) > 0:
+                        assert dict(zip(verdict.types, verdict.weights)) == expected
+                        checked += 1
+                    else:
+                        assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
+    assert checked > 300
+
+
+def test_a_within_type_split_loses_the_unreinforced_types_above_pre_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A split loses URM, C3 and S5 above Pre-Code as a printed row does."""
+    splits = {
+        'RES2': {
+            'low_rise': {
+                'post_1970': {'S1': 0, 'S2': 0, 'S3': 0, 'S4': 40, 'S5': 60}
+            }
+        }
+    }
+    monkeypatch.setattr(
+        hazus_eq_structure_type_inferer,
+        'get_hazus_west_coast_within_type_splits',
+        lambda: splits,
+    )
+    features = {
+        'OccupancyClass': 'RES2',
+        'NumberOfStories': 1,
+        'YearBuilt': 1990,
+        'BuildingType': 'S',
+    }
+    inferer = _inferer()
+    early = inferer._resolve(dict(features, DesignLevel='Pre-Code'), set())
+    later = inferer._resolve(dict(features, DesignLevel='Moderate-Code'), set())
+    assert dict(zip(early.types, early.weights)) == {
+        'S1': 0.0,
+        'S2': 0.0,
+        'S3': 0.0,
+        'S4': 40.0,
+        'S5': 60.0,
+    }
+    assert dict(zip(later.types, later.weights)) == {
+        'S1': 0.0,
+        'S2': 0.0,
+        'S3': 0.0,
+        'S4': 40.0,
+    }
 
 
 # ---------------------------------------------------------------------
