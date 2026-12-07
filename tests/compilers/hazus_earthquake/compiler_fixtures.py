@@ -345,6 +345,25 @@ def square(x: float, y: float, side: float) -> list[list[float]]:
     return [lonlat(cx, cy) for cx, cy in corners]
 
 
+def local_records(records: dict[str, dict]) -> AssetInventory:
+    """
+    Return local records keyed by the ids of their footprints.
+
+    Args:
+        records (dict[str, dict]):
+            The features of each record, by footprint id.
+
+    Returns:
+        AssetInventory:
+            The records.
+    """
+    local = AssetInventory()
+    for asset_id, features in records.items():
+        ring = square(*FOOTPRINTS[asset_id][:3])
+        local.add_asset(asset_id, Asset(asset_id, ring, dict(features)))
+    return local
+
+
 def build_inputs(
     *, reverse: bool = False, nsi_names: bool = False
 ) -> CompilerInputs:

@@ -150,7 +150,8 @@ Step                                What it gives the buildings
 ``s01_footprints``                  block group, plan area and footprint
                                     provenance
 ``s02_nsi_join``                    the values of the NSI records joined to
-                                    them
+                                    them, and unit counts cut to what their
+                                    gross area holds
 ``s03_story_counts``                story counts from the footprint height
                                     or the local height
 ``s04_story_draw``                  story counts of the footprints still
@@ -368,6 +369,42 @@ to ``NSIGrossArea``, which ``s13_replacement_cost`` divides by. The join's links
 unlinked records and counts of records by branch are the logs ``join_links``,
 ``join_unlinked`` and ``join_branch_counts``.
 
+The step passes the join each footprint's plan area and the story count it holds
+before the join, a stated local story count or one from a local height or a footprint
+height, the floors of a merged building, and the compiler's ``min_unit_area_sqft``,
+300 square feet unless set otherwise, so that the join reads each footprint's
+*capacity*, the housing units its gross area holds, and cuts NSI's units above it, as
+the section "The capacity and the cut" of the join's README states. A footprint
+without such a story count takes that of its governing NSI record. Where a local
+inventory is given, the step also passes the unit count of each local record of
+housing that holds one, and the join cuts no unit count of that footprint. A cut unit
+count is derived, coded ``R``, with a ``derived`` row under ``s02_nsi_join`` in every
+world, and so is the occupancy class that follows it where the join writes one: two
+``RES3A`` records of 2 units each on a footprint whose gross area holds 1 unit give
+``RES1`` with 1 unit.
+
+Then a local unit count above the capacity of its footprint is cut in the same way,
+never below one unit, and a local occupancy class whose least unit count the capacity
+does not hold is lowered to the occupancy class the capacity holds: a ``RES3C`` of 8
+units on a footprint of one story and 1,550 sq ft becomes a ``RES3C`` of 5 units, and
+a ``RES3D`` of 12 units on 2,110 sq ft a ``RES3C`` of 7. This cut reads the record's
+own unit count, on ``RES1``, ``RES3A`` to ``RES3F``, a bare ``RES3`` or a record of
+the group ``HOUSING`` or of no group, and only where the footprint holds a story
+count: the story count passed to the join, or else NSI's. The cut values are frozen
+as ``s02_unit_cut``, a part of the ``derived`` source, except the occupancy class of
+a record without an occupancy class of its own or of a bare ``RES3``, which
+``s02_count_class`` holds. The local values they replace are withheld in
+``s02_withheld``, and the unit count NSI states for the footprint in
+``s02_withheld_join``, each with a ``withheld`` row under ``s02_nsi_join`` in every
+world. The log ``unit_cut`` holds one row per cut: the ``asset_id``, the ``world``,
+empty for a cut of this step, which holds in every world, the ``stage``,
+the ``origin`` of the values cut (``nsi`` or ``local``), the occupancy class and unit
+count before and after the cut (``class_before``, ``units_before``, ``class_after``,
+``units_after``), the ``capacity``, and whether the cut value was ``written``, false
+only where the join leaves a cut unit count unwritten. The report's summary counts
+these cuts under ``unit_maximum`` (the section "The summary" of
+``brails/compilers/README.rst``).
+
 Where a local record holds no occupancy class, no occupancy group other than
 ``HOUSING`` and a unit count not flagged as a minimum, the step gives it the
 occupancy class whose band holds that unit count, as the join does for NSI's unit
@@ -399,7 +436,9 @@ story counts of the heights depend only on what the join does not change: each
 footprint's height, provider and sources, and a local polygon's own height and its
 source. The source part ``s03_story_counts``, its report rows and the record
 ``s03_withheld`` are written by the second part, and the report times the two parts
-as ``s03_story_counts`` and ``s03_nsi_story_counts``.
+as ``s03_story_counts`` and ``s03_nsi_story_counts``. The second part reads each
+footprint's occupancy class as it was before the cuts of ``s02_nsi_join``, so that a
+building the cut makes ``RES1`` keeps the story count it would have kept uncut.
 
 Both parts read world 0's merged inventory as the sources stand then. These sources
 hold one world, so the step gives the same counts in every world.
@@ -484,12 +523,14 @@ that table B25024 counts in their block group, less the units of the footprints 
 already have an occupancy class, as ``brails/inferers/acs_unit_budget/README.rst``
 states. Near a mobile-home park point, it makes some footprints mobile homes. It
 converts only targets and footprints whose single-family occupancy class came from
-NSI or the join, other than claims. It gives other targets a residential occupancy
-class and a unit count, and it passes on the targets that it does not make
-dwellings. With a local inventory, the step names two kinds of target: records that
-state no use and records of the group ``NONRESIDENTIAL``, each without an NSI
-occupancy class. The budget ranks the first ahead of every other target, and it never
-makes the second dwellings.
+NSI or the join, other than claims. It converts no footprint whose occupancy class
+``s02_nsi_join`` derives from a local value, and no footprint whose local unit count
+``s02_nsi_join`` cuts. It gives other targets a residential occupancy class and a
+unit count, and it passes on the targets that it does not make dwellings. With a
+local inventory, the step names two kinds of target: records that state no use and
+records of the group ``NONRESIDENTIAL``, each without an NSI occupancy class. The
+budget ranks the first ahead of every other target, and it never makes the second
+dwellings.
 
 The step calls the budget once per world, with the story counts of that world, those
 of ``s04_story_draw`` included. To judge how many units a footprint can hold, the
@@ -903,15 +944,15 @@ freezing" of ``brails/compilers/README.rst`` defines:
 - Parts, each holding the values one step adds to one source:
   ``s01_footprints`` (``footprint``), ``s01_local`` (``local``),
   ``s02_nsi_join`` (``nsi``), ``s02_derived``, ``s02_count_class``,
-  ``s02_group_class``, ``s03_story_counts``, ``s07_derived``, ``s08_derived`` and
-  ``s10_derived`` (``derived``), ``s04_unit_budget``, ``s04_story_draw``,
-  ``s05_imputation``, ``s07_pair_redraw`` and ``s09_nonresidential_year``
-  (``imputed``), and
+  ``s02_group_class``, ``s02_unit_cut``, ``s03_story_counts``, ``s07_derived``,
+  ``s08_derived`` and ``s10_derived`` (``derived``), ``s04_unit_budget``,
+  ``s04_story_draw``, ``s05_imputation``, ``s07_pair_redraw`` and
+  ``s09_nonresidential_year`` (``imputed``), and
   ``s06_residential_year``, ``s08_structure`` and ``s10_nonresidential_structure``
   (``drawn``).
-- Records: the records of withheld values ``s02_withheld``, ``s03_withheld``,
-  ``s04_withheld``, ``s04_withheld_join``, ``s07_withheld`` and the six frozen right
-  after ``s10``.
+- Records: the records of withheld values ``s02_withheld``, ``s02_withheld_join``,
+  ``s03_withheld``, ``s04_withheld``, ``s04_withheld_join``, ``s07_withheld`` and the
+  six frozen right after ``s10``.
 - Views: ``s05_view``, ``s08_view`` and ``s15_output``, the compiled
   inventory.
 - Computed stages, whose values no merge takes: ``s05_donors``, the donors
@@ -977,16 +1018,20 @@ source. In each merged inventory the sources take precedence in the order of
 ``PRECEDENCE``: local values first, then the footprints, NSI, the derived values (the
 NSI join's sums and the values later steps compute from a building's other features),
 the imputed values and the drawn values. A local value therefore stays in every
-merged inventory, and no step replaces one with a value of its own. There are five
+merged inventory, and no step replaces one with a value of its own. There are six
 exceptions. The records of the parts that the stacked merge joins become one record,
 which keeps only some of their values, as stated below. A bare ``RES3`` takes a
 ``RES3`` subclass, and a unit count flagged as a minimum on ``RES1``, ``RES3A`` to
 ``RES3F``, a bare ``RES3`` or a record of the group ``HOUSING`` or of no group is
 replaced by the unit budget's unit count, which is at least as large, as the table
-below states. From ``s11`` on, the merged inventory leaves a local ``GrossArea`` out,
-the output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
-``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
-world, over a local one.
+below states. A local unit count of housing above the capacity of its footprint, the
+housing units its gross area holds at ``min_unit_area_sqft`` per unit, is cut to it,
+never below one unit, and a local occupancy class whose least unit count the
+capacity does not hold is lowered to the occupancy class the capacity holds, where
+the footprint holds a story count at ``s02_nsi_join``. From ``s11`` on, the merged
+inventory leaves a local ``GrossArea`` out, the output's ``GrossArea`` is the area of
+``s12``, and the local one is kept as ``LocalGrossArea``. And ``s15`` writes
+``Excluded`` for every building in every world, over a local one.
 
 With ``local_polygons``, ``compile`` joins the local polygons with the footprints
 before ``s01_footprints``. A footprint is left out where its outline equals a local
@@ -1161,9 +1206,12 @@ class.
        that the budget ranks ahead of every footprint the local inventory does not
        hold
 
-Where a claim or a derived occupancy class replaces a local value or a value of the
-NSI join, the value is withheld from its source, with a ``withheld`` row in the
-report, as ``s02_nsi_join`` and ``s04_unit_budget`` state.
+An outcome with a unit count of the record's own is then cut to the capacity of the
+footprint, as ``s02_nsi_join`` states. A count of rooms or beds and a unit count on
+another occupancy class are not cut. Where a claim, a cut or a derived occupancy
+class replaces a local value or a value of the NSI join, the value is withheld from
+its source, with a ``withheld`` row in the report, as ``s02_nsi_join`` and
+``s04_unit_budget`` state.
 
 With ``merge_stacked``, the records of the footprints that the stacked merge joins
 become one record of the merged footprint, which is one building whatever uses its
@@ -1440,9 +1488,9 @@ The path given (``<stem>.geojson`` in the example)
     holds, such as ``<stem>_gross_area.parquet``, ``<stem>_local_records.parquet``
     of a local inventory and ``<stem>_local_overlaps.parquet`` of one read by polygon
     (see "Local inputs" above). A log with a ``world`` column keeps the rows of the
-    written worlds, and a log without one is written whole. A call writes the logs
-    with ``detailed=True``, and a refused call without it too. The result holds every
-    log in memory either way.
+    written worlds and its rows without a world, which hold in every world, and a log
+    without one is written whole. A call writes the logs with ``detailed=True``, and
+    a refused call without it too. The result holds every log in memory either way.
 
 After a compilation with a boundary, the GeoJSON, the summary and the report rows
 hold the buildings inside it unless ``keep_outside`` is given, and the logs hold

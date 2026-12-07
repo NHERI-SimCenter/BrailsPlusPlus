@@ -169,7 +169,9 @@ FREEZE_ORDER = (
     's02_derived',
     's02_count_class',
     's02_group_class',
+    's02_unit_cut',
     's02_withheld',
+    's02_withheld_join',
     's03_story_counts',
     's03_withheld',
     's04_withheld',
@@ -1438,9 +1440,9 @@ class TestStoriesUnitsAndImputation:
             seen['inferer'] = args[-1]
             return infer(*args)
 
-        def joined(*args: object) -> None:
+        def joined(*args: object) -> object:
             order.append('join')
-            join(*args)
+            return join(*args)
 
         def ranked(compiler: object, sources: object, *args: object) -> object:
             order.append('rank')

@@ -265,13 +265,14 @@ def withheld(result: CompilationResult, stage: str) -> set[tuple]:
         ('u03', ('RES2', 'L', 1, 'I')),
         ('h03', ('RES1', 'L', 1, 'I')),
         ('q02', ('RES1', 'L', 1, 'I')),
-        ('u07', ('RES3C', 'R', 6, 'L')),
+        # Cut to the 3 units its gross area holds.
+        ('u07', ('RES3B', 'R', 3, 'R')),
         ('p01', ('RES3C', 'R', 8, 'N')),
         ('u11', ('COM1', 'L', 3, 'L')),
         ('u10', ('RES4', 'L', 30, 'L')),
         ('u13', ('RES6', 'R', 40, 'L')),
         ('c05', ('COM1', 'N', None, '-')),
-        ('h04', ('RES3C', 'R', 5, 'L')),
+        ('h04', ('RES3B', 'R', 4, 'R')),
         ('q03', ('RES3B', 'R', 3, 'L')),
         ('r05', ('RES1', 'R', 1, 'L')),
         ('h05', ('RES1', 'R', 1, 'I')),
@@ -328,7 +329,9 @@ def test_claims(
 
 def test_bare_res3(compiled: CompilationResult) -> None:
     """A bare RES3 takes a RES3 subclass, the band of its unit count if any."""
-    assert withheld(compiled, STAGE_S02_NSI_JOIN) == {
+    assert {
+        row for row in withheld(compiled, STAGE_S02_NSI_JOIN) if OCCUPANCY_KEY in row
+    } == {
         (
             asset_id,
             OCCUPANCY_KEY,

@@ -70,7 +70,11 @@ import requests
 import shapely
 from shapely.geometry import MultiPolygon, Polygon, mapping
 
-from brails.aggregators.points_to_polygons.nsi_footprint_join import NSIFootprintJoin
+from brails.aggregators.points_to_polygons.nsi_footprint_join import (
+    STATUS_CUT,
+    UNITS_STATUS_KEY,
+    NSIFootprintJoin,
+)
 from brails.aggregators.stacked_footprints.stacked_footprints import (
     COPY_IOU,
     RULE_COPY,
@@ -97,6 +101,10 @@ from brails.compilers.compilation_report import (
     NO_PLAUSIBLE_VALUE_CATEGORY,
     STORY_COUNT_RES1_COLUMNS,
     UNDETERMINED_CATEGORY,
+    UNIT_MAXIMUM_LOCAL_CUT_COLUMNS,
+    UNIT_MAXIMUM_NO_ROOM_COLUMNS,
+    UNIT_MAXIMUM_NSI_CUT_COLUMNS,
+    UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS,
     UNSUPPORTED_CATEGORY,
     CompilationReport,
 )
@@ -293,6 +301,7 @@ from brails.utils.unit_count_rules import (
     UNIT_COUNT_CLASSES,
     WHOLE_UNIT_MIDPOINTS,
     count_band,
+    fit_to_capacity,
     gross_area,
     occupancy_tier,
     stated_number,
@@ -401,6 +410,22 @@ _LOCAL_HEIGHT_NAMES = {
 # The reason of the report rows of an NSI story count that a local height replaces.
 _LOCAL_HEIGHT_REASON = 'the local height gives the story count'
 
+# The columns of the log unit_cut, one row per cut of a building's unit count or
+# occupancy class to its capacity. The world is missing for a cut that holds in every
+# world.
+_UNIT_CUT_COLUMNS = (
+    'asset_id',
+    'world',
+    'stage',
+    'origin',  # 'nsi' or 'local'
+    'class_before',
+    'units_before',
+    'capacity',
+    'class_after',
+    'units_after',
+    'written',
+)
+
 # The columns of the log local_records.
 _LOCAL_RECORDS_COLUMNS = (
     'local_id',
@@ -448,6 +473,7 @@ LOG_NAMES = (
     'join_unlinked',
     'join_branch_counts',
     'join_masked',
+    'unit_cut',
     'stories',
     'story_draw',
     'local_heights',
@@ -475,6 +501,8 @@ STAGE_S02_DERIVED = 's02_derived'
 STAGE_S02_COUNT_CLASS = 's02_count_class'
 STAGE_S02_GROUP_CLASS = 's02_group_class'
 STAGE_S02_WITHHELD = 's02_withheld'
+STAGE_S02_UNIT_CUT = 's02_unit_cut'
+STAGE_S02_WITHHELD_JOIN = 's02_withheld_join'
 STAGE_S03_STORY_COUNTS = 's03_story_counts'
 STAGE_S03_WITHHELD = 's03_withheld'
 STAGE_S04_UNIT_BUDGET = 's04_unit_budget'
@@ -1533,6 +1561,10 @@ class _LocalReading(NamedTuple):
             For each value the derived occupancy class or the claim replaces: the
             feature, ``'local'`` or ``'join'`` for the source of the value, and the
             reason the report gives.
+        units (int | None):
+            The record's own unit count, which the cut of ``s02_nsi_join`` checks
+            against the footprint's capacity; ``None`` for a minimum, a ``RES2`` or
+            a record without one.
     """
 
     join_value: str | None
@@ -1541,6 +1573,7 @@ class _LocalReading(NamedTuple):
     priority: bool = False
     nonresidential: bool = False
     replaced: tuple[tuple[str, str, str], ...] = ()
+    units: int | None = None
 
 
 class _LocalClaims(NamedTuple):
@@ -2270,7 +2303,10 @@ def _read_local_record(  # noqa: C901, PLR0911
         counted = units is not None or join_units is not None
         if occupancy in UNIT_COUNT_CLASSES:
             if counted and (occupancy == MOBILE_HOME_CLASS or not flagged):
-                return _LocalReading(occupancy)
+                return _LocalReading(
+                    occupancy,
+                    units=None if occupancy == MOBILE_HOME_CLASS else units,
+                )
             if flagged:
                 return _LocalReading(
                     occupancy,
@@ -2294,6 +2330,7 @@ def _read_local_record(  # noqa: C901, PLR0911
                             'its unit count',
                         ),
                     ),
+                    units=units,
                 )
             subclass = (
                 OCCUPANCY_KEY,
@@ -2319,7 +2356,9 @@ def _read_local_record(  # noqa: C901, PLR0911
     # The group HOUSING or none, where the unit count is the record's own.
     if units is not None and not flagged:
         band = count_band(units)
-        return _LocalReading(band, derived=(STAGE_S02_COUNT_CLASS, band))
+        return _LocalReading(
+            band, derived=(STAGE_S02_COUNT_CLASS, band), units=units
+        )
     if flagged:
         if observed_class in holding:
             return _LocalReading(
@@ -2662,6 +2701,101 @@ def _build_world_inventory(
         n_pw=n_worlds,
         vector_features=vector_features,
     )
+
+
+def _write_cut_reasons(min_unit_area_sqft: float) -> dict[str, str]:
+    """
+    Return the reasons the report gives for a value cut to a building's capacity.
+
+    Args:
+        min_unit_area_sqft (float):
+            The least gross area of a housing unit, in square feet.
+
+    Returns:
+        dict[str, str]:
+            The reason by feature, for a cut unit count and the occupancy class
+            that follows it.
+    """
+    return {
+        UNITS_KEY: 'the unit count is cut to the units its gross area holds at '
+        f'{min_unit_area_sqft:g} sq ft per unit',
+        OCCUPANCY_KEY: 'the occupancy class follows the unit count cut to its '
+        'gross area',
+    }
+
+
+def _compute_capacity(
+    asset_id: str,
+    stories: object,
+    plans: Mapping[str, float],
+    floors: Mapping[str, Sequence[tuple[float, float]]],
+    min_unit_area_sqft: float,
+) -> int | None:
+    """
+    Return the housing units a footprint's gross area holds.
+
+    Args:
+        asset_id (str):
+            The footprint's asset id.
+        stories (object):
+            Its story count, a whole number of one or more, or a missing value.
+        plans (Mapping[str, float]):
+            The plan area of each footprint in square feet.
+        floors (Mapping[str, Sequence[tuple[float, float]]]):
+            The rows of the log ``stacked_floors`` by merged footprint.
+        min_unit_area_sqft (float):
+            The least gross area of a housing unit, in square feet.
+
+    Returns:
+        int | None:
+            The capacity, ``None`` for a footprint without a plan area or a story
+            count.
+    """
+    if asset_id not in plans or is_missing_value(stories):
+        return None
+    return unit_capacity(
+        gross_area(plans[asset_id], stories, floors.get(asset_id, ())),
+        min_unit_area_sqft,
+    )
+
+
+def _build_unit_cut_log(rows: Sequence[tuple]) -> pd.DataFrame:
+    """
+    Build rows of the log ``unit_cut``.
+
+    Args:
+        rows (Sequence[tuple]):
+            The rows, in the order of ``_UNIT_CUT_COLUMNS``.
+
+    Returns:
+        pandas.DataFrame:
+            The rows, with the world as a nullable integer.
+    """
+    return pd.DataFrame(rows, columns=list(_UNIT_CUT_COLUMNS), dtype=object).astype(
+        {'world': 'Int64', 'capacity': int, 'written': bool}
+    )
+
+
+def _read_join_units(features: Mapping[str, Any], source: str | None) -> object:
+    """
+    Return the unit count NSI states for a footprint, as the NSI join wrote it.
+
+    Args:
+        features (Mapping[str, Any]):
+            The footprint's values of the join, or of a merged inventory.
+        source (str | None):
+            The label of the source of its ``NumberOfUnits``.
+
+    Returns:
+        object:
+            The unit count, cut to the footprint's capacity where the join cut it,
+            and ``None`` where the join wrote none or filled it at a midpoint.
+    """
+    if source == 'nsi' or (
+        source == 'derived' and features.get(UNITS_STATUS_KEY) == STATUS_CUT
+    ):
+        return features.get(UNITS_KEY)
+    return None
 
 
 def _write_coded_values(
@@ -3232,7 +3366,8 @@ class HazusEQInventoryCompiler:
                 to :data:`DEFAULT_LOCAL_OVERLAP_SHARE`.
             min_unit_area_sqft (float, optional):
                 The least gross area of a housing unit in square feet, which sets
-                the unit capacity that the unit budget reads. Defaults to
+                the unit capacity of a building wherever the compilation cuts a unit
+                count, and the capacity the unit budget reads. Defaults to
                 :data:`~brails.utils.unit_count_rules.MIN_UNIT_AREA_SQFT`.
 
         Raises:
@@ -3551,7 +3686,7 @@ class HazusEQInventoryCompiler:
             else {}
         )
         # The plan area of each footprint's outline in square feet, as s12 reads it;
-        # the budget refuses an outline it cannot read.
+        # the join and the budget refuse an outline they cannot read.
         plans = {}
         for asset_id, asset in freeze.read(STAGE_S01_FOOTPRINTS).inventory.items():
             try:
@@ -3571,8 +3706,16 @@ class HazusEQInventoryCompiler:
         report.set_timing('s03_story_counts', time.perf_counter() - started)
 
         started = time.perf_counter()
-        self._join_nsi_to_footprints(
-            inputs, sources, logs, centroids, report, n_computed
+        before_cut = self._join_nsi_to_footprints(
+            inputs,
+            sources,
+            logs,
+            centroids,
+            report,
+            n_computed,
+            stories.before_join,
+            plans,
+            floors,
         )
         report.set_timing('s02_nsi_join', time.perf_counter() - started)
         # The story counts changed at entry, by source and kind, and their warning.
@@ -3631,7 +3774,7 @@ class HazusEQInventoryCompiler:
 
         started = time.perf_counter()
         heights = self._rank_story_counts(
-            sources, centroids, report, n_computed, stories
+            sources, centroids, report, n_computed, before_cut, stories
         )
         report.set_timing('s03_nsi_story_counts', time.perf_counter() - started)
         if inputs.local is not None:
@@ -3867,6 +4010,7 @@ class HazusEQInventoryCompiler:
             report.set_timing(f'{stage}_freeze', time.perf_counter() - started)
         if inputs.local is not None:
             self._report_local(inputs, sources, logs, report, outcomes, n_computed)
+        self._report_unit_maximum(sources, logs, report, outcomes, n_computed)
 
         started = time.perf_counter()
         manifest = freeze.manifest()
@@ -4615,6 +4759,92 @@ class HazusEQInventoryCompiler:
             raise RuntimeError(msg)
         return folded
 
+    def _report_unit_maximum(
+        self,
+        sources: _WorldSources,
+        logs: dict[str, pd.DataFrame],
+        report: CompilationReport,
+        outcomes: Mapping[tuple[str, int], tuple[object, object]],
+        n_computed: int,
+    ) -> None:
+        """
+        Hand the report what the cuts to the capacity cut and the budget left over.
+
+        Args:
+            sources (_WorldSources):
+                The sources of the run, whose local records are read.
+            logs (dict[str, pandas.DataFrame]):
+                The logs of the run.
+            report (CompilationReport):
+                The report, which receives the counts of the unit maximum.
+            outcomes (Mapping[tuple[str, int], tuple[object, object]]):
+                The occupancy class and unit count of each building a local record
+                reached, by asset and world.
+            n_computed (int):
+                The number of worlds computed.
+        """
+        unit_cut = logs['unit_cut']
+        nsi = unit_cut[(unit_cut['origin'] == 'nsi') & unit_cut['written']]
+        rows = []
+        if STAGE_S01_LOCAL in sources.parts['local']:
+            local = sources.freeze.read(STAGE_S01_LOCAL).inventory
+            # The record of each building, and for a merged footprint whose records
+            # were folded, that of its head where it holds one.
+            records = logs['local_records']
+            parts = logs.get('stacked_parts')
+            heads = (
+                set()
+                if parts is None
+                else set(parts.loc[parts['is_head'], 'input_asset_id'])
+            )
+            local_ids = {}
+            for asset_id, key, local_id in zip(
+                records['asset_id'], records['joined_asset_id'], records['local_id']
+            ):
+                if asset_id not in local_ids or key in heads:
+                    local_ids[asset_id] = local_id
+            for row in unit_cut[unit_cut['origin'] == 'local'].itertuples(
+                index=False
+            ):
+                occupancy, _, units, _ = _read_local_occupancy(
+                    local[row.asset_id].features
+                )
+                lowered = []
+                if units is not None and row.units_after < row.units_before:
+                    lowered.append((UNITS_KEY, row.units_before, row.units_after))
+                if occupancy is not None and unit_range(occupancy)[0] > max(
+                    row.capacity, 1
+                ):
+                    lowered.append((OCCUPANCY_KEY, occupancy, row.class_after))
+                for world in (
+                    range(n_computed) if pd.isna(row.world) else [row.world]
+                ):
+                    rows.extend(
+                        (
+                            row.asset_id,
+                            local_ids[row.asset_id],
+                            world,
+                            feature,
+                            before,
+                            after,
+                            outcomes.get((row.asset_id, world), (None, None))[1],
+                        )
+                        for feature, before, after in lowered
+                    )
+        gaps = logs['budget_gaps']
+        report.set_unit_maximum(
+            self.min_unit_area_sqft,
+            nsi_cut=nsi[list(UNIT_MAXIMUM_NSI_CUT_COLUMNS)],
+            local_cut=pd.DataFrame(
+                rows, columns=list(UNIT_MAXIMUM_LOCAL_CUT_COLUMNS), dtype=object
+            ),
+            no_room=pd.DataFrame(columns=list(UNIT_MAXIMUM_NO_ROOM_COLUMNS)),
+            over_capacity=gaps.loc[
+                gaps['kind'] == GAP_UNITS_OVER_CAPACITY,
+                list(UNIT_MAXIMUM_OVER_CAPACITY_COLUMNS),
+            ],
+        )
+
     @staticmethod
     def _report_local(
         inputs: CompilerInputs,
@@ -5264,14 +5494,18 @@ class HazusEQInventoryCompiler:
         centroids: Mapping[str, list[list[float]]],
         report: CompilationReport,
         n_computed: int,
-    ) -> None:
+        before_join: Mapping[str, int],
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
+    ) -> dict[str, str]:
         """
-        Run s02: join the NSI points to the frozen footprints.
+        Run s02: join the NSI points to the frozen footprints, and cut unit counts.
 
         Before the join, each NSI point's story count is read as a whole number of
         one or more, or removed. The points given are not changed. The section
         "s02_nsi_join" of the README beside this module states what the step passes
-        for a local inventory and the occupancy classes it derives from local values.
+        the join, the occupancy classes it derives from local values and the cuts
+        of local values.
 
         Args:
             inputs (CompilerInputs):
@@ -5281,21 +5515,35 @@ class HazusEQInventoryCompiler:
                 added as :data:`STAGE_S02_NSI_JOIN` and :data:`STAGE_S02_DERIVED`,
                 with centroids as their coordinates. With a local inventory, the
                 occupancy classes derived from local values are added as
-                :data:`STAGE_S02_COUNT_CLASS` and :data:`STAGE_S02_GROUP_CLASS`, and
-                the local occupancy classes they replace as the record
-                :data:`STAGE_S02_WITHHELD`.
+                :data:`STAGE_S02_COUNT_CLASS` and :data:`STAGE_S02_GROUP_CLASS`, the
+                cut local values as :data:`STAGE_S02_UNIT_CUT`, and the values they
+                replace as the records :data:`STAGE_S02_WITHHELD` and
+                :data:`STAGE_S02_WITHHELD_JOIN`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive the join's links, unlinked points, branch
-                counts and, with a local inventory, masked records, and in
-                ``story_count_corrections`` the story counts from NSI changed.
+                counts, ``unit_cut`` and, with a local inventory, masked records, and
+                in ``story_count_corrections`` the story counts from NSI changed.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             report (CompilationReport):
-                The report, which receives the withheld local occupancy classes of
-                every world.
+                The report, which receives the cut and the withheld values of every
+                world.
             n_computed (int):
                 The number of worlds computed.
+            before_join (Mapping[str, int]):
+                Each footprint's story count before the join, as
+                :meth:`_infer_story_counts` gives it.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint, as
+                :func:`~brails.utils.unit_count_rules.gross_area` takes them.
+
+        Returns:
+            dict[str, str]:
+                By asset id, the occupancy class of each footprint whose unit count
+                or occupancy class the step cut, as it was before the cut.
         """
         # The copy shares every point whose story count stays as given.
         points = copy(inputs.nsi_points)
@@ -5307,20 +5555,33 @@ class HazusEQInventoryCompiler:
             if features != asset.features:
                 points.inventory[fd_id] = copy(asset)
                 points.inventory[fd_id].features = features
-        local_occupancy = None
+        local_occupancy = local_units = None
         if inputs.local is not None:
             local = sources.freeze.read(STAGE_S01_LOCAL).inventory
-            local_occupancy = {}
+            local_occupancy, local_units = {}, {}
             for asset_id, asset in local.items():
                 value = _read_local_record(asset.features, None, None).join_value
                 if value is not None:
                     local_occupancy[asset_id] = value
+                units = _read_local_occupancy(asset.features)[2]
+                if (
+                    units is not None
+                    and _read_local_use_tier(asset.features) == TIER_HOUSING
+                ):
+                    local_units[asset_id] = units
         result = NSIFootprintJoin(
-            cap_m=self.join_cap_m, seed=self.seed, projected_crs=self.projected_crs
+            cap_m=self.join_cap_m,
+            seed=self.seed,
+            projected_crs=self.projected_crs,
+            min_unit_area_sqft=self.min_unit_area_sqft,
         ).join(
             sources.freeze.read(STAGE_S01_FOOTPRINTS),
             points,
             local_occupancy=local_occupancy,
+            local_units=local_units,
+            stories=before_join,
+            plan_areas=plans,
+            floors=floors,
         )
         corrections = logs['story_count_corrections']
         logs['story_count_corrections'] = pd.DataFrame(
@@ -5342,71 +5603,227 @@ class HazusEQInventoryCompiler:
                     ]
         sources.add_part('nsi', STAGE_S02_NSI_JOIN, result.observed)
         sources.add_part('derived', STAGE_S02_DERIVED, result.derived)
-        if inputs.local is None:
-            return
 
-        logs['join_masked'] = result.masked
-        parts: dict[str, dict[str, dict[str, str]]] = {
-            STAGE_S02_COUNT_CLASS: {},
-            STAGE_S02_GROUP_CLASS: {},
-        }
-        withheld: dict[str, dict[str, str]] = {}
-        # (asset id, feature, value, derived occupancy class, reason) per local
-        # value withheld
-        replaced = []
-        for asset_id in sorted(local, key=str):
-            joined = [
-                part.inventory[asset_id].features
-                for part in (result.observed, result.derived)
-                if asset_id in part.inventory
-            ]
-            observed_class = next(
-                (
-                    features[OCCUPANCY_KEY]
-                    for features in joined
-                    if not is_missing_value(features.get(OCCUPANCY_KEY))
-                ),
-                None,
+        reasons = _write_cut_reasons(self.min_unit_area_sqft)
+        cut_rows = []
+        # (asset id, feature, old value, new value, source label, reason, action)
+        # per value the step cuts, derives or withholds, in every world
+        actions = []
+        before_cut = {}
+        for row in result.cut.itertuples(index=False):
+            cut_rows.append(
+                (row.asset_id, None, STAGE_S02_NSI_JOIN, 'nsi', *row[1:])
             )
-            join_units = (
-                result.observed.inventory[asset_id].features.get(UNITS_KEY)
-                if asset_id in result.observed.inventory
-                else None
-            )
-            features = local[asset_id].features
-            reading = _read_local_record(features, observed_class, join_units)
-            if reading.derived is None:
+            before_cut[row.asset_id] = row.class_before
+            if not row.written:
                 continue
-            stage, occupancy = reading.derived
-            parts[stage][asset_id] = {OCCUPANCY_KEY: occupancy}
-            for feature, _, reason in reading.replaced:
-                withheld.setdefault(asset_id, {})[feature] = 'local'
-                replaced.append(
-                    (asset_id, feature, features[feature], occupancy, reason)
+            actions.append(
+                (
+                    row.asset_id,
+                    UNITS_KEY,
+                    row.units_before,
+                    row.units_after,
+                    'nsi',
+                    reasons[UNITS_KEY],
+                    'derived',
                 )
-        for stage, values in parts.items():
-            sources.add_part(
-                'derived',
-                stage,
-                _build_inventory(sorted(values, key=str), centroids, values),
             )
-        sources.add_withheld(
-            STAGE_S02_WITHHELD,
-            _build_inventory(sorted(withheld, key=str), centroids, withheld),
-        )
+            written = result.derived.inventory[row.asset_id].features
+            if row.class_after != row.class_before and OCCUPANCY_KEY in written:
+                actions.append(
+                    (
+                        row.asset_id,
+                        OCCUPANCY_KEY,
+                        row.class_before,
+                        row.class_after,
+                        'nsi',
+                        reasons[OCCUPANCY_KEY],
+                        'derived',
+                    )
+                )
+
+        if inputs.local is not None:
+            logs['join_masked'] = result.masked
+            parts: dict[str, dict[str, dict[str, Any]]] = {
+                STAGE_S02_COUNT_CLASS: {},
+                STAGE_S02_GROUP_CLASS: {},
+                STAGE_S02_UNIT_CUT: {},
+            }
+            withheld: dict[str, dict[str, str]] = {}
+            withheld_join: dict[str, dict[str, str]] = {}
+            for asset_id in sorted(local, key=str):
+                joined = {
+                    label: part.inventory[asset_id].features
+                    for label, part in (
+                        ('nsi', result.observed),
+                        ('derived', result.derived),
+                    )
+                    if asset_id in part.inventory
+                }
+                observed_class = next(
+                    (
+                        features[OCCUPANCY_KEY]
+                        for features in joined.values()
+                        if not is_missing_value(features.get(OCCUPANCY_KEY))
+                    ),
+                    None,
+                )
+                held = {**joined.get('derived', {}), **joined.get('nsi', {})}
+                join_units = _read_join_units(
+                    held, 'nsi' if UNITS_KEY in joined.get('nsi', {}) else 'derived'
+                )
+                features = local[asset_id].features
+                if (
+                    asset_id in before_cut
+                    and features.get(OCCUPANCY_KEY) in HOUSING_CLASSES
+                ):
+                    before_cut[asset_id] = features[OCCUPANCY_KEY]
+                reading = _read_local_record(features, observed_class, join_units)
+                occupancy = None if reading.derived is None else reading.derived[1]
+                cut = self._cut_local_units(
+                    asset_id,
+                    features,
+                    reading,
+                    occupancy,
+                    before_join.get(asset_id, held.get(STORIES_KEY)),
+                    plans,
+                    floors,
+                )
+                if cut is not None:
+                    cut_row, before, units, after = cut
+                    before_cut[asset_id] = before
+                    cut_rows.append(cut_row)
+                    changed = {UNITS_KEY: units}
+                    if reading.derived is not None:
+                        occupancy = after
+                    elif after != before:
+                        changed[OCCUPANCY_KEY] = after
+                    parts[STAGE_S02_UNIT_CUT][asset_id] = changed
+                    items = [
+                        (f, v, features[f], 'local') for f, v in changed.items()
+                    ]
+                    nsi_units = joined.get('nsi', {}).get(UNITS_KEY)
+                    if nsi_units is not None:
+                        items.append((UNITS_KEY, units, nsi_units, 'nsi'))
+                    for feature, value, old, label in items:
+                        record = withheld if label == 'local' else withheld_join
+                        record.setdefault(asset_id, {})[feature] = label
+                        actions.append(
+                            (
+                                asset_id,
+                                feature,
+                                old,
+                                value,
+                                label,
+                                reasons[feature],
+                                'withheld',
+                            )
+                        )
+                if reading.derived is None:
+                    continue
+                parts[reading.derived[0]][asset_id] = {OCCUPANCY_KEY: occupancy}
+                for feature, _, reason in reading.replaced:
+                    withheld.setdefault(asset_id, {})[feature] = 'local'
+                    actions.append(
+                        (
+                            asset_id,
+                            feature,
+                            features[feature],
+                            occupancy,
+                            'local',
+                            reason,
+                            'withheld',
+                        )
+                    )
+            for stage, values in parts.items():
+                sources.add_part(
+                    'derived',
+                    stage,
+                    _build_inventory(sorted(values, key=str), centroids, values),
+                )
+            for stage, record in (
+                (STAGE_S02_WITHHELD, withheld),
+                (STAGE_S02_WITHHELD_JOIN, withheld_join),
+            ):
+                sources.add_withheld(
+                    stage,
+                    _build_inventory(sorted(record, key=str), centroids, record),
+                )
+        logs['unit_cut'] = _build_unit_cut_log(cut_rows)
         for world in range(n_computed):
-            for asset_id, feature, old, new, reason in replaced:
+            for asset_id, feature, old, new, label, reason, action in actions:
                 report.record_action(
                     asset_id,
                     feature,
                     stage=STAGE_S02_NSI_JOIN,
-                    action='withheld',
+                    action=action,
                     world=world,
                     old=old,
                     new=new,
-                    source='local',
+                    source=label,
                     reason=reason,
                 )
+        return before_cut
+
+    def _cut_local_units(
+        self,
+        asset_id: str,
+        features: Mapping[str, Any],
+        reading: _LocalReading,
+        occupancy: str | None,
+        stories: object,
+        plans: Mapping[str, float],
+        floors: Mapping[str, Sequence[tuple[float, float]]],
+    ) -> tuple[tuple, str, int, str] | None:
+        """
+        Cut a local record's unit count to the capacity of its footprint, at s02.
+
+        Args:
+            asset_id (str):
+                The footprint.
+            features (Mapping[str, Any]):
+                The local record's values.
+            reading (_LocalReading):
+                The record as :func:`_read_local_record` reads it.
+            occupancy (str | None):
+                The occupancy class the step derives from the record, or ``None``.
+            stories (object):
+                The footprint's story count before the join, or else NSI's.
+            plans (Mapping[str, float]):
+                Each footprint's plan area in square feet.
+            floors (Mapping[str, Sequence[tuple[float, float]]]):
+                The rows of the log ``stacked_floors`` by merged footprint.
+
+        Returns:
+            tuple[tuple, str, int, str] | None:
+                The cut's row of the log ``unit_cut``, the occupancy class before the
+                cut, the cut unit count and the occupancy class that follows it, or
+                ``None`` where nothing is cut.
+        """
+        if reading.units is None:
+            return None
+        capacity = _compute_capacity(
+            asset_id, stories, plans, floors, self.min_unit_area_sqft
+        )
+        if capacity is None:
+            return None
+        before = occupancy or features[OCCUPANCY_KEY]
+        after, units = fit_to_capacity(before, reading.units, capacity)
+        if units == reading.units:
+            return None
+        row = (
+            asset_id,
+            None,
+            STAGE_S02_NSI_JOIN,
+            'local',
+            before,
+            reading.units,
+            capacity,
+            after,
+            units,
+            True,
+        )
+        return row, before, units, after
 
     def _infer_story_counts(
         self,
@@ -5497,12 +5914,14 @@ class HazusEQInventoryCompiler:
         centroids: Mapping[str, list[list[float]]],
         report: CompilationReport,
         n_computed: int,
+        before_cut: Mapping[str, str],
         before: _StoryCountsBeforeJoin,
     ) -> pd.DataFrame:
         """
         Run the part of s03 after the NSI join: write the story counts of heights.
 
         The section "The run" of the README beside this module states the procedure.
+        A footprint's occupancy class is read as it was before the cuts of s02.
 
         Args:
             sources (_WorldSources):
@@ -5518,6 +5937,8 @@ class HazusEQInventoryCompiler:
                 local heights.
             n_computed (int):
                 The number of worlds computed.
+            before_cut (Mapping[str, str]):
+                The occupancy class before the cut of each footprint that s02 cut.
             before (_StoryCountsBeforeJoin):
                 What :meth:`_infer_story_counts` computed before the join.
 
@@ -5544,6 +5965,7 @@ class HazusEQInventoryCompiler:
         replaced: list[tuple] = []
         for asset_id, count in counts.items():
             features = merged.inventory[asset_id].features
+            occupancy = before_cut.get(asset_id, features.get(OCCUPANCY_KEY))
             values = {STORIES_FROM_HEIGHT_KEY: count}
             code = read_source_string(asset_id, features)[
                 _CODE_POSITION[STORIES_KEY]
@@ -5552,14 +5974,14 @@ class HazusEQInventoryCompiler:
                 values[STORIES_KEY] = count
             elif code == SOURCE_CODES['nsi'] and (
                 asset_id in local
-                or features.get(OCCUPANCY_KEY) != NSI_STORIES_CLASS
+                or occupancy != NSI_STORIES_CLASS
                 or features[STORIES_KEY] > NSI_STORIES_MAX
             ):
                 values[STORIES_KEY] = count
                 withheld[asset_id] = {STORIES_KEY: 'nsi'}
                 if asset_id in local:
                     reason = _LOCAL_HEIGHT_REASON
-                elif features.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS:
+                elif occupancy == NSI_STORIES_CLASS:
                     reason = _NSI_ABOVE_MAX_HEIGHT_REASON
                 else:
                     reason = (
@@ -5572,7 +5994,8 @@ class HazusEQInventoryCompiler:
             features = asset.features
             if (
                 asset_id not in derived
-                and features.get(OCCUPANCY_KEY) == NSI_STORIES_CLASS
+                and before_cut.get(asset_id, features.get(OCCUPANCY_KEY))
+                == NSI_STORIES_CLASS
                 and read_source_string(asset_id, features)[
                     _CODE_POSITION[STORIES_KEY]
                 ]
@@ -5812,10 +6235,8 @@ class HazusEQInventoryCompiler:
                 observed_class = (
                     features.get(OCCUPANCY_KEY) if class_source in joined else None
                 )
-                join_units = (
-                    features.get(UNITS_KEY)
-                    if SOURCE_LABELS.get(codes[_CODE_POSITION[UNITS_KEY]]) == 'nsi'
-                    else None
+                join_units = _read_join_units(
+                    features, SOURCE_LABELS.get(codes[_CODE_POSITION[UNITS_KEY]])
                 )
                 record = local[asset_id].features
                 reading = _read_local_record(record, observed_class, join_units)
@@ -5953,10 +6374,15 @@ class HazusEQInventoryCompiler:
             for a, source in occupancy_source.items()
             if source not in _OCCUPANCY_SOURCE_LABELS and a not in claims
         ]
+        # A footprint whose value a cut replaced keeps the cut occupancy class.
+        unit_cut = logs['unit_cut']
+        kept_class = derived | set(
+            unit_cut.loc[unit_cut['origin'] == 'local', 'asset_id']
+        )
         relabel = {
             a: source
             for a, source in occupancy_source.items()
-            if source in _RELABELED_SOURCES and a not in derived
+            if source in _RELABELED_SOURCES and a not in kept_class
         }
         parks = inputs.mh_park_points
         if isinstance(parks, AssetInventory):

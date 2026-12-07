@@ -97,6 +97,7 @@ SUMMARY_KEYS = [
     'schema_check',
     'story_counts',
     'local',
+    'unit_maximum',
 ]
 SETTINGS_KEYS = [
     'study_area',

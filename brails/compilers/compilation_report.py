@@ -1191,7 +1191,8 @@ class CompilationReport:
                 Log name to the log's frame.
             worlds (Iterable[int] or None):
                 The worlds whose rows are written. A log with a ``world`` column
-                keeps the rows of those worlds. A log without one is written whole,
+                keeps the rows of those worlds and the rows without a world, which
+                hold in every world. A log without one is written whole,
                 so a log that aggregates over worlds carries every computed world
                 into a selection. ``None`` writes every row.
 
@@ -1218,7 +1219,7 @@ class CompilationReport:
         for name, log in logs.items():
             kept = log
             if selected is not None and 'world' in log.columns:
-                kept = log[log['world'].isin(selected)]
+                kept = log[log['world'].isin(selected) | log['world'].isna()]
             kept.to_parquet(directory / f'{stem}_{name}.parquet', index=False)
 
     def _summarize_local(

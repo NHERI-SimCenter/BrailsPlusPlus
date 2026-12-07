@@ -1288,6 +1288,13 @@ def test_save_logs_writes_each_log_by_name(tmp_path: Path) -> None:
     assert list(
         pd.read_parquet(tmp_path / 'some' / 'run_pair_redraw.parquet')['world']
     ) == [0, 2]
+    # A row without a world holds in every world, and a selection keeps it.
+    cuts = pd.DataFrame(
+        {'asset_id': ['a', 'b'], 'world': pd.array([None, 1], dtype='Int64')}
+    )
+    report.save_logs(tmp_path / 'cuts', 'run', {'unit_cut': cuts}, worlds=(0, 2))
+    kept = pd.read_parquet(tmp_path / 'cuts' / 'run_unit_cut.parquet')
+    assert list(kept['asset_id']) == ['a']
 
 
 def test_save_logs_refuses_a_name_that_is_a_path(tmp_path: Path) -> None:

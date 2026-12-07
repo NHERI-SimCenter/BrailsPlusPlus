@@ -513,9 +513,9 @@ rows. Its keys are these:
     and withheld, and how many equal NSI's value of the same building or differ from
     it
 
-- ``unit_maximum``, only after ``set_unit_maximum``, with which a caller hands the
-  report what a least gross area of a housing unit cut and left unplaced. It holds
-  that area, as ``min_unit_area_sqft`` in square feet, and:
+- ``unit_maximum``, only after ``set_unit_maximum``, which a compiler calls to hand
+  the report what a least gross area of a housing unit cut and left unplaced. It
+  holds that area, as ``min_unit_area_sqft`` in square feet, and:
 
   - ``nsi_cut``: per world, the buildings whose NSI unit count was cut to what their
     gross area holds (``buildings``), the housing units removed (``units_removed``),

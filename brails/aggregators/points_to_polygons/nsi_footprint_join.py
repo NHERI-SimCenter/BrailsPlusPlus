@@ -127,6 +127,8 @@ ALL_GROUPS = 'all'
 REACH_INSIDE = 'inside'
 REACH_WALK = 'walk'
 
+# The feature that states how the join read a footprint's unit count, and its values.
+UNITS_STATUS_KEY = 'NumberOfUnitsStatus'
 STATUS_COUNTED = 'counted'
 STATUS_MIDPOINT_FILLED = 'midpoint_filled'
 STATUS_NONE = 'none'
@@ -1320,22 +1322,22 @@ def _footprint_values(  # noqa: C901
         else (None, None)
     )
     if units is None:
-        observed['NumberOfUnitsStatus'] = STATUS_NONE
+        observed[UNITS_STATUS_KEY] = STATUS_NONE
     elif low is not None and (
         filled or not low <= count <= (math.inf if high is None else high)
     ):
-        observed['NumberOfUnitsStatus'] = STATUS_OUTSIDE_LOCAL_CLASS
+        observed[UNITS_STATUS_KEY] = STATUS_OUTSIDE_LOCAL_CLASS
     elif cut is not None:
-        observed['NumberOfUnitsStatus'] = STATUS_CUT
+        observed[UNITS_STATUS_KEY] = STATUS_CUT
         derived[UNITS_KEY] = count
     elif filled:
-        observed['NumberOfUnitsStatus'] = STATUS_MIDPOINT_FILLED
+        observed[UNITS_STATUS_KEY] = STATUS_MIDPOINT_FILLED
         derived[UNITS_KEY] = float(units)
     else:
-        observed['NumberOfUnitsStatus'] = STATUS_COUNTED
+        observed[UNITS_STATUS_KEY] = STATUS_COUNTED
         observed[UNITS_KEY] = units
     if cut is not None:
-        cut['written'] = observed['NumberOfUnitsStatus'] == STATUS_CUT
+        cut['written'] = observed[UNITS_STATUS_KEY] == STATUS_CUT
 
     if members and local_value in (None, HOUSING_GROUP, NONRESIDENTIAL_GROUP):
         footprint_class, banded = _footprint_class(lead, units)
