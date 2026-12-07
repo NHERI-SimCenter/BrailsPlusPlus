@@ -1469,19 +1469,17 @@ class TestStoriesUnitsAndImputation:
         ).compile(inputs)
         assert order == ['infer', 'join', 'rank']
         before = seen['before']
-        pd.testing.assert_series_equal(
-            before.height_counts, seen['after'].height_counts
-        )
+        assert before.height_story_counts == seen['after'].height_story_counts
         pd.testing.assert_frame_equal(
             result.logs['stories'], seen['logs']['stories']
         )
         assert {'h02', 'h04'} <= set(result.freeze.read('s03_withheld').inventory)
         # p01's height gives 4 before the join adds NSI's 3.
-        assert before.before_join['p01'] == 4
-        assert before.before_join['h02'] == 2
-        assert before.before_join['l02'] == 2
-        assert before.before_join['l01'] == 1
-        assert 'h04' not in before.before_join
+        assert before.story_counts_for_join['p01'] == 4
+        assert before.story_counts_for_join['h02'] == 2
+        assert before.story_counts_for_join['l02'] == 2
+        assert before.story_counts_for_join['l01'] == 1
+        assert 'h04' not in before.story_counts_for_join
 
     def test_imputed_targets(self, compiled: object) -> None:
         """A house and a store without a story count each get an imputed count, and the store gets no units."""

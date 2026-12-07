@@ -1522,23 +1522,30 @@ class _ImputationOutcome(NamedTuple):
 
 class _StoryCountsBeforeJoin(NamedTuple):
     """
-    The story counts of s03 computed before the NSI join.
+    What the part of s03 before the NSI join computes for the steps after it.
+
+    s03 runs in two parts because the join needs these story counts, and the part
+    after the join needs the story counts that NSI gives through the join.
 
     Attributes:
-        height_counts (pandas.Series):
+        height_story_counts (dict[str, int]):
             By asset id, the story count of each footprint whose height the inferer
-            accepts, or whose local height a packaged scale converts.
-        before_join (dict[str, int]):
+            accepts, or whose local height a packaged scale converts. The part after
+            the join writes each as ``StoriesFromHeight``, and as ``NumberOfStories``
+            where no source holds one or where it replaces NSI's story count.
+        story_counts_for_join (dict[str, int]):
             By asset id, each footprint's story count before the join: the story
-            count it states, and otherwise the story count of its local height or
-            of its height. A footprint with none is absent.
+            count it states, and otherwise the story count of its height. The NSI
+            join computes a footprint's unit capacity from it, and so does the cut of
+            local unit counts in s02. A footprint with neither is absent.
         local_heights (pandas.DataFrame):
             The rows of the log ``local_heights`` without its columns ``written`` and
-            ``replaced``, one per footprint that holds ``LocalHeight``.
+            ``replaced``, one per footprint that holds ``LocalHeight``, which the
+            part after the join completes.
     """
 
-    height_counts: pd.Series
-    before_join: dict[str, int]
+    height_story_counts: dict[str, int]
+    story_counts_for_join: dict[str, int]
     local_heights: pd.DataFrame
 
 
@@ -2509,30 +2516,6 @@ def _correct_story_count(
         del features[STORIES_KEY]
     elif count != stories:
         features[STORIES_KEY] = count
-
-
-def _read_stated_or_height_stories(
-    stated: object, features: Mapping[str, Any], inferer: StoriesFromHeightInferer
-) -> int | None:
-    """
-    Return a stated story count, or else the one a footprint's height gives.
-
-    Args:
-        stated (object):
-            A stated story count or floor count, read as a whole number of one or
-            more.
-        features (Mapping[str, Any]):
-            The footprint's features in one world, whose height the inferer reads.
-        inferer (StoriesFromHeightInferer):
-            The inferer of story counts from footprint heights.
-
-    Returns:
-        int or None:
-            The whole number that ``stated`` gives, otherwise the story count of the
-            height, None where the height gives none.
-    """
-    count = _whole_story_count(stated)
-    return count if count is not None else inferer.stories_of(features)
 
 
 def _is_plausible_pair(
@@ -3828,7 +3811,7 @@ class HazusEQInventoryCompiler:
             centroids,
             report,
             n_computed,
-            stories.before_join,
+            stories.story_counts_for_join,
             plans,
             floors,
         )
@@ -5212,9 +5195,9 @@ class HazusEQInventoryCompiler:
                                     count,
                                 )
                             )
-                    floors[key] = _read_stated_or_height_stories(
-                        stated, features, stories_inferer
-                    )
+                    # The stated count, else the story count of the part's height.
+                    whole = _whole_story_count(stated)
+                    floors[key] = whole or stories_inferer.stories_of(features)
                     if (
                         not own
                         and folded is not None
@@ -5653,7 +5636,7 @@ class HazusEQInventoryCompiler:
         centroids: Mapping[str, list[list[float]]],
         report: CompilationReport,
         n_computed: int,
-        before_join: Mapping[str, int],
+        story_counts_for_join: Mapping[str, int],
         plans: Mapping[str, float],
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> dict[str, str]:
@@ -5690,9 +5673,9 @@ class HazusEQInventoryCompiler:
                 world.
             n_computed (int):
                 The number of worlds computed.
-            before_join (Mapping[str, int]):
-                Each footprint's story count before the join, as
-                :meth:`_infer_story_counts` gives it.
+            story_counts_for_join (Mapping[str, int]):
+                Each footprint's story count before the join, from which the unit
+                capacity is computed, as :meth:`_infer_story_counts` gives it.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -5738,7 +5721,7 @@ class HazusEQInventoryCompiler:
             points,
             local_occupancy=local_occupancy,
             local_units=local_units,
-            stories=before_join,
+            stories=story_counts_for_join,
             plan_areas=plans,
             floors=floors,
         )
@@ -5844,7 +5827,7 @@ class HazusEQInventoryCompiler:
                     features,
                     reading,
                     occupancy,
-                    before_join.get(asset_id, held.get(STORIES_KEY)),
+                    story_counts_for_join.get(asset_id, held.get(STORIES_KEY)),
                     plans,
                     floors,
                 )
@@ -6003,9 +5986,8 @@ class HazusEQInventoryCompiler:
 
         Returns:
             _StoryCountsBeforeJoin:
-                The story counts of the footprint heights and the local heights, each
-                footprint's story count before the join, and the verdicts on the
-                local heights.
+                The height story counts, the story counts for the join and the
+                verdicts on the local heights.
         """
         merged = sources.merge_world(0)
         verdicts = inferer.check(merged)
@@ -6055,16 +6037,16 @@ class HazusEQInventoryCompiler:
             dtype=object,
         )
 
-        before_join = {}
+        height_story_counts = {**counts.to_dict(), **local_counts.to_dict()}
+        story_counts_for_join = {}
         for asset_id, asset in merged.inventory.items():
-            stated = asset.features.get(STORIES_KEY)
-            if is_missing_value(stated):
-                stated = local_counts.get(asset_id)
-            count = _read_stated_or_height_stories(stated, asset.features, inferer)
+            count = _whole_story_count(asset.features.get(STORIES_KEY))
+            if count is None:
+                count = height_story_counts.get(asset_id)
             if count is not None:
-                before_join[asset_id] = int(count)
+                story_counts_for_join[asset_id] = count
         return _StoryCountsBeforeJoin(
-            pd.concat([counts, local_counts]), before_join, local_heights
+            height_story_counts, story_counts_for_join, local_heights
         )
 
     def _rank_story_counts(  # noqa: C901
@@ -6099,7 +6081,8 @@ class HazusEQInventoryCompiler:
             before_cut (Mapping[str, str]):
                 The occupancy class before the cut of each footprint that s02 cut.
             before (_StoryCountsBeforeJoin):
-                What :meth:`_infer_story_counts` computed before the join.
+                What :meth:`_infer_story_counts` computed before the join, of which
+                this part reads the height story counts and the local heights.
 
         Returns:
             pandas.DataFrame:
@@ -6111,7 +6094,7 @@ class HazusEQInventoryCompiler:
                 :func:`~brails.types.asset_inventory.read_source_string` reads.
         """
         merged = sources.merge_world(0)
-        counts = before.height_counts
+        counts = before.height_story_counts
         local = set(
             before.local_heights.loc[
                 before.local_heights['stories'].notna(), 'asset_id'

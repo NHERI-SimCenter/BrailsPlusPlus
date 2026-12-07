@@ -210,7 +210,7 @@ def test_notice_where_every_height_gives_a_story_count() -> None:
 
 
 def test_story_counts_before_the_join(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The counts before the join rank a stated count over a local height's."""
+    """For the join, a stated story count comes before a local height's."""
     compiler_class = HazusEQInventoryCompiler
     infer = compiler_class._infer_story_counts
     rank = compiler_class._rank_story_counts
@@ -229,9 +229,9 @@ def test_story_counts_before_the_join(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(compiler_class, '_rank_story_counts', ranked)
     compile_once(with_heights())
     before, after = seen['before'], seen['after']
-    pd.testing.assert_series_equal(before.height_counts, after.height_counts)
+    assert before.height_story_counts == after.height_story_counts
     pd.testing.assert_frame_equal(before.local_heights, after.local_heights)
-    counts = before.before_join
+    counts = before.story_counts_for_join
     assert (counts['u02'], counts['h07'], counts['h02']) == (2, 1, 2)
     assert not {'h08', 'w01', 'u04'} & set(counts)
 
