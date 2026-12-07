@@ -789,19 +789,11 @@ class NSIFootprintJoin:
                     or _unit_total([records[index] for index, _ in kept]) is None
                 ):
                     continue
-                story_count = (stories or {}).get(
-                    asset_id,
-                    records[_governing(kept, records)].features.get(STORIES_KEY),
+                capacity = self._read_capacity(
+                    asset_id, kept, records, stories, plan_areas, floors
                 )
-                if asset_id in plan_areas and not is_missing_value(story_count):
-                    area = gross_area(
-                        plan_areas[asset_id],
-                        story_count,
-                        (floors or {}).get(asset_id, ()),
-                    )
-                    capacities[footprint_index] = unit_capacity(
-                        area, self.min_unit_area_sqft
-                    )
+                if capacity is not None:
+                    capacities[footprint_index] = capacity
         observed, derived, cut = self._per_footprint(
             footprints,
             footprint_ids,
@@ -1076,6 +1068,49 @@ class NSIFootprintJoin:
         ):
             candidates.setdefault(point, []).append((footprint, distance))
         return candidates
+
+    def _read_capacity(
+        self,
+        asset_id: Hashable,
+        arrivals: list[tuple[int, str]],
+        records: list[_Point],
+        stories: Mapping[Hashable, float] | None,
+        plan_areas: Mapping[Hashable, float],
+        floors: Mapping[Hashable, Sequence[tuple[float, float]]] | None,
+    ) -> int | None:
+        """
+        Read a footprint's capacity on the governing record of the given points.
+
+        Args:
+            asset_id (Hashable):
+                The footprint's id.
+            arrivals (list):
+                The points read as the footprint's, as ``(point index, branch)``.
+            records (list[_Point]):
+                The points.
+            stories (Mapping[Hashable, float] or None):
+                The argument of :meth:`join`.
+            plan_areas (Mapping[Hashable, float]):
+                The argument of :meth:`join`.
+            floors (Mapping[Hashable, Sequence[tuple[float, float]]] or None):
+                The argument of :meth:`join`.
+
+        Returns:
+            int or None:
+                The housing units the footprint's gross area holds at
+                ``min_unit_area_sqft`` per unit, None where it has no plan area or
+                no story count.
+        """
+        story_count = (stories or {}).get(
+            asset_id,
+            records[_governing(arrivals, records)].features.get(STORIES_KEY),
+        )
+        if asset_id not in plan_areas or is_missing_value(story_count):
+            return None
+        area = gross_area(
+            plan_areas[asset_id], story_count, (floors or {}).get(asset_id, ())
+        )
+        return unit_capacity(area, self.min_unit_area_sqft)
 
     @staticmethod
     def _per_footprint(
