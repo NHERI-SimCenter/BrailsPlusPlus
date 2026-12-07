@@ -351,11 +351,11 @@ quarters, and nonresidential uses. On a footprint it names, the join *masks* the
 records of a tier other than the record's: a commercial NSI record inside a local
 house, for one. A masked record gives the footprint no occupancy class, unit count,
 story count, area or value, though ``NSIOccupancyClass`` and ``NSIRecords`` can still
-name it, and the log ``join_masked`` lists the masked records, which the report's
-section ``local`` and its notice count as masked NSI points with their housing units.
-Their housing units reach no building. The census counts of the block group still
-include them, so ``s04_unit_budget`` can place them on other footprints, and they are
-lost where no footprint can take them.
+name it, and the log ``join_masked``, written with any local inventory, lists the
+masked records, which the report's section ``local`` and its notice count as masked
+NSI points with their housing units. Their housing units reach no building. The
+census counts of the block group still include them, so ``s04_unit_budget`` can place
+them on other footprints, and they are lost where no footprint can take them.
 
 The join returns the values of each footprint in two inventories. One holds the
 values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
@@ -373,8 +373,9 @@ unlinked records and counts of records by branch are the logs ``join_links``,
 ``join_unlinked`` and ``join_branch_counts``.
 
 The step passes the join each footprint's plan area and the story count it holds
-before the join, a stated local story count or one from a local height or a footprint
-height, the floors of a merged building, and the compiler's ``min_unit_area_sqft``,
+before the join (one that the local record or the footprint states, or else one that
+a local height or a footprint height gives), the floors of a merged building, and the
+least gross area of a housing unit, the compiler's ``min_unit_area_sqft``,
 300 square feet unless set otherwise, so that the join reads each footprint's
 *capacity*, the housing units its gross area holds, cuts NSI's units above it and
 lets a walking NSI point of two units or more, other than a ``RES2``, join only a
@@ -1116,7 +1117,12 @@ polygon's, where it carries the Overture id (``overture_id``) of a local polygon
 touches, or where the local polygons that touch it cover more than
 ``local_overlap_share`` of its area. That setting of the compiler defaults to
 ``DEFAULT_LOCAL_OVERLAP_SHARE``, 0.5, and must lie below the stacked merge's
-``COPY_IOU``, 0.75. Outlines are compared vertex by vertex, so a polygon that repeats
+``COPY_IOU``, 0.75. The stacked merge reads two outlines whose intersection over
+union is ``COPY_IOU`` or more as copies and keeps one of them. Since the share of a
+footprint that a polygon covers, their intersection over the footprint's area, is at
+least their intersection over union, a setting below ``COPY_IOU`` lets the local
+polygon join remove every footprint that copies a local polygon before the merge can
+drop the polygon. Outlines are compared vertex by vertex, so a polygon that repeats
 a vertex matches only by Overture id or by the share. A footprint without an Overture
 id that contains a local polygon covering no more than ``local_overlap_share`` of it
 stays, as a building beside the polygon. A local polygon is read by its outer ring:
@@ -1166,10 +1172,9 @@ inventory may not hold. They are listed in ``RESERVED_LOCAL_FEATURES``:
 ``BLOCKGROUP_GEOID``, the block group of the building; ``NSIGrossArea``, the gross
 area of its NSI records; ``SourceString``, the source of each of its values; and
 ``LocalGrossArea``, the copy of a local ``GrossArea``. With ``local_polygons``, it
-also writes ``LocalAssetId``, which keeps the record's id where the building takes
-another asset id, and ``LocalHeight`` and ``LocalHeightSource``, the record's
-``height`` and ``height_source``. A local value under one of these names would take
-the place of the compiler's.
+also writes ``LocalAssetId``, ``LocalHeight`` and ``LocalHeightSource``, which the
+paragraphs above describe. A local value under one of these names would take the
+place of the compiler's.
 
 ``OccupancyClass`` holds an occupancy class of the Hazus tables, a bare ``RES3``
 included. The housing occupancy classes are ``RES1``, ``RES2``, ``RES3`` and
@@ -1326,17 +1331,18 @@ unit count takes the status its records share, or ``derived``. Read by polygon, 
 merged footprint's ``LocalAssetId`` holds the ids of its records, sorted and joined
 by ``;``.
 
-The log ``stacked_local_fold`` has one row per local value that the merged record
-does not keep, with its ``action``, the merged footprint's ``asset_id``, the part's
-asset id before the merge as ``input_asset_id``, the record's ``local_id``, the
-``feature``, the ``value`` given and the value ``kept`` in its place, both as text.
-The actions are ``lower_tier`` for the occupancy class, occupancy group or unit count
-of a record of a lower tier, with the flag and the statuses of these values;
-``class_from_count`` for a shared occupancy class whose range the summed unit count
-leaves; and ``set_aside`` for any other value, differing housing occupancy classes
-included. A row of the action ``capped`` names a part whose floor count exceeds the
-local story count (see ``s01_footprints``). A notice counts the records on the assets
-of the merge and the local values not kept.
+The log ``stacked_local_fold``, written with a local inventory and ``merge_stacked``,
+has one row per local value that the merged record does not keep, with its
+``action``, the merged footprint's ``asset_id``, the part's asset id before the merge
+as ``input_asset_id``, the record's ``local_id``, the ``feature``, the ``value``
+given and the value ``kept`` in its place, both as text. The actions are
+``lower_tier`` for the occupancy class, occupancy group or unit count of a record of
+a lower tier, with the flag and the statuses of these values; ``class_from_count``
+for a shared occupancy class whose range the summed unit count leaves; and
+``set_aside`` for any other value, differing housing occupancy classes included. A
+row of the action ``capped`` names a part whose floor count exceeds the local story
+count (see ``s01_footprints``). A notice counts the records on the assets of the
+merge and the local values not kept.
 
 Some local values act on more than their own feature:
 
