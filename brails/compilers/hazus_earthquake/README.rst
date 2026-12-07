@@ -1366,6 +1366,32 @@ These limits hold:
   computes the gross area from the footprint's outline. A local ``Excluded``
   is overwritten by ``s15``.
 
+Housing units placed and the census count
+-----------------------------------------
+
+A compilation gives a story count to every footprint it can before the unit budget
+runs, and each building can hold one housing unit per ``min_unit_area_sqft`` square
+feet of gross area, as the compilation computes it from the plan area and the story
+count. A unit count above that capacity is cut, whether NSI or a local inventory
+states it or a building copies it in ``s05_imputation``, and the occupancy class
+follows the units that remain. No unit count is cut on a building without a story
+count, and neither is a local count of rooms or beds or a local unit count of a use
+other than housing. On a footprint whose local record is a mobile home (``RES2``),
+a unit count the record states is one, which every capacity holds, and a larger
+unit count that NSI's points give the footprint is cut where its story count is
+drawn (``s04_unit_cut``), not where it is stated.
+
+Units cut return to the census counts that the unit budget places. The budget places
+them only as far as the census count of their size bin in the block group goes, and
+only on a building with room for them. Units of the census count that no building of
+the block group has room for are left unplaced, and the report counts them by block
+group under ``over_capacity``. A compilation can therefore hold fewer housing units
+than the census counts in a block group.
+
+Where this was measured, in eleven cities of the San Francisco Bay Area, most of the
+difference followed the census estimate, whose block-group remainders the budget does
+not let fall below zero.
+
 Block groups
 ------------
 
