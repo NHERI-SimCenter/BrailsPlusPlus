@@ -303,6 +303,36 @@ def test_industrial_wood_without_weight_splits_to_w2() -> None:
     }
 
 
+def test_the_within_type_splits_number_33() -> None:
+    """33 splits are held, and none for GOV2 steel."""
+    membership = get_hazus_general_type_membership()
+    held = {
+        (occupancy, band, era, building_type)
+        for occupancy, band, era, split in _split_cells()
+        for building_type, members in membership.items()
+        if set(members) & set(split)
+    }
+    assert len(held) == 33
+    assert ('GOV2', 'low_rise', '1950_to_1970', 'S') not in held
+    splits = get_hazus_west_coast_within_type_splits()
+    assert 'RES1' not in splits
+    mid_rise = splits['IND4']['mid_rise']['1950_to_1970']
+    assert {name: mid_rise[name] for name in ('S1', 'S2', 'S4', 'S5')} == {
+        'S1': 36,
+        'S2': 18,
+        'S4': 46,
+        'S5': 0,
+    }
+    assert {name: mid_rise[name] for name in ('RM1', 'RM2', 'URM')} == {
+        'RM1': 75,
+        'RM2': 25,
+        'URM': 0,
+    }
+    assert splits['RES6']['low_rise']['post_1970']['S4'] == 50
+    for era in ('pre_1950', '1950_to_1970', 'post_1970'):
+        assert splits['EDU2']['high_rise'][era] == {'RM2': 100}
+
+
 # ---------------------------------------------------------------------
 # get_hazus_state_region_mapping
 

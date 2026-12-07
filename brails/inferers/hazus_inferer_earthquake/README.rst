@@ -70,24 +70,34 @@ Within-type splits
 Where a printed West Coast row of the 6.0 weights gives a building type no weight,
 7.0 can still print how that building type divides among its structure types,
 because it prints each row within each building type: a within-type split.
-``get_hazus_west_coast_within_type_splits`` holds the splits for wood on ``IND3``,
-``IND4`` and ``IND5`` at low-rise, where 7.0 prints ``W2`` 100. The structure type
-inferer draws from a
-within-type split for an asset whose building type is known, whether or not the
-asset is named in ``trusted_building_type_assets``. The splits change no 6.0
-weight. Where the row gives the building type weight, the draw renormalizes the row
-within the building type, and an asset without a building type draws from the
-whole row. Where the 6.0 row puts a building type's weight on ``URM``, ``C3`` or
-``S5`` alone, no split is taken, even where 7.0 prints weight on another structure
-type of that building type, and a design level that bars them leaves the asset
-without a structure type. No cell of the completed tables has a split, since no
-edition prints a row for it.
+``get_hazus_west_coast_within_type_splits`` holds these splits, read from the West
+Coast tables of 7.0. The structure type inferer draws from a within-type split for an
+asset whose building type is known, whether or not the asset is named in
+``trusted_building_type_assets``. The splits change no 6.0 weight. Where the row
+gives the building type weight, the draw renormalizes the row within the building
+type, and an asset without a building type draws from the whole row. Where the 6.0
+row puts a building type's weight on ``URM``, ``C3`` or ``S5`` alone, no split is
+taken, even where 7.0 prints weight on another structure type of that building type,
+and a design level that bars them leaves the asset without a structure type. No cell
+of the completed tables has a split, since no edition prints a row for it.
 
-Table A-3 of the 7.0 edition, captioned low-rise, 1950-1970, reprints Table A-2,
-the low-rise table before 1950, while the 6.0 edition prints both tables as
-captioned and the weights follow it. A low-rise split of 1950 to 1970 is therefore
-taken only where Tables A-2 and A-4, before 1950 and after 1970, print the same
-split.
+``get_hazus_west_coast_within_type_splits`` holds 33 such splits, in 28 cells of
+occupancy class, story band and era. In 15 of them the building type is masonry at
+high-rise, where ``RM2`` is the table's only masonry column and is printed 100, so a
+masonry building at high-rise in these cells always draws ``RM2``. In another 15, 7.0
+prints 100 on one of several columns of the building type, among them ``W2`` for wood
+on ``IND3``, ``IND4`` and ``IND5`` at low-rise. The other 3 divide the building type
+over several columns: steel on ``RES6`` at low-rise after 1970, and steel and masonry
+on ``IND4`` at mid-rise for 1950 to 1970.
+
+Two tables of the 7.0 edition are misprinted. Table A-3, captioned low-rise,
+1950-1970, reprints Table A-2, the low-rise table before 1950. Table A-17, captioned
+``RES1`` before 1950 on the West Coast, prints the East Coast high-rise table. The
+6.0 edition prints both tables as captioned, and the weights follow it. A low-rise
+split of 1950 to 1970 is therefore taken only where Tables A-2 and A-4, before 1950
+and after 1970, print the same split. That holds for the three wood cells of that
+era and leaves out one: steel on ``GOV2``, which Table A-2 prints as ``S4`` 100 and
+Table A-4 as ``S1`` 9, ``S2`` 21 and ``S4`` 70.
 
 BRAILS takes no within-type split for ``RES1``, so its building types without
 weight draw only as the section "Building types without weight on RES1" states.

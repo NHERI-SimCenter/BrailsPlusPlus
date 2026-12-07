@@ -1643,7 +1643,7 @@ def get_hazus_west_coast_within_type_splits() -> dict[
     The 6.0 rows of :func:`get_hazus_occ_type_mapping` give some building types no
     weight in a printed West Coast cell, where the 7.0 edition still prints how the
     building type divides among its structure types. These within-type splits are
-    transcribed from Tables A-2 and A-4 of the 7.0 edition, Appendix A. None is held
+    transcribed from Tables A-2 to A-10 of the 7.0 edition, Appendix A. None is held
     for a building type that the 6.0 row gives weight, and none for RES1. The section
     "Within-type splits" of the README beside this module states which are taken.
 
@@ -1653,12 +1653,144 @@ def get_hazus_west_coast_within_type_splits() -> dict[
             structure types of each building type that has a split, which sum to 100
             within that building type.
     """
-    wood_w2 = {'W1': 0, 'W2': 100}
     return {
-        'IND3': {'low_rise': {'1950_to_1970': dict(wood_w2)}},
-        'IND4': {'low_rise': {'1950_to_1970': dict(wood_w2)}},
+        'RES3': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+            },
+        },
+        'RES4': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+            },
+        },
+        'RES5': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+                'post_1970': {'RM2': 100},
+            },
+        },
+        'RES6': {
+            'low_rise': {
+                'post_1970': {'S1': 25, 'S2': 25, 'S3': 0, 'S4': 50, 'S5': 0},
+            },
+        },
+        'AGR1': {
+            'mid_rise': {
+                'pre_1950': {
+                    'S1': 100,
+                    'S2': 0,
+                    'S4': 0,
+                    'S5': 0,
+                    'RM1': 100,
+                    'RM2': 0,
+                    'URM': 0,
+                },
+            },
+        },
+        'COM4': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+                'post_1970': {'RM2': 100},
+            },
+        },
+        'COM5': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+                'post_1970': {'RM2': 100},
+            },
+        },
+        'COM6': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+                'post_1970': {'RM2': 100},
+            },
+        },
+        'COM8': {
+            'mid_rise': {
+                'post_1970': {'RM1': 100, 'RM2': 0, 'URM': 0},
+            },
+        },
+        'COM9': {
+            'mid_rise': {
+                'post_1970': {'RM1': 100, 'RM2': 0, 'URM': 0},
+            },
+        },
+        'EDU2': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+                '1950_to_1970': {'RM2': 100},
+                'post_1970': {'RM2': 100},
+            },
+        },
+        'GOV1': {
+            'high_rise': {
+                'pre_1950': {'RM2': 100},
+                'post_1970': {'RM2': 100},
+            },
+        },
+        'IND3': {
+            'low_rise': {
+                '1950_to_1970': {'W1': 0, 'W2': 100},
+            },
+        },
+        'IND4': {
+            'low_rise': {
+                '1950_to_1970': {'W1': 0, 'W2': 100},
+            },
+            'mid_rise': {
+                '1950_to_1970': {
+                    'S1': 36,
+                    'S2': 18,
+                    'S4': 46,
+                    'S5': 0,
+                    'RM1': 75,
+                    'RM2': 25,
+                    'URM': 0,
+                },
+                'post_1970': {
+                    'C1': 100,
+                    'C2': 0,
+                    'C3': 0,
+                    'PC2': 0,
+                    'RM1': 100,
+                    'RM2': 0,
+                    'URM': 0,
+                },
+            },
+        },
         'IND5': {
-            'low_rise': {'pre_1950': dict(wood_w2), '1950_to_1970': dict(wood_w2)}
+            'low_rise': {
+                'pre_1950': {'W1': 0, 'W2': 100},
+                '1950_to_1970': {'W1': 0, 'W2': 100},
+            },
+        },
+        'IND6': {
+            'mid_rise': {
+                'pre_1950': {
+                    'S1': 100,
+                    'S2': 0,
+                    'S4': 0,
+                    'S5': 0,
+                    'RM1': 100,
+                    'RM2': 0,
+                    'URM': 0,
+                },
+            },
+        },
+        'REL1': {
+            'mid_rise': {
+                'pre_1950': {
+                    'S1': 100,
+                    'S2': 0,
+                    'S4': 0,
+                    'S5': 0,
+                    'RM1': 100,
+                    'RM2': 0,
+                    'URM': 0,
+                },
+                '1950_to_1970': {'S1': 100, 'S2': 0, 'S4': 0, 'S5': 0},
+            },
         },
     }
 

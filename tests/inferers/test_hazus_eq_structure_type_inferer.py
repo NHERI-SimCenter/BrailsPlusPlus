@@ -1164,6 +1164,15 @@ def test_wood_without_weight_draws_w2_from_its_within_type_split(
         assert inferer.draw(inventory)['a'] == 'W2'
 
 
+def test_masonry_at_high_rise_draws_rm2_where_the_row_gives_masonry_none(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """A masonry COM4 of nine stories built before 1950 draws RM2."""
+    features = dict(MASONRY_WALKUP, OccupancyClass='COM4', NumberOfStories=9)
+    inventory = build_inventory({'a': features})
+    assert _inferer().draw(inventory)['a'] == 'RM2'
+
+
 @pytest.mark.parametrize('design_level', ['Pre-Code', 'Moderate-Code'])
 def test_a_split_is_read_only_where_the_row_gives_the_building_type_no_weight(
     design_level: str, monkeypatch: pytest.MonkeyPatch
