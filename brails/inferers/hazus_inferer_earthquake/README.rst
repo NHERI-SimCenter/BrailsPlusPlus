@@ -9,7 +9,7 @@ which editions of the manual the tables come from, what the completion of the We
 Coast tables in ``hazus_table_completion.py`` rests on, the within-type splits taken
 from the 7.0 edition, the scope of the rule on unreinforced structure types, and the
 structure types BRAILS draws for building types that the ``RES1`` row gives no
-weight.
+weight and for wood at mid-rise.
 
 The transcribed tables
 ----------------------
@@ -139,4 +139,30 @@ that does not admit ``S5`` (Pre-Code alone admits it on the West Coast, unless
 steel structure type, so an asset of building type S there stays infeasible. An asset
 not named in ``trusted_building_type_assets``, and every other pair of occupancy
 class and building type to which neither the cell nor a within-type split gives
-weight, stays infeasible.
+weight, stays infeasible. The one exception is a wood asset at mid-rise named in
+``trusted_building_type_assets`` (the section "Wood at mid-rise").
+
+Wood at mid-rise
+----------------
+
+The mid-rise and high-rise type lists hold no wood structure type, so an asset of
+building type W with four stories or more, other than a ``RES1``, has no structure
+type to draw. An asset named in ``trusted_building_type_assets`` at mid-rise draws
+instead from the low-rise cell of the same occupancy class and era
+(``FALLBACK_STORY_BANDS`` maps the story band). It takes the wood structure types
+of that cell with their weights, or with the within-type split of that cell where
+the weights give wood none. The asset keeps its story count. ``W1`` and ``W2``
+belong to the low-rise type list and carry no height class. In every region the
+low-rise rows decide, and in the West Coast tables this gives ``W1`` for ``RES3``
+to ``RES6``, ``REL1``, ``EDU1``, ``EDU2`` and ``GOV2``, and ``W2`` for ``COM1`` to
+``COM9``, ``GOV1`` and ``IND1`` to ``IND6``. Like the fallbacks for ``RES1``, this
+fallback is specific to BRAILS, and no edition of the manual prints it. Where the
+tables print no row for the mid-rise cell, the asset draws only under
+``complete_tables``, which completes the West Coast tables alone.
+
+No fallback is taken for an occupancy class and story band in
+``IMPLAUSIBLE_PAIRS``, which holds ``RES2`` and ``AGR1`` above low-rise and eight
+occupancy classes at high-rise, so an ``AGR1`` of wood at mid-rise stays
+infeasible. A wood ``RES2`` or ``COM10`` stays infeasible at every story count: their
+low-rise rows give wood no weight in every region, and 7.0 prints zero on both wood
+columns, so no split exists either. Wood at high-rise takes no fallback.

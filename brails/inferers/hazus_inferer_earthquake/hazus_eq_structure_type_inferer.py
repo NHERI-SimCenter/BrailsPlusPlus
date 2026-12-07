@@ -64,6 +64,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_year_classes,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
+    IMPLAUSIBLE_PAIRS,
     CellFill,
     get_completed_west_coast_weights,
     get_west_coast_fill_routes,
@@ -132,6 +133,14 @@ STRUCTURE_TYPE_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = (
     )
 )
 
+# Story band whose cell, of the same occupancy class and era, an asset named in
+# trusted_building_type_assets draws from when its own story band's type list holds
+# no structure type of its building type. Keyed by the story band and the building
+# type. README, section "Wood at mid-rise".
+FALLBACK_STORY_BANDS: Mapping[tuple[str, str], str] = MappingProxyType(
+    {('mid_rise', 'W'): 'low_rise'}
+)
+
 _SEED_BITS = 64
 
 
@@ -167,7 +176,8 @@ class _Frame(NamedTuple):
         occupancy (str):
             Occupancy class as the tables key it.
         band (str):
-            Story band, empty for RES1, which has no height dimension.
+            Story band of the story count, which the RES1 tables do not read; empty
+            where a RES1 asset has no usable story count.
         era (str):
             Construction era, empty outside the West Coast.
         general_type (str):
@@ -202,7 +212,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
     gives the asset's building type no weight, the draw takes the within-type split
     of ``get_hazus_west_coast_within_type_splits``, whether or not the asset is named
     in ``trusted_building_type_assets``. An asset named there can draw from
-    ``STRUCTURE_TYPE_FALLBACKS`` where neither gives its building type weight.
+    ``STRUCTURE_TYPE_FALLBACKS`` or ``FALLBACK_STORY_BANDS`` where neither gives its
+    building type weight.
 
     Where the cell comes out empty, ``check`` reports which features would each, on
     their own, give the asset something to draw. It does not rank them: which of them
@@ -285,7 +296,9 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 trusts. Where neither the cell nor its within-type split gives that
                 building type weight, such an asset draws from
                 ``STRUCTURE_TYPE_FALLBACKS``, each structure type of the entry with
-                weight 1. The default names none.
+                weight 1, or from the cell of the story band ``FALLBACK_STORY_BANDS``
+                names. No fallback applies to an occupancy class and story band in
+                ``IMPLAUSIBLE_PAIRS``. The default names none.
 
         Raises:
             ValueError:
@@ -828,7 +841,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 no row at all. Where the row gives the asset's building type no
                 weight, the weights come from the within-type splits of the West
                 Coast tables, and a frame with ``fallback`` set can take them from
-                ``STRUCTURE_TYPE_FALLBACKS``.
+                ``STRUCTURE_TYPE_FALLBACKS`` or from the cell of the story band that
+                ``FALLBACK_STORY_BANDS`` names.
         """
         # completed weights replace the printed row except for RES1
         if self._completed_weights is None or frame.occupancy == 'RES1':
@@ -866,7 +880,20 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 for structure_type in admitted
                 if structure_type in members
             ]
-        if frame.fallback and sum(weight for _, weight in kept) <= 0:
+        # The RES1 tables have no story band, so the band a RES1 frame carries is
+        # not read.
+        band = '' if frame.occupancy == 'RES1' else frame.band
+        if (
+            frame.fallback
+            and sum(weight for _, weight in kept) <= 0
+            and (frame.occupancy, band) not in IMPLAUSIBLE_PAIRS
+        ):
+            source_band = FALLBACK_STORY_BANDS.get((band, frame.general_type))
+            if source_band is not None:
+                # The source band's type list admits the structure types drawn there.
+                return self._candidates(
+                    frame._replace(band=source_band, fallback=False)
+                )
             entry = STRUCTURE_TYPE_FALLBACKS.get(
                 (frame.occupancy, frame.general_type)
             )

@@ -1332,7 +1332,12 @@ Some local values act on more than their own feature:
   building type weight, a ``RES1`` whose building type ``S`` or ``C`` comes from the
   local inventory draws from ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building
   types without weight on RES1" of
-  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
+  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states. A building whose
+  building type ``W`` comes from the local inventory draws at mid-rise the wood type
+  of the low-rise cell of its occupancy class and era (``FALLBACK_STORY_BANDS``),
+  except in an implausible pair such as ``AGR1`` at mid-rise and where neither the
+  weights nor a within-type split of that cell gives wood weight, as on ``RES2`` and
+  ``COM10`` (the section "Wood at mid-rise" there).
 
 The report's summary holds a section ``local`` that counts what became of the local
 records (the section "The summary" of ``brails/compilers/README.rst``), and a notice
@@ -1360,9 +1365,9 @@ These limits hold:
 - A local ``BuildingType`` that the tables give no weight for the building's
   occupancy class and story band, such as ``MH`` on a ``RES1`` or ``W`` on a
   ``RES2``, leaves the draw no structure type where neither a within-type split nor
-  ``STRUCTURE_TYPE_FALLBACKS`` gives it one, as the section "Building types without
-  weight on RES1" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` states.
-  The building is excluded as ``conflict`` under ``s08_structure_type`` or
+  a fallback gives it one, as the sections "Building types without weight on RES1"
+  and "Wood at mid-rise" of ``brails/inferers/hazus_inferer_earthquake/README.rst``
+  state. The building is excluded as ``conflict`` under ``s08_structure_type`` or
   ``s10_structure_type``, in each world from which no earlier step excluded it.
 - A local ``StructureType`` that is not a Hazus structure type, such as
   ``W1X``, is never drawn, so no draw refuses it. Where the building holds no

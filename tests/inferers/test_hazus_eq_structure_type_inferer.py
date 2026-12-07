@@ -1423,3 +1423,117 @@ def test_outside_the_west_coast_a_named_steel_res1_stays_infeasible(
     )
     assert inferer.check(steel).loc['steel', 'diagnosis'] == DIAGNOSIS_INFEASIBLE
     assert inferer.draw(concrete)['concrete'] == 'C2'
+
+
+@pytest.mark.parametrize('year', [1930, 1960, 1990])
+@pytest.mark.parametrize(
+    ('building_type', 'expected'), [('S', ('S3',)), ('C', ('C2',))]
+)
+def test_a_trusted_steel_or_concrete_res1_draws_its_fallback_in_every_era(
+    year: int, building_type: str, expected: tuple
+) -> None:
+    """The RES1 fallbacks hold in every West Coast era."""
+    features = dict(HOME, YearBuilt=year, DesignLevel='Moderate-Code')
+    features['BuildingType'] = building_type
+    verdict = _inferer()._resolve(features, set(), fallback=True)
+    assert verdict.types == expected
+
+
+# ---------------------------------------------------------------------
+# wood at mid-rise
+
+# A five-story apartment building of wood.
+WOOD_APARTMENTS = dict(
+    STORE, OccupancyClass='RES3', NumberOfStories=5, BuildingType='W'
+)
+
+WOOD_W1_CLASSES = ('RES3', 'RES4', 'RES5', 'RES6', 'REL1', 'EDU1', 'EDU2', 'GOV2')
+WOOD_W2_CLASSES = (
+    *(f'COM{number}' for number in range(1, 10)),
+    'GOV1',
+    *(f'IND{number}' for number in range(1, 7)),
+)
+
+
+@pytest.mark.parametrize('year', [1930, 1960, 1990])
+def test_trusted_wood_at_mid_rise_draws_the_low_rise_wood_type(year: int) -> None:
+    """A trusted mid-rise wood building takes the wood type of its low-rise cell."""
+    inferer = _inferer(complete_tables=True)
+    for occupancy in (*WOOD_W1_CLASSES, *WOOD_W2_CLASSES):
+        features = dict(WOOD_APARTMENTS, OccupancyClass=occupancy, YearBuilt=year)
+        verdict = inferer._resolve(features, set(), fallback=True)
+        drawn = {
+            name for name, weight in zip(verdict.types, verdict.weights) if weight
+        }
+        assert drawn == ({'W1'} if occupancy in WOOD_W1_CLASSES else {'W2'}), (
+            occupancy
+        )
+
+
+def test_trusted_wood_at_mid_rise_is_drawn(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """A trusted five-story wood apartment building draws W1, an untrusted none."""
+    inventory = build_inventory(
+        {f'asset_{index}': dict(WOOD_APARTMENTS) for index in range(20)}
+    )
+    trusted = _inferer(trusted_building_type_assets=inventory.get_asset_ids())
+    assert set(trusted.draw(inventory)) == {'W1'}
+    untrusted = _inferer().check(inventory)
+    assert all(untrusted['diagnosis'] == DIAGNOSIS_INFEASIBLE)
+
+
+@pytest.mark.parametrize('stories', [5, 9])
+@pytest.mark.parametrize('occupancy', ['RES2', 'COM10', 'AGR1'])
+def test_trusted_wood_without_a_fallback_stays_infeasible(
+    occupancy: str, stories: int
+) -> None:
+    """Trusted wood on RES2, COM10 or AGR1, or at high-rise, stays infeasible."""
+    inferer = _inferer(complete_tables=True)
+    for year in (1930, 1960, 1990):
+        features = dict(
+            WOOD_APARTMENTS,
+            OccupancyClass=occupancy,
+            NumberOfStories=stories,
+            YearBuilt=year,
+        )
+        verdict = inferer._resolve(features, set(), fallback=True)
+        assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
+
+
+def test_trusted_wood_at_high_rise_stays_infeasible() -> None:
+    """A trusted wood building of eight stories or more takes no fallback."""
+    inferer = _inferer(complete_tables=True)
+    verdict = inferer._resolve(dict(WOOD_TOWER), set(), fallback=True)
+    assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
+
+
+def test_trusted_wood_in_an_unprinted_mid_rise_cell_needs_the_completion() -> None:
+    """A mid-rise cell without a printed row offers no fallback by itself."""
+    features = dict(SCHOOL, BuildingType='W')
+    printed = _inferer()._resolve(features, set(), fallback=True)
+    completed = _inferer(complete_tables=True)._resolve(
+        features, set(), fallback=True
+    )
+    assert printed.diagnosis == DIAGNOSIS_INFEASIBLE
+    assert completed.diagnosis == DIAGNOSIS_OK
+
+
+def test_trusted_wood_at_mid_rise_draws_from_the_low_rise_row_in_the_mid_west() -> (
+    None
+):
+    """In Iowa a trusted wood RES3 at five stories draws W1, an AGR1 nothing."""
+    inferer = _inferer(state='Iowa')
+    apartments = {
+        'OccupancyClass': 'RES3',
+        'NumberOfStories': 5,
+        'DesignLevel': 'Moderate-Code',
+        'BuildingType': 'W',
+    }
+    verdict = inferer._resolve(apartments, set(), fallback=True)
+    assert {
+        name for name, weight in zip(verdict.types, verdict.weights) if weight
+    } == {'W1'}
+    farm = dict(apartments, OccupancyClass='AGR1')
+    verdict = inferer._resolve(farm, set(), fallback=True)
+    assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
