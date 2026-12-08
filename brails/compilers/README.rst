@@ -63,7 +63,7 @@ A compiler builds its inventory in steps, and the terms below name what the
 steps hand to one another. Every stage a compiler freezes is a part, a
 record, a view or a computed stage.
 
-A **stage** is an inventory frozen under a name, such as ``s02_nsi_join``, by
+A **stage** is an inventory frozen under a name, such as ``s2.2_nsi_join``, by
 one step or by the compiler between steps. Once frozen, a stage does not
 change, and every later step that needs it reads it by that name.
 
@@ -317,9 +317,9 @@ of the step, or of the operation of a step, that wrote it. A report stage is a
 name that labels rows, not a frozen stage. The report stages are the names the
 compiler gives the report, ``REPORT_STAGES`` in the Hazus earthquake compiler,
 and the report keeps them in its ``stages`` attribute. Many of them are also
-the names of frozen stages, such as ``s04_unit_budget``. A step of several
+the names of frozen stages, such as ``s3.3_unit_budget``. A step of several
 operations has one report stage for each operation, such as
-``s08_design_level`` and ``s08_structure_type``, and no stage is frozen under
+``s5.1_design_level`` and ``s5.1_structure_type``, and no stage is frozen under
 those names.
 
 An action row records what one step did to one feature of one asset: the

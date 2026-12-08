@@ -39,7 +39,7 @@ On this page, the residential occupancy classes are those of
 ``UNIT_COUNT_CLASSES`` in ``brails/utils/unit_count_rules.py``: RES1, RES2
 and RES3A to RES3F. RES4 to RES6, such as hotels and nursing homes, are not
 among them, so the run gives them the years of residential neighbors and not
-census years (see ``s06_residential_year`` and ``s09_nonresidential_year``).
+census years (see ``s4.2_residential_year`` and ``s5.2_nonresidential_year``).
 
 The caller gives the data of the study area in a ``CompilerInputs``:
 
@@ -55,9 +55,10 @@ The caller gives the data of the study area in a ``CompilerInputs``:
   units by the number of units in their building, per block group; B25034, the
   housing units by the year their building was built, per block group and per tract;
   and B25127, the occupied housing units by year built and building size, per tract.
-  A table left as ``None`` is read from the Census Data API (see ``s01_footprints``);
+  A table left as ``None`` is read from the Census Data API (see
+  ``s1.2_footprints``);
 - optionally, the points of the mobile-home parks, which are read from HIFLD where
-  they are left as ``None`` (see ``s01_footprints``);
+  they are left as ``None`` (see ``s1.2_footprints``);
 - optionally, a local inventory of values known locally, which takes
   precedence over every other source (see "Local inputs" below);
 - optionally, the polygons of the census block groups (see "Block groups"
@@ -80,7 +81,7 @@ unit, the options of three components, whether to merge stacked footprints first
 and ``local_overlap_share``, the share of a footprint's area above which local
 polygons remove it (see "Local inputs"). Given no seed, the compiler draws one,
 which ``CompilationResult.seed`` and the report's summary hold, so that the run can
-be repeated with the same inputs (see ``s01_footprints`` for those the compiler
+be repeated with the same inputs (see ``s1.2_footprints`` for those the compiler
 reads). The constructor checks the settings. It also builds four of the components,
 so that each can refuse its own settings and a bad setting raises an error in the
 constructor, before any data is read.
@@ -141,52 +142,56 @@ refused. ``ResidentialNeighborYearSampler`` takes the imputer's ``k`` and
 The run in outline
 ------------------
 
-The run has seventeen steps, labeled ``s01`` to ``s15``. Three steps share the label
-``s04``. A step's label names it and does not give its place in the run: the first
-part of ``s03`` runs before ``s02``, as the subsection ``s03_story_counts`` states.
+The run has nineteen steps in seven groups, labeled ``s1.1`` to ``s7.1`` in the order
+they run: ``s3.2_unit_cut`` is the second step of the group ``s3``.
 
 ==================================  ========================================
 Step                                What it gives the buildings
 ==================================  ========================================
-``s01_footprints``                  block group, plan area and footprint
+``s1.1_local_join``                 local polygons in place of the
+                                    footprints they cover, where a local
+                                    inventory is read by polygon
+``s1.2_footprints``                 block group, plan area and footprint
                                     provenance
-``s02_nsi_join``                    the values of the NSI records joined to
+``s2.1_infer_story_counts``         story counts from the footprint height
+                                    or the local height, not yet written
+``s2.2_nsi_join``                   the values of the NSI records joined to
                                     them, and unit counts cut to what their
                                     gross area holds
-``s03_story_counts``                story counts from the footprint height
-                                    or the local height
-``s04_story_draw``                  story counts of the footprints still
+``s2.3_rank_story_counts``          those story counts, written and ranked
+                                    against NSI's
+``s3.1_story_draw``                 story counts of the footprints still
                                     without one, from observed donors
-``s04_unit_cut``                    unit counts cut to the capacity that a
+``s3.2_unit_cut``                   unit counts cut to the capacity that a
                                     drawn story count gives
-``s04_unit_budget``                 occupancy classes and unit counts from
+``s3.3_unit_budget``                occupancy classes and unit counts from
                                     the census counts of housing units
-``s05_imputation``                  what is still missing, from observed
+``s4.1_imputation``                 what is still missing, from observed
                                     donors
-``s06_residential_year``            construction years of the residential
+``s4.2_residential_year``           construction years of the residential
                                     buildings
-``s07_pair_redraw``                 new values for implausible pairs of
+``s4.3_pair_redraw``                new values for implausible pairs of
                                     occupancy class and story count
-``s08_structure``                   design level, structure type and height
+``s5.1_structure``                  design level, structure type and height
                                     class
-``s09_nonresidential_year``         construction years of the other
+``s5.2_nonresidential_year``        construction years of the other
                                     buildings
-``s10_nonresidential_structure``    what ``s08`` gives, for those buildings
-``s11_schema_check``                the check against the Hazus input schema
-``s12_gross_area``                  gross area
-``s13_replacement_cost``            replacement cost
-``s14_building_type``               general building type
-``s15_output``                      the compiled inventory
+``s5.3_nonresidential_structure``   what ``s5.1`` gives, for those buildings
+``s6.1_schema_check``               the check against the Hazus input schema
+``s6.2_gross_area``                 gross area
+``s6.3_replacement_cost``           replacement cost
+``s6.4_building_type``              general building type
+``s7.1_output``                     the compiled inventory
 ==================================  ========================================
 
-The steps up to ``s05`` place the footprints and complete the occupancy class,
-the unit count and the story count of each one. Steps ``s01`` to ``s03`` give
-the same values in every world. From ``s04`` on, a step can give a building a
-different value in each world. ``s06`` gives a construction year from the
-census tables to each residential building without one, and ``s07`` replaces
-implausible pairs of occupancy class and story count. ``s08`` gives a design
+The steps up to ``s4.1`` place the footprints and complete the occupancy class,
+the unit count and the story count of each one. Steps ``s1.1`` to ``s2.3`` give
+the same values in every world. From ``s3.1`` on, a step can give a building a
+different value in each world. ``s4.2`` gives a construction year from the
+census tables to each residential building without one, and ``s4.3`` replaces
+implausible pairs of occupancy class and story count. ``s5.1`` gives a design
 level and a structure type to every building that holds a year by then, and a
-height class to every building with a structure type. ``s09`` and ``s10`` do
+height class to every building with a structure type. ``s5.2`` and ``s5.3`` do
 the same for the other buildings, whose years are copied from residential
 neighbors. The last five steps check each building against the input schema
 of the assessment, compute its gross area, give it its replacement cost and its
@@ -197,20 +202,20 @@ read them from there. Many steps read each world's merged inventory: the
 values of every source in that world, merged in the order of precedence of the
 sources, so that each feature takes the value of the source of highest
 precedence that holds one. Between steps, the run also freezes two views,
-``s05_view`` after ``s05`` and ``s08_view`` after ``s08``. They hold the
+``s4.1_view`` after ``s4.1`` and ``s5.1_view`` after ``s5.1``. They hold the
 merged inventory of every world as it stands, and later steps read them. The
 section "Frozen stages" below lists the stages.
 
 The names of most of the stages a step freezes, of the report stages it files
 rows under, and of its timings in the report's summary begin with the step's
-label. The exception is the six records frozen right after ``s10``: three are
-named after ``s12`` and the other three after ``s13`` and ``s14``, because the
+label. The exception is the six records frozen right after ``s5.3``: three are
+named after ``s6.2`` and the other three after ``s6.3`` and ``s6.4``, because the
 values of those steps replace what the records withhold.
 
-From ``s06`` on, a step that cannot complete a building in a world, or finds it
-inconsistent, excludes it from that world. Steps ``s08``, ``s09``, ``s10`` and
-``s11`` then skip the building in that world. The other steps compute their
-values for it as for any building, and ``s15`` leaves the computed gross area
+From ``s4.2`` on, a step that cannot complete a building in a world, or finds it
+inconsistent, excludes it from that world. Steps ``s5.1``, ``s5.2``, ``s5.3`` and
+``s6.1`` then skip the building in that world. The other steps compute their
+values for it as for any building, and ``s7.1`` leaves the computed gross area
 and replacement cost out of its output. The report files each exclusion under
 one of the categories that the section "Exclusion categories" of
 ``brails/compilers/README.rst`` defines, with a diagnosis, as that section
@@ -222,8 +227,8 @@ The run
 Each subsection below states what the step reads, what it does, what it
 freezes, and which exclusions it files under which report stage.
 
-``s01_footprints``
-~~~~~~~~~~~~~~~~~~
+``s1.2_footprints``
+~~~~~~~~~~~~~~~~~~~
 
 The step gives each footprint its census block group and its plan area.
 ``CensusTractScraper`` gives each footprint the GEOID of the census block group
@@ -237,13 +242,13 @@ local polygon keeps the ``footprint_release`` and ``footprint_datasets`` it give
 The release, the datasets and the caller's ``footprint_provider`` make up
 ``FOOTPRINT_PROVENANCE_FEATURES``.
 
-The step freezes the footprints as ``s01_footprints``, the one part of the
+The step freezes the footprints as ``s1.2_footprints``, the one part of the
 source labeled ``footprint``, which holds every building of the run and its
 outline. Where a local inventory is given, the step freezes it as
-``s01_local``, the one part of the source labeled ``local``. A local asset
+``s1.2_local``, the one part of the source labeled ``local``. A local asset
 in it takes its footprint's centroid as its coordinates, and a ``GrossArea``
 it holds is copied to ``LocalGrossArea``, which the output keeps (see
-``s12_gross_area``). On a local record of lodging or group quarters, a unit count is
+``s6.2_gross_area``). On a local record of lodging or group quarters, a unit count is
 a count of rooms or beds, and on a record of a nonresidential use it counts no
 housing units. The unit budget reads neither, the output keeps both, and a notice
 counts the records of each kind that hold one. The step files no row in the report.
@@ -255,9 +260,9 @@ other text, such as ``'1e3'`` or ``'nan'``, as no number. A number of one or mor
 that is not whole, such as 2.5, is rounded down, to 2. A value below one, infinite or
 not a number is treated as missing, so that the building takes a story count as a
 building without one does. A missing value, such as NaN, an empty string or a blank
-one, stays missing. ``s02_nsi_join`` reads NSI's story counts by the same rule, and
+one, stays missing. ``s2.2_nsi_join`` reads NSI's story counts by the same rule, and
 so does this step for the ``num_floors`` of each part of a merged footprint, which
-``stacked_floors`` and ``s12_gross_area`` read. A part whose floor count is not a
+``stacked_floors`` and ``s6.2_gross_area`` read. A part whose floor count is not a
 positive number takes the story count of its height, and its floor count is not
 counted as a change. The log ``story_count_corrections`` lists each story count so
 changed, a part's floor count among them: its ``source`` (``footprint`` or ``nsi``),
@@ -281,7 +286,7 @@ not join keeps its id, a local polygon's own id included, and only a merged foot
 takes a new one. The local records of a merged footprint's parts become one record,
 as the section "Local inputs" states. A merged footprint takes the height of the
 tallest of the footprints it merges, over the union of their outlines, so a story
-count from that height is the tallest part's. ``s12_gross_area`` then adds the area
+count from that height is the tallest part's. ``s6.2_gross_area`` then adds the area
 of each floor once, from the parts that reach it. The merge's table of the footprints
 it merged, its log of ids and, for a merged footprint whose parts give different
 floor counts, the plan area that reaches each floor count are written as the logs
@@ -293,14 +298,14 @@ The log ``stacked_floors`` holds rows for a merged footprint whose parts give at
 least two different floor counts. A part's floor count is its local
 ``NumberOfStories``, or else its ``num_floors``, read by the rule above for a story
 count of the footprints, or else the story count its height gives by the rule of
-``s03``; a part without any has no known floor count. For each floor count among the
-parts, in ascending order, one row holds the merged footprint's ``asset_id``, the
-count as ``floors`` and, as ``area_sqft``, the plan area in square feet of the union
-of the parts that reach that count or have no known one. The first row's area is the
-merged footprint's plan area. Where a part's floor count from its ``num_floors`` or
-its height exceeds the story count of the merged footprint's local record, the
-building is compiled at the local story count, and the log ``stacked_local_fold``
-holds a row of action ``capped`` for the part.
+``s2.1_infer_story_counts``; a part without any has no known floor count. For each
+floor count among the parts, in ascending order, one row holds the merged footprint's
+``asset_id``, the count as ``floors`` and, as ``area_sqft``, the plan area in square
+feet of the union of the parts that reach that count or have no known one. The first
+row's area is the merged footprint's plan area. Where a part's floor count from its
+``num_floors`` or its height exceeds the story count of the merged footprint's local
+record, the building is compiled at the local story count, and the log
+``stacked_local_fold`` holds a row of action ``capped`` for the part.
 
 Where a census table of ``CompilerInputs`` is ``None``, ``ACSTableScraper`` reads it
 from the Census Data API, from the ACS five-year release that the compiler's
@@ -309,32 +314,32 @@ B25127 tables are used as they are. The requests cover every block group or trac
 each county that holds one of the footprints' block groups, so a single footprint
 across a county line brings in the whole of that county. Reading a table needs a
 Census API key, which ``find_census_api_key`` in ``brails/utils/census_api_key.py``
-looks up. Before ``s01_footprints`` starts, ``compile`` asks the API whether it
+looks up. Before ``s1.2_footprints`` starts, ``compile`` asks the API whether it
 accepts the key. Without a key, or with one the API refuses, the run stops there. The
 year sampler receives the rows of B25034 for the footprints' block groups and their
 tracts, whether the table is given or read, and every tract of B25127, whose county
 totals it sums. The run stops if one of those rows holds an estimate the Census
 Bureau does not publish. The report records the release among its settings and, in a
 notice, the tables and the counties read, and it times the reading as
-``s01_acs_tables``.
+``s1.2_acs_tables``.
 
 Where ``CompilerInputs.mh_park_points`` is ``None``, ``MobileHomeParkScraper`` reads
 the mobile-home park points of HIFLD that lie within the unit budget's
-``mh_park_radius_m`` of the footprints' bounding box, before ``s01_footprints``. The
+``mh_park_radius_m`` of the footprints' bounding box, before ``s1.2_footprints``. The
 read needs network access. The run passes the points' longitude and latitude to the
 budget, as it does for an ``AssetInventory`` of points given in the field. A notice
-counts the points, and the report times the reading as ``s01_mh_park_points``. The
+counts the points, and the report times the reading as ``s1.2_mh_park_points``. The
 archive names no release, and a later write replaces its points. The settings
 therefore record the write that was read, and a run repeats exactly only with the
 points given in ``CompilerInputs``.
 
-``s02_nsi_join``
-~~~~~~~~~~~~~~~~
+``s2.2_nsi_join``
+~~~~~~~~~~~~~~~~~
 
 The step joins the NSI records to the footprints with ``NSIFootprintJoin``, which
 takes the compiler's ``join_cap_m`` as its cap and measures distances in its
 ``projected_crs``. Before the join, the step reads each NSI record's
-``NumberOfStories`` as ``s01_footprints`` reads a story count of the footprints, so
+``NumberOfStories`` as ``s1.2_footprints`` reads a story count of the footprints, so
 that every story count NSI gives the compilation is a whole number of one or more or
 missing. The method, which record goes to which footprint and which record governs,
 is stated in ``brails/aggregators/points_to_polygons/README.rst``. Where a local
@@ -354,11 +359,11 @@ story count, area or value, though ``NSIOccupancyClass`` and ``NSIRecords`` can 
 name it, and the log ``join_masked``, written with any local inventory, lists the
 masked records, which the report's section ``local`` and its notice count as masked
 NSI points with their housing units. Their housing units reach no building. The
-census counts of the block group still include them, so ``s04_unit_budget`` can place
-them on other footprints, and they are lost where no footprint can take them.
+census counts of the block group still include them, so ``s3.3_unit_budget`` can
+place them on other footprints, and they are lost where no footprint can take them.
 
 The join returns the values of each footprint in two inventories. One holds the
-values as the NSI records state them, and it is frozen as ``s02_nsi_join``, the one
+values as the NSI records state them, and it is frozen as ``s2.2_nsi_join``, the one
 part of the source labeled ``nsi``. These values include the story count and building
 type of the footprint's governing record, its occupancy class where the footprint
 takes that of the governing record, and, where one record states them, the gross area
@@ -366,9 +371,9 @@ and the replacement cost. The other inventory holds the values the join computes
 occupancy class of the band of a footprint's summed housing units, such as ``RES3C``
 for three ``RES3A`` records of 2 units each, a unit count that gives a record without
 a positive ``NumberOfUnits`` the midpoint of its occupancy class, and the sums of the
-areas and replacement costs of several records. It is frozen as ``s02_derived``, a
+areas and replacement costs of several records. It is frozen as ``s2.2_derived``, a
 part of the source labeled ``derived``. A ``GrossArea`` in either inventory is copied
-to ``NSIGrossArea``, which ``s13_replacement_cost`` divides by. The join's links,
+to ``NSIGrossArea``, which ``s6.3_replacement_cost`` divides by. The join's links,
 unlinked records and counts of records by branch are the logs ``join_links``,
 ``join_unlinked`` and ``join_branch_counts``.
 
@@ -387,7 +392,7 @@ footprint's room, and the join cuts no unit count of that footprint. A walking N
 point that no footprint within the cap both accepts and has room for is in
 ``join_unlinked`` with the reason ``no_room_within_cap``, and its units are not among
 the units the footprints of its block group hold. A cut unit count is derived, coded
-``R``, with a ``derived`` row under ``s02_nsi_join`` in every world, and so is the
+``R``, with a ``derived`` row under ``s2.2_nsi_join`` in every world, and so is the
 occupancy class that follows it where the join writes one: two ``RES3A`` records of 2
 units each on a footprint whose gross area holds 1 unit give ``RES1`` with 1 unit.
 
@@ -399,13 +404,13 @@ a ``RES3D`` of 12 units on 2,110 sq ft a ``RES3C`` of 7. This cut reads the reco
 own unit count, on ``RES1``, ``RES3A`` to ``RES3F``, a bare ``RES3`` or a record of
 the group ``HOUSING`` or of no group, and only where the footprint holds a story
 count: the story count passed to the join, or else NSI's. The cut values are frozen
-as ``s02_unit_cut``, a part of the ``derived`` source, except the occupancy class of
+as ``s2.2_unit_cut``, a part of the ``derived`` source, except the occupancy class of
 a record without an occupancy class of its own or of a bare ``RES3``, which
-``s02_count_class`` holds. The local values they replace are withheld in
-``s02_withheld``, and the unit count NSI states for the footprint in
-``s02_withheld_join``, each with a ``withheld`` row under ``s02_nsi_join`` in every
+``s2.2_count_class`` holds. The local values they replace are withheld in
+``s2.2_withheld``, and the unit count NSI states for the footprint in
+``s2.2_withheld_join``, each with a ``withheld`` row under ``s2.2_nsi_join`` in every
 world. The log ``unit_cut`` holds one row per cut, of this step, of
-``s04_unit_cut`` and of the local records that ``s04_unit_budget`` passes as claims
+``s3.2_unit_cut`` and of the local records that ``s3.3_unit_budget`` passes as claims
 (see below): the ``asset_id``, the ``world``, empty for a cut of this step, which
 holds in every world, the ``stage``, the ``origin`` of the values cut (``nsi`` or
 ``local``), the occupancy class and unit count before and after the cut
@@ -421,11 +426,11 @@ occupancy class whose band holds that unit count, as the join does for NSI's uni
 counts: a unit count of 5 gives ``RES3C``. A bare ``RES3`` whose unit count is not
 flagged as a minimum takes its occupancy class in the same way, from its own unit
 count or, where it holds none, from the unit count NSI states for its footprint.
-These occupancy classes are frozen as ``s02_count_class``, a part of the ``derived``
+These occupancy classes are frozen as ``s2.2_count_class``, a part of the ``derived``
 source, and each bare ``RES3`` they replace is withheld in the record
-``s02_withheld``, with a ``withheld`` row under ``s02_nsi_join`` in every world. A
+``s2.2_withheld``, with a ``withheld`` row under ``s2.2_nsi_join`` in every world. A
 record whose only occupancy is the group ``RES4``, ``RES5`` or ``RES6`` takes that
-occupancy class in ``s02_group_class``, another part of the ``derived`` source. The
+occupancy class in ``s2.2_group_class``, another part of the ``derived`` source. The
 step files no other row in the report.
 
 A footprint whose only housing record in NSI holds one unit takes the occupancy class
@@ -434,24 +439,24 @@ however large the footprint is and whatever other records it holds. A large
 footprint of this kind can be a mixed building whose housing units NSI records as
 one, or a building of another use.
 
-``s03_story_counts``
-~~~~~~~~~~~~~~~~~~~~
+``s2.1_infer_story_counts`` and ``s2.3_rank_story_counts``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``s03`` runs in two parts. After ``s01``, before NSI's points are joined, the first
-part computes the story count that each footprint's height gives. Right after the
-join, the second part writes these story counts where no source holds one and, as the
-next paragraph states, in place of NSI's story counts except on a single-family house
-of four stories or fewer and, from a local height, on every occupancy class. The
-story counts of the heights depend only on what the join does not change: each
-footprint's height, provider and sources, and a local polygon's own height and its
-source. The source part ``s03_story_counts``, its report rows and the record
-``s03_withheld`` are written by the second part, and the report times the two parts
-as ``s03_story_counts`` and ``s03_nsi_story_counts``. The second part reads each
-footprint's occupancy class as it was before the cuts of ``s02_nsi_join``, so that a
-building the cut makes ``RES1`` keeps the story count it would have kept uncut.
+The story counts of the heights take two steps. After ``s1.2_footprints``, before
+NSI's points are joined, ``s2.1_infer_story_counts`` computes the story count that
+each footprint's height gives. Right after the join, ``s2.3_rank_story_counts``
+writes these story counts where no source holds one and, as the next paragraph
+states, in place of NSI's story counts except on a single-family house of four
+stories or fewer and, from a local height, on every occupancy class. The story counts
+of the heights depend only on what the join does not change: each footprint's height,
+provider and sources, and a local polygon's own height and its source. The source
+part ``s2.3_rank_story_counts``, its report rows and the record ``s2.3_withheld`` are
+written by ``s2.3_rank_story_counts``, which reads each footprint's occupancy class
+as it was before the cuts of ``s2.2_nsi_join``, so that a building the cut makes
+``RES1`` keeps the story count it would have kept uncut.
 
-Both parts read world 0's merged inventory as the sources stand then. These sources
-hold one world, so the step gives the same counts in every world.
+Both steps read world 0's merged inventory as the sources stand then. These sources
+hold one world, so the steps give the same counts in every world.
 ``StoriesFromHeightInferer`` checks each footprint's height, in the length
 unit the caller gives, and its verdicts are the log ``stories`` and, for a local
 height, ``local_heights``. For each footprint it accepts, it converts the height to a
@@ -461,45 +466,45 @@ replaces a story count from NSI, except on a footprint of the occupancy class
 ``NSI_STORIES_CLASS``, the single-family house, whose NSI story count is kept up to
 ``NSI_STORIES_MAX``, four stories. On such a footprint NSI's story count above
 four is not used: the footprint takes the story count of its height where it has
-one, and otherwise it leaves this step without a story count and takes one as a
-building without a story count does, at the early draw, ``s04_story_draw``. A notice
+one, and otherwise it leaves these steps without a story count and takes one as a
+building without a story count does, at the early draw, ``s3.1_story_draw``. A notice
 counts these footprints. A local story count is never replaced. The counts are frozen
-as ``s03_story_counts``, a part of the ``derived`` source, and the NSI counts
-replaced or not used as the record ``s03_withheld``. The report holds a
-``withheld`` row under ``s03_story_counts`` for each of these NSI counts, in every
-world. The step excludes no building.
+as ``s2.3_rank_story_counts``, a part of the ``derived`` source, and the NSI counts
+replaced or not used as the record ``s2.3_withheld``. The report holds a
+``withheld`` row under ``s2.3_rank_story_counts`` for each of these NSI counts, in
+every world. Neither step excludes a building.
 
 A local polygon that gives a height of its own, ``LocalHeight`` in meters, takes its
 story count from that height where the local record states no story count. Its
 ``height_source`` names the scale, one of those packaged with
-``StoriesFromHeightInferer``. The first part computes the story count, and the second
-writes it as ``StoriesFromHeight`` and ``NumberOfStories``, coded ``R``. It replaces
-NSI's story count on every occupancy class, ``RES1`` included, while a story count
-from a footprint height leaves NSI's story count of four or fewer on ``RES1`` in
-place: a ``RES1`` with NSI's 1 story and a local height of 6.0 m on the scale
-``sbfo_1.1_roof_mean`` takes 2 stories. The NSI story count so replaced is withheld
-with the others, its report rows giving the reason that the local height gives the
-story count, and it is not counted among those above four. A height whose story count
-exceeds the most its scale trusts, or whose ``height_source`` names no packaged
-scale, gives no story count. The log ``local_heights``, written with any local
-inventory, lists every local height: the ``asset_id``, the height as
-``local_height_m``, its ``height_source``, the inferer's ``diagnosis`` and
-``detail``, the story count it gives as ``stories``, ``written``, whether that story
-count became ``NumberOfStories``, and ``replaced``, ``nsi`` where it replaced NSI's
-story count. A notice counts them.
+``StoriesFromHeightInferer``. ``s2.1_infer_story_counts`` computes the story count,
+and ``s2.3_rank_story_counts`` writes it as ``StoriesFromHeight`` and
+``NumberOfStories``, coded ``R``. It replaces NSI's story count on every occupancy
+class, ``RES1`` included, while a story count from a footprint height leaves NSI's
+story count of four or fewer on ``RES1`` in place: a ``RES1`` with NSI's 1 story and
+a local height of 6.0 m on the scale ``sbfo_1.1_roof_mean`` takes 2 stories. The NSI
+story count so replaced is withheld with the others, its report rows giving the
+reason that the local height gives the story count, and it is not counted among those
+above four. A height whose story count exceeds the most its scale trusts, or whose
+``height_source`` names no packaged scale, gives no story count. The log
+``local_heights``, written with any local inventory, lists every local height: the
+``asset_id``, the height as ``local_height_m``, its ``height_source``, the inferer's
+``diagnosis`` and ``detail``, the story count it gives as ``stories``, ``written``,
+whether that story count became ``NumberOfStories``, and ``replaced``, ``nsi`` where
+it replaced NSI's story count. A notice counts them.
 
-``s04_story_draw``
-~~~~~~~~~~~~~~~~~~
+``s3.1_story_draw``
+~~~~~~~~~~~~~~~~~~~
 
 The step gives every footprint that still holds no story count one, in each world,
 before the unit budget runs, so that every building reaches the budget with a story
 count, from which the budget computes its gross area. It reads world 0's merged
-inventory after ``s03``. It runs ``ObservedDonorImputer`` with the compiler's
+inventory after ``s2.3``. It runs ``ObservedDonorImputer`` with the compiler's
 settings on those footprints, without their occupancy class, unit count or
 residential status, so that the occupancy class does not rank the donors, and it
 keeps only the story count. The imputer's own status round filters the donors, as in
-``s05_imputation``, by the residential status it draws. The donors are those of
-``s05_imputation``. Where the footprint holds an occupancy class of its own, a drawn
+``s4.1_imputation``, by the residential status it draws. The donors are those of
+``s4.1_imputation``. Where the footprint holds an occupancy class of its own, a drawn
 story count that this occupancy class makes implausible (see "Pair re-draw" below) is
 refused. So is a story count with which that occupancy class and a local
 ``BuildingType`` of the footprint yield no structure type, unless the footprint
@@ -507,59 +512,59 @@ holds a ``StructureType``. A footprint without an occupancy class of its own is 
 checked here, since the class it would be checked with is not the one it keeps.
 Where the unit budget gives it an occupancy class, it keeps the drawn story count,
 which no check reads, and it is excluded where that pair leaves its local building
-type no structure type. Elsewhere ``s05_imputation`` copies its occupancy class and
+type no structure type. Elsewhere ``s4.1_imputation`` copies its occupancy class and
 story count together and checks them. The compiler asks
 ``HazusEQStructureTypeInferer.yields_structure_type``, which reads the completed
 tables of the study area's state, the within-type splits and the fallbacks for a
 building type from the local inventory. Where the footprint holds a year, it reads
 that year's era and the design level the footprint holds, or else the one that the
-design level inferer of ``s08`` gives the year. Without a year it accepts any era,
+design level inferer of ``s5.1`` gives the year. Without a year it accepts any era,
 and any design level unless the footprint holds one. This is the *structure type
 check*. After a refusal the imputer's repair tries other donors, up to
 ``max_attempts``. A footprint whose repair finds none keeps its first draw, and where
 that leaves it no structure type, it is excluded where its structure type is drawn
-(``s08`` or ``s10``). A building that passes the check without a year can still be
-excluded there, where the year that ``s06`` or ``s09`` gives it later selects an era
-or a design level without a structure type, since no step draws that year again. A
-footprint with no donor within the imputer's cap or in its block group takes the
+(``s5.1`` or ``s5.3``). A building that passes the check without a year can still be
+excluded there, where the year that ``s4.2`` or ``s5.2`` gives it later selects an
+era or a design level without a structure type, since no step draws that year again.
+A footprint with no donor within the imputer's cap or in its block group takes the
 nearest donors at any distance, in a second run of the imputer without a cap. The log
 ``story_draw`` holds the rows of both runs, as the log ``imputer`` holds those of
-``s05``: the rows of the status round, which copy no value, and those of the draw,
+``s4.1``: the rows of the status round, which copy no value, and those of the draw,
 with the column ``any_distance`` true for the second run.
 
-The drawn story counts are frozen after the budget, as the part ``s04_story_draw`` of
-the ``imputed`` source: in each world, the drawn story count of each footprint that
-holds an occupancy class after the budget there and that the budget does not pass on
-there (see ``s04_unit_budget``). The other footprints take their story count in
-``s05_imputation``, together with their occupancy class from the same donor where
+The drawn story counts are frozen after the budget, as the part ``s3.1_story_draw``
+of the ``imputed`` source: in each world, the drawn story count of each footprint
+that holds an occupancy class after the budget there and that the budget does not
+pass on there (see ``s3.3_unit_budget``). The other footprints take their story count
+in ``s4.1_imputation``, together with their occupancy class from the same donor where
 they hold none. Where the study area holds no observed donor at all, a footprint
 without a story count keeps none, its unit counts are not cut, the budget reads its
 plan area at one story, and a notice counts these footprints. The step excludes no
 building.
 
-``s04_unit_cut``
-~~~~~~~~~~~~~~~~
+``s3.2_unit_cut``
+~~~~~~~~~~~~~~~~~
 
 The step cuts, in each world, the unit counts and occupancy classes of buildings
-whose story count was drawn, as ``s02_nsi_join`` cuts the others, on the capacity
-that the drawn story count gives. It cuts a local unit count as ``s02_nsi_join``
+whose story count was drawn, as ``s2.2_nsi_join`` cuts the others, on the capacity
+that the drawn story count gives. It cuts a local unit count as ``s2.2_nsi_join``
 does, and a unit count the NSI join wrote, stated or computed, for a footprint
 without a story count, which the join could not cut. A value it changes is coded
-``I`` and can differ by world. The values are frozen as ``s04_unit_cut``, a part of
+``I`` and can differ by world. The values are frozen as ``s3.2_unit_cut``, a part of
 the ``imputed`` source, and the values they replace, in the worlds where they are
-replaced, as the record ``s04_unit_withheld`` and, for NSI's unit count beneath a
-local one, ``s04_unit_withheld_join``. The report holds a ``withheld`` row under
-``s04_unit_cut`` for each replaced value in each world where it is replaced. A claim
-of ``s04_unit_budget`` is not cut here. The step excludes no building.
+replaced, as the record ``s3.2_unit_withheld`` and, for NSI's unit count beneath a
+local one, ``s3.2_unit_withheld_join``. The report holds a ``withheld`` row under
+``s3.2_unit_cut`` for each replaced value in each world where it is replaced. A claim
+of ``s3.3_unit_budget`` is not cut here. The step excludes no building.
 
-``s04_unit_budget``
-~~~~~~~~~~~~~~~~~~~
+``s3.3_unit_budget``
+~~~~~~~~~~~~~~~~~~~~
 
-The step reads world 0's merged inventory after ``s03``, with each world's story
-counts of ``s04_story_draw`` and values of ``s04_unit_cut``, and the source of each
+The step reads world 0's merged inventory after ``s2.3``, with each world's story
+counts of ``s3.1_story_draw`` and values of ``s3.2_unit_cut``, and the source of each
 footprint's occupancy class. A footprint has an observed occupancy class when
 the local inventory, NSI, the NSI join's derived values or the occupancy classes that
-``s02_nsi_join`` derives from local values give it one. With a local inventory, the
+``s2.2_nsi_join`` derives from local values give it one. With a local inventory, the
 step also gives the budget its *claims*: local records whose unit count, and in some
 cases occupancy class, the budget sets (see "Local inputs" below). The other
 footprints are the budget's targets. ``ACSUnitBudget``, configured by the compiler's
@@ -569,21 +574,21 @@ already have an occupancy class, as ``brails/inferers/acs_unit_budget/README.rst
 states. Near a mobile-home park point, it makes some footprints mobile homes. It
 converts only targets and footprints whose single-family occupancy class came from
 NSI or the join, other than claims. It converts no footprint whose occupancy class
-``s02_nsi_join`` derives from a local value, no footprint whose local unit count
-``s02_nsi_join`` cuts, and no footprint whose values ``s04_unit_cut`` cuts. It gives
-other targets a residential occupancy class and a unit count, and it passes on the
-targets that it does not make dwellings. With a local inventory, the step names two
-kinds of target: records that state no use and records of the group
+``s2.2_nsi_join`` derives from a local value, no footprint whose local unit count
+``s2.2_nsi_join`` cuts, and no footprint whose values ``s3.2_unit_cut`` cuts. It
+gives other targets a residential occupancy class and a unit count, and it passes on
+the targets that it does not make dwellings. With a local inventory, the step names
+two kinds of target: records that state no use and records of the group
 ``NONRESIDENTIAL``, each without an NSI occupancy class. The budget ranks the first
 ahead of every other target, and it never makes the second dwellings.
 
 The step calls the budget once per world, with the story counts of that world, those
-of ``s04_story_draw`` included, and the values of ``s04_unit_cut`` in that world.
+of ``s3.1_story_draw`` included, and the values of ``s3.2_unit_cut`` in that world.
 To judge how many units a footprint can hold, the budget takes the gross area the
 compiler gives it: the plan area of the footprint's outline times its story count, or
-for a merged footprint the area of its floors, as ``s12_gross_area`` computes it, and
-the plan area alone for a footprint without a story count. A ``GrossArea`` that NSI,
-a local inventory or the footprints give is not read for it. The compiler's
+for a merged footprint the area of its floors, as ``s6.2_gross_area`` computes it,
+and the plan area alone for a footprint without a story count. A ``GrossArea`` that
+NSI, a local inventory or the footprints give is not read for it. The compiler's
 ``min_unit_area_sqft``, 300 square feet unless set otherwise, is the least gross area
 of a housing unit, and ``budget_options`` may not hold it. Before each call, a claim
 is cut to the capacity of its footprint in that world: a unit count flagged as a
@@ -602,7 +607,7 @@ The compiler gives the budget a ``threshold_sqft`` of 0, and ``budget_options`` 
 hold neither ``threshold_sqft`` nor ``drop_without_acs``, so the budget drops no
 footprint, whatever its plan area. In a block group with B25024 counts, a small
 footprint that the budget makes no dwelling is passed on like a larger one, and
-``s05_imputation`` gives it the occupancy class of a donor outside ``RES1`` to
+``s4.1_imputation`` gives it the occupancy class of a donor outside ``RES1`` to
 ``RES3F``, with the story count it lacks. Small footprints without a dwelling
 therefore stay in the compiled inventory as buildings without housing units, of a
 lodging or nonresidential occupancy class. Many of them are accessory buildings,
@@ -610,15 +615,15 @@ such as garages and sheds, which a compilation cannot tell apart from other smal
 nonresidential buildings by their plan area alone.
 
 In a block group without B25024 counts, the budget decides no target's residential
-status. ``s05`` decides it in each world, so it can differ between worlds.
+status. ``s4.1`` decides it in each world, so it can differ between worlds.
 
-The step freezes two stages, and a third with a local inventory. ``s04_withheld`` is
+The step freezes two stages, and a third with a local inventory. ``s3.3_withheld`` is
 the record of the occupancy classes the mobile-home rule replaces and of the local
 values that a claim replaces, each withheld from its source in the worlds where it is
-replaced, and ``s04_withheld_join`` the record of the join's values that a claim
-replaces. ``s04_unit_budget`` is a part of the ``imputed`` source and holds the
+replaced, and ``s3.3_withheld_join`` the record of the join's values that a claim
+replaces. ``s3.3_unit_budget`` is a part of the ``imputed`` source and holds the
 budget's values in each world. The report holds a ``withheld`` row under
-``s04_unit_budget`` for each replaced value in each world where it is replaced. The
+``s3.3_unit_budget`` for each replaced value in each world where it is replaced. The
 budget's logs are ``budget``, ``budget_diagnostic``, ``budget_gaps`` and
 ``budget_nonresidential``, which hold the rows of every world's budget with the
 column ``world``; ``budget_nonresidential`` names each footprint passed on and the
@@ -634,12 +639,12 @@ gives how many local records do, how many such units they take and in how many b
 groups, and ``budget_gaps`` records them under ``units_beyond_census``. Each count in
 these notices is its largest value in any one world.
 
-``s05_imputation``
-~~~~~~~~~~~~~~~~~~
+``s4.1_imputation``
+~~~~~~~~~~~~~~~~~~~
 
 The step fills the occupancy class, the unit count and the story count that are still
 missing. The observed donors are the footprints that have an observed occupancy class
-and hold a story count in the merged inventory that ``s04_story_draw`` reads, before
+and hold a story count in the merged inventory that ``s3.1_story_draw`` reads, before
 any story count is drawn, except a claim whose occupancy class the budget replaces,
 such as a bare ``RES3``, since that occupancy class is not known before the budget,
 and a claim whose occupancy class the cut before the budget lowers. A drawn story
@@ -647,7 +652,7 @@ count therefore makes no donor. A claim donates no unit count, since its unit co
 before the budget is missing or a minimum. Nor does a donor whose occupancy class is
 not a residential occupancy class, since its unit count counts rooms, beds or nothing
 the compiler reads. Every other footprint is a target, holding in each world its
-values in that world's merged inventory after ``s04_unit_budget``.
+values in that world's merged inventory after ``s3.3_unit_budget``.
 ``ObservedDonorImputer``, with the settings of "The imputer's settings" above, copies
 each of those three features that a target lacks from one observed donor in each
 world, as the section "Donors" of ``brails/compilers/README.rst`` describes. For a
@@ -662,14 +667,14 @@ that a local record names ``NONRESIDENTIAL`` draws only from the donors whose
 occupancy class is of the nonresidential tier, which excludes lodging (``RES4`` to
 ``RES6``). Where none lies within the cap or in its block group, the target takes
 neither an occupancy class nor a story count it lacks, and
-``s09_nonresidential_year`` excludes it as ``missing_input``. The imputer checks each
-copy for an implausible pair of occupancy class and story count (see "Pair re-draw"
-below) and, for a target with a local ``BuildingType``, with the structure type
-check (see ``s04_story_draw``). It gives a target whose copy fails these
-checks a repair draw of up to ``max_attempts`` attempts, 5 unless ``imputer_options``
-sets another, each with a donor other than the rejected one and those already tried,
-and each checked again. A target whose repair finds no donor that passes keeps its
-first values. An implausible pair then stays, since ``s07`` only logs a pair with an
+``s5.2_nonresidential_year`` excludes it as ``missing_input``. The imputer checks
+each copy for an implausible pair of occupancy class and story count (see "Pair
+re-draw" below) and, for a target with a local ``BuildingType``, with the structure
+type check (see ``s3.1_story_draw``). It gives a target whose copy fails these checks
+a repair draw of up to ``max_attempts`` attempts, 5 unless ``imputer_options`` sets
+another, each with a donor other than the rejected one and those already tried, and
+each checked again. A target whose repair finds no donor that passes keeps its first
+values. An implausible pair then stays, since ``s4.3`` only logs a pair with an
 imputed member, and a target left without a structure type is excluded where its
 structure type is drawn.
 
@@ -689,62 +694,62 @@ it, with a ``derived`` row as well. Where the count after the cut lies below the
 least unit count of the occupancy class, the occupancy class becomes the occupancy
 class the capacity holds: a ``RES3E`` target on a footprint that holds 5 units takes
 ``RES3C`` and 5 units. An occupancy class the target held of its own is then withheld
-in the record ``s05_withheld``. A target without a story count has no capacity: the
+in the record ``s4.1_withheld``. A target without a story count has no capacity: the
 midpoint it takes is not cut, and neither is a unit count it copied within the range.
 
-The values are frozen as ``s05_imputation``, a part of the ``imputed`` source, and
+The values are frozen as ``s4.1_imputation``, a part of the ``imputed`` source, and
 the imputer's draws are the log ``imputer``. The step excludes no building.
 
-The run then freezes the view ``s05_view``. From the imputer's logs it freezes the
-computed stage ``s05_donors``, which ``s13_replacement_cost`` reads: in each world,
+The run then freezes the view ``s4.1_view``. From the imputer's logs it freezes the
+computed stage ``s4.1_donors``, which ``s6.3_replacement_cost`` reads: in each world,
 the donor of the story count where the building kept the story count of
-``s04_story_draw`` and that donor's occupancy class is of the building's tier there
+``s3.1_story_draw`` and that donor's occupancy class is of the building's tier there
 (housing, lodging or nonresidential), no donor where the building kept that story
 count from a donor of another tier or of none, and otherwise the donor whose values
-``s05`` copied to it.
+``s4.1`` copied to it.
 
-``s06_residential_year``
-~~~~~~~~~~~~~~~~~~~~~~~~
+``s4.2_residential_year``
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The step runs world by world on the world's realization of ``s05_view``.
+The step runs world by world on the world's realization of ``s4.1_view``.
 ``ACSYearBuiltSampler`` is fitted on that realization from tables B25034 and
 B25127 and configured by the compiler's ``sampler_options``. It draws a
 construction year for each building of a residential occupancy class that
 has none, from the census tables of the building's block group and tract, as
 ``brails/inferers/acs_year_built_sampler/README.rst`` states. Its fits are
 the log ``year_fit``. The years are frozen, over the worlds, as
-``s06_residential_year``, a part of the ``drawn`` source.
+``s4.2_residential_year``, a part of the ``drawn`` source.
 
 The sampler refuses a building whose unit count is missing or unusable, or
 whose block group the census tables do not cover. Such a building is
-excluded from the world under ``s06_residential_year``, as
+excluded from the world under ``s4.2_residential_year``, as
 ``missing_input``.
 
-``s07_pair_redraw``
-~~~~~~~~~~~~~~~~~~~
+``s4.3_pair_redraw``
+~~~~~~~~~~~~~~~~~~~~
 
-The step runs world by world on the world's merged inventory after ``s06``,
+The step runs world by world on the world's merged inventory after ``s4.2``,
 excluded buildings included. In each implausible pair of occupancy class and
 story count, ``PairRedraw`` replaces the member that came from NSI, as the
 section "Pair re-draw" below states. It draws new values from the observed
-donors of the world's realization of ``s05_view``, with the imputer of
-``s05``. The step gives ``PairRedraw`` the structure type check (see
-``s04_story_draw``) as its ``check``. The step freezes three stages over the worlds:
-the record ``s07_withheld`` of the values replaced, the part ``s07_pair_redraw`` of
-the re-drawn values in the ``imputed`` source, and the part ``s07_derived`` of the
+donors of the world's realization of ``s4.1_view``, with the imputer of
+``s4.1``. The step gives ``PairRedraw`` the structure type check (see
+``s3.1_story_draw``) as its ``check``. The step freezes three stages over the worlds:
+the record ``s4.3_withheld`` of the values replaced, the part ``s4.3_pair_redraw`` of
+the re-drawn values in the ``imputed`` source, and the part ``s4.3_derived`` of the
 story counts from the footprint height that replace NSI's, in the ``derived`` source.
-Under ``s07_pair_redraw``, the report holds a ``withheld`` row for each value
+Under ``s4.3_pair_redraw``, the report holds a ``withheld`` row for each value
 replaced and a ``redrawn`` or ``derived`` row for each new value. The re-draw's plan
 and outcomes are the log ``pair_redraw``. The step excludes no building. After it, no
 step changes a story count.
 
-``s08_structure``
-~~~~~~~~~~~~~~~~~
+``s5.1_structure``
+~~~~~~~~~~~~~~~~~~
 
-The step runs world by world on the world's merged inventory after ``s07``,
+The step runs world by world on the world's merged inventory after ``s4.3``,
 and it skips the buildings already excluded from the world. The design
 level and the structure type go to the buildings that hold a construction
-year by then: those that ``s06`` gave a year and those whose year comes from
+year by then: those that ``s4.2`` gave a year and those whose year comes from
 the local inventory. The height class goes to every building that holds a
 structure type. The step runs five operations in this order, each filing its
 rows under its own report stage.
@@ -752,7 +757,7 @@ rows under its own report stage.
 The design level. ``HazusEQDesignLevelInferer``, with the compiler's
 ``design_level_method``, ``state`` and ``seismic_zone``, derives a design
 level from the construction year for each building that has a year and no
-design level. A building it refuses is excluded under ``s08_design_level``.
+design level. A building it refuses is excluded under ``s5.1_design_level``.
 The design level inferer in BRAILS refuses a building only for a missing or
 unreadable year, such as a local ``YearBuilt`` that is not a number, and the
 step files that refusal as ``missing_input``. The step files an infeasible
@@ -767,9 +772,9 @@ below state. The screen asks the design level and structure type inferers
 whether they can accept the building. Where the structure type inferer
 refuses it because of a building type that NSI gave, the loop withholds that
 type and screens the building again. The report holds the loop's
-``withheld`` and ``restored`` rows under ``s08_resolution``. It files an
+``withheld`` and ``restored`` rows under ``s5.1_resolution``. It files an
 exclusion under the report stage of the check that refused the building,
-``s08_design_level`` or ``s08_structure_type``, or under ``s08_resolution``
+``s5.1_design_level`` or ``s5.1_structure_type``, or under ``s5.1_resolution``
 where the loop acted and the building was refused again.
 
 The structure type. ``HazusEQStructureTypeInferer`` draws a structure type
@@ -796,104 +801,105 @@ structure type has no height class in Hazus gets none. The inferer refuses a
 building whose structure type is not a Hazus structure type, such as a local
 ``W1X``, or whose story count is missing or not a whole number of one or
 more where its structure type needs one. Such a building is excluded under
-``s08_height_class``, as ``missing_input``.
+``s5.1_height_class``, as ``missing_input``.
 
 The W1 carve-out. The carve-out applies in the state ``CARVE_OUT_STATE``
 under the design level method ``CARVE_OUT_METHOD``, which are the state and
 the edition of Table C-10 of the Hazus manual. There, a building whose
 structure type this step drew as W1 and whose design level this step derived
 as Pre-Code is raised to Moderate-Code, as that table assumes. The report
-holds a ``derived`` row under ``s08_carve_out`` for each such building.
+holds a ``derived`` row under ``s5.1_carve_out`` for each such building.
 
 A building without a construction year therefore receives only a height
 class in this step, and only where it holds its own structure type. A
 building excluded within the step keeps what the step gave it before the
 refusal, such as a design level derived before its height class was refused.
 The design levels, height classes and carve-out levels are frozen, over the
-worlds, as ``s08_derived``, a part of the ``derived`` source, and the
-structure types as ``s08_structure``, a part of the ``drawn`` source. The
+worlds, as ``s5.1_derived``, a part of the ``derived`` source, and the
+structure types as ``s5.1_structure``, a part of the ``drawn`` source. The
 loop's counts per world are the log ``resolution``. The run then freezes the
-view ``s08_view``.
+view ``s5.1_view``.
 
-``s09_nonresidential_year``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``s5.2_nonresidential_year``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Steps ``s09`` and ``s10`` run together, world by world, on the world's
-realization of ``s08_view``. ``s09`` gives a construction year to each
+Steps ``s5.2`` and ``s5.3`` run together, world by world, on the world's
+realization of ``s5.1_view``. ``s5.2`` gives a construction year to each
 building that is not excluded from the world and has no year, where the
 building's occupancy class is missing or is not one of the residential
 occupancy classes. ``ResidentialNeighborYearSampler``, with the ``k`` and
-``cap_m`` of the imputer of ``s05``, copies to each such building the year
+``cap_m`` of the imputer of ``s4.1``, copies to each such building the year
 of a nearby residential building that holds one in that world, as
 ``brails/imputers/residential_neighbor_year_sampler/README.rst`` states. Its
 picks are the log ``neighbor_year``. The years are frozen, over the worlds,
-as ``s09_nonresidential_year``, a part of the ``imputed`` source.
+as ``s5.2_nonresidential_year``, a part of the ``imputed`` source.
 
 The sampler refuses a building that has no occupancy class, or that has no
 residential building with a year within ``cap_m`` or in its block group.
 Such a building is excluded from the world under
-``s09_nonresidential_year``: as ``missing_input`` where it has no occupancy
+``s5.2_nonresidential_year``: as ``missing_input`` where it has no occupancy
 class, and as ``no_plausible_value``, with the sampler's diagnosis
 ``no_donor``, where it has no such neighbor.
 
-``s10_nonresidential_structure``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``s5.3_nonresidential_structure``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The step runs the five operations of ``s08`` for the buildings that ``s09``
+The step runs the five operations of ``s5.1`` for the buildings that ``s5.2``
 gave a year, on the same realization with those years written in. It files
-its rows under report stages of its own, ``s10_design_level``,
-``s10_resolution``, ``s10_structure_type``, ``s10_height_class`` and
-``s10_carve_out``, so the report keeps the buildings of ``s10`` apart from
-those of ``s08``. A building that one of the operations refuses is excluded
+its rows under report stages of its own, ``s5.3_design_level``,
+``s5.3_resolution``, ``s5.3_structure_type``, ``s5.3_height_class`` and
+``s5.3_carve_out``, so the report keeps the buildings of ``s5.3`` apart from
+those of ``s5.1``. A building that one of the operations refuses is excluded
 from the world under the report stage of that operation, in the same
-category as in ``s08``. The structure types are frozen as
-``s10_nonresidential_structure``, a part of the ``drawn`` source, and the
-design levels, height classes and carve-out levels as ``s10_derived``, a
+category as in ``s5.1``. The structure types are frozen as
+``s5.3_nonresidential_structure``, a part of the ``drawn`` source, and the
+design levels, height classes and carve-out levels as ``s5.3_derived``, a
 part of the ``derived`` source. The loop's counts per world are the log
-``nonresidential_resolution``. The step runs inside the loop of ``s09`` over
+``nonresidential_resolution``. The step runs inside the loop of ``s5.2`` over
 the worlds, and the report times it in each world under its own label.
 
-``s11_schema_check``
-~~~~~~~~~~~~~~~~~~~~
+``s6.1_schema_check``
+~~~~~~~~~~~~~~~~~~~~~
 
-Steps ``s11`` to ``s15`` run world by world on one merged inventory of the
-world's sources, which ``s15`` completes. Before the first of these merged
-inventories, right after ``s10``, the run freezes six records of withheld
+Steps ``s6.1`` to ``s7.1`` run world by world on one merged inventory of the
+world's sources, which ``s7.1`` completes. Before the first of these merged
+inventories, right after ``s5.3``, the run freezes six records of withheld
 values. Each removes from every later merged inventory a value that a later
 step replaces, and each is named by the step whose value takes its place:
 
-- ``s12_withheld_local``: a local ``GrossArea``;
-- ``s12_withheld_join``: the ``GrossArea`` of the NSI join, one record's
+- ``s6.2_withheld_local``: a local ``GrossArea``;
+- ``s6.2_withheld_join``: the ``GrossArea`` of the NSI join, one record's
   ``GrossArea`` or the sum of several;
-- ``s12_withheld_footprint``: a ``GrossArea`` the footprints carry;
-- ``s13_withheld``: the join's ``ReplacementCost`` of each building without a
+- ``s6.2_withheld_footprint``: a ``GrossArea`` the footprints carry;
+- ``s6.3_withheld``: the join's ``ReplacementCost`` of each building without a
   local one;
-- ``s14_withheld``: NSI's ``BuildingType``;
-- ``s14_withheld_footprint``: a ``BuildingType`` the footprints carry.
+- ``s6.4_withheld``: NSI's ``BuildingType``;
+- ``s6.4_withheld_footprint``: a ``BuildingType`` the footprints carry.
 
-Every step before ``s11`` merged its sources before these records existed.
+Every step before ``s6.1`` merged its sources before these records existed.
 The structure type draw therefore reads these values, and so does
-``s13_replacement_cost`` when it computes its rates, since it reads ``s08_view``. The
-unit budget reads none of them (see ``s04_unit_budget``). The local and NSI gross
-areas stay in every merged inventory as ``LocalGrossArea`` and ``NSIGrossArea``.
+``s6.3_replacement_cost`` when it computes its rates, since it reads ``s5.1_view``.
+The unit budget reads none of them (see ``s3.3_unit_budget``). The local and NSI
+gross areas stay in every merged inventory as ``LocalGrossArea`` and
+``NSIGrossArea``.
 
-``s11`` checks every building not yet excluded from the world against the Hazus
+``s6.1`` checks every building not yet excluded from the world against the Hazus
 input schema of the damage and loss model library, ``DLML_DATASET``. The schema
 states the features the assessment reads and the values it accepts, such as the
 design levels it accepts for each structure type. A building the schema refuses
-is excluded from the world under ``s11_schema_check``, as ``fails_schema``,
+is excluded from the world under ``s6.1_schema_check``, as ``fails_schema``,
 with the diagnosis ``invalid`` and the schema's messages as the detail. The
 messages are the log ``schema_check``, and the report's summary holds the
 dataset and the number of buildings refused in each world. The schema reads
 none of ``GrossArea``, ``ReplacementCost`` and ``BuildingType``, which the next
 steps give, so the check does not depend on them.
 
-``s12_gross_area``
-~~~~~~~~~~~~~~~~~~
+``s6.2_gross_area``
+~~~~~~~~~~~~~~~~~~~
 
 The step computes, in each world after the check, the gross area of every
-building of ``s08_view``, excluded buildings included, from the world's
-realization of ``s08_view``. ``footprint_gross_area`` of the replacement cost
+building of ``s5.1_view``, excluded buildings included, from the world's
+realization of ``s5.1_view``. ``footprint_gross_area`` of the replacement cost
 imputer's module gives the plan area of the footprint's outline times the
 story count in that world, or the plan area alone where the building has no
 positive story count. The area therefore differs between worlds where the
@@ -904,41 +910,41 @@ reach it and the parts of no known floor count. The tallest parts take the build
 story count, and the other parts keep their floor counts, capped at it, so the area
 never exceeds the plan area times the story count. ``gross_area`` of
 ``brails/utils/unit_count_rules.py`` computes this area. The unit budget of
-``s04_unit_budget`` reads its capacity from this same area, with each world's story
-count. ``s13`` and ``s15`` read each world's areas as the step gives them, and the
-areas of every world are frozen as the computed stage ``s12_gross_area`` after the
-last world (see ``s15_output``). The log ``gross_area`` names for each building and
+``s3.3_unit_budget`` reads its capacity from this same area, with each world's story
+count. ``s6.3`` and ``s7.1`` read each world's areas as the step gives them, and the
+areas of every world are frozen as the computed stage ``s6.2_gross_area`` after the
+last world (see ``s7.1_output``). The log ``gross_area`` names for each building and
 world whether its area came from the story count (``stories``), from the floors of
 the parts (``parts``) or from the plan area alone (``plan_area``). A building that
-``s11`` excludes from a world keeps its row there. The step excludes no building.
+``s6.1`` excludes from a world keeps its row there. The step excludes no building.
 
-``s13_replacement_cost``
-~~~~~~~~~~~~~~~~~~~~~~~~
+``s6.3_replacement_cost``
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The step gives every building of ``s08_view`` its replacement cost in the
+The step gives every building of ``s5.1_view`` its replacement cost in the
 world, excluded buildings included. ``ReplacementCostImputer`` takes the
-``k``, ``cap_m`` and distance weights of the imputer of ``s05``. It reads the
-world's realization of ``s08_view`` and the donors of ``s05_donors``. It
+``k``, ``cap_m`` and distance weights of the imputer of ``s4.1``. It reads the
+world's realization of ``s5.1_view`` and the donors of ``s4.1_donors``. It
 computes each building's replacement cost as a rate per square foot times
-its gross area of ``s12_gross_area`` in the world, as
+its gross area of ``s6.2_gross_area`` in the world, as
 ``brails/imputers/replacement_cost/README.rst`` states. A building takes its
 own rate where it has one. Otherwise it takes the rate of the donor that
-``s05_donors`` names in the world: the donor of the story count where the building
-kept the story count of ``s04_story_draw`` and that donor's occupancy class is of the
-building's tier there, no donor where the building kept that story count from a donor
-of another tier or of none, and otherwise the donor whose values ``s05`` copied to
-it. Where it names none, or the donor has no rate, the building takes the rate of a
-nearby building of the same occupancy class. A rate is a replacement cost divided by
-``NSIGrossArea``, the ``GrossArea`` of the building's NSI records. The replacement
-cost is NSI's, the join's sum of NSI's or a local one. A local ``ReplacementCost``
-therefore gives a rate only to a building whose NSI records state a ``GrossArea``,
-and a local ``GrossArea`` enters neither a rate nor the area a rate multiplies.
-The step keeps a local ``ReplacementCost`` as it is. Where a local
-``ReplacementCost`` gives a rate, that rate also serves each building that
-takes its rate from the local building.
+``s4.1_donors`` names in the world: the donor of the story count where the building
+kept the story count of ``s3.1_story_draw`` and that donor's occupancy class is of
+the building's tier there, no donor where the building kept that story count from a
+donor of another tier or of none, and otherwise the donor whose values ``s4.1``
+copied to it. Where it names none, or the donor has no rate, the building takes the
+rate of a nearby building of the same occupancy class. A rate is a replacement cost
+divided by ``NSIGrossArea``, the ``GrossArea`` of the building's NSI records. The
+replacement cost is NSI's, the join's sum of NSI's or a local one. A local
+``ReplacementCost`` therefore gives a rate only to a building whose NSI records state
+a ``GrossArea``, and a local ``GrossArea`` enters neither a rate nor the area a rate
+multiplies. The step keeps a local ``ReplacementCost`` as it is. Where a local
+``ReplacementCost`` gives a rate, that rate also serves each building that takes its
+rate from the local building.
 
 A building not yet excluded for which the imputer finds no donor is excluded
-from the world under ``s13_replacement_cost``, as ``no_plausible_value``, with
+from the world under ``s6.3_replacement_cost``, as ``no_plausible_value``, with
 the diagnosis ``no_donor``. A building not yet excluded has an occupancy class,
 which the schema requires, and a footprint that encloses an area, so the step
 files no other outcome. A building that the step left without a replacement
@@ -947,11 +953,11 @@ cost for want of an occupancy class or of an area would be excluded as
 outcome without a value; one would be filed as ``no_plausible_value``, with
 ``infeasible``. A building excluded earlier is not filed again. The imputer's
 log is the log ``value``, and the replacement costs that are not local ones are
-frozen, over the worlds, as the computed stage ``s13_replacement_cost`` (see
-``s15_output``).
+frozen, over the worlds, as the computed stage ``s6.3_replacement_cost`` (see
+``s7.1_output``).
 
-``s14_building_type``
-~~~~~~~~~~~~~~~~~~~~~
+``s6.4_building_type``
+~~~~~~~~~~~~~~~~~~~~~~
 
 The step gives every building without a local ``BuildingType``, excluded
 buildings included, the building type of its structure type in the world: ``W``,
@@ -963,34 +969,34 @@ structure type gets no building type. NSI's building type, which the draw read,
 is not written. A local building type is kept. A building not yet excluded whose
 local building type is not the building type of its structure type in a world,
 such as a local ``W`` beside a ``C1``, is excluded from that world under
-``s14_building_type``, as ``conflict``, with the diagnosis ``infeasible``. The
+``s6.4_building_type``, as ``conflict``, with the diagnosis ``infeasible``. The
 structure type draw keeps to a local building type. A local building type can
 therefore contradict only a structure type that the building held before the
 draw: a local structure type, or one its footprint carries. Every earlier step
 has run in that world by then, so such a building has served as a donor like any
 other. The building types are frozen, over the worlds, as the computed stage
-``s14_building_type`` (see ``s15_output``).
+``s6.4_building_type`` (see ``s7.1_output``).
 
-``s15_output``
-~~~~~~~~~~~~~~
+``s7.1_output``
+~~~~~~~~~~~~~~~
 
 The step writes the values of the last steps into the world's merged
 inventory. Every building receives ``Excluded``, true where the report lists
-it as excluded from the world, and the building type of ``s14_building_type``.
+it as excluded from the world, and the building type of ``s6.4_building_type``.
 Each building not excluded that has no local replacement cost also receives its
-replacement cost of ``s13_replacement_cost``, with its source code in the
+replacement cost of ``s6.3_replacement_cost``, with its source code in the
 source string. By ``OUTCOME_VALUE_CODES``, the code is ``R`` for a
 replacement cost from the building's own rate and ``I`` for one from another
 building's rate. Each building not excluded, one with a local
-``ReplacementCost`` included, receives its area of ``s12_gross_area`` as
+``ReplacementCost`` included, receives its area of ``s6.2_gross_area`` as
 ``GrossArea``.
 
 A building excluded from the world receives no computed replacement cost and
 no gross area there. It keeps a local ``ReplacementCost``, its
 ``LocalGrossArea`` and ``NSIGrossArea``, its local building type or that of its
 structure type, and every other value its sources hold in that world.
-Steps ``s08``, ``s09`` and ``s10`` gave it nothing in a world it was excluded
-from before them, so a building excluded at ``s06`` has, for example, no
+Steps ``s5.1``, ``s5.2`` and ``s5.3`` gave it nothing in a world it was excluded
+from before them, so a building excluded at ``s4.2`` has, for example, no
 structure type drawn in that world.
 
 Last, every building not excluded must hold each property of
@@ -1001,9 +1007,9 @@ the run. The log ``MISSING_DEFAULTS_LOG`` names each such building, world and
 property, a notice in the report counts them, and ``write`` refuses to write
 the GeoJSON. The worlds are added one by one, with
 ``AssetInventory.add_world``, to the compiled inventory, which is frozen as
-the view ``s15_output``. The computed stages ``s12_gross_area``,
-``s13_replacement_cost`` and ``s14_building_type`` are frozen at the same
-time, from the values ``s12`` to ``s14`` gave in every world. No step reads
+the view ``s7.1_output``. The computed stages ``s6.2_gross_area``,
+``s6.3_replacement_cost`` and ``s6.4_building_type`` are frozen at the same
+time, from the values ``s6.2`` to ``s6.4`` gave in every world. No step reads
 them.
 
 Frozen stages
@@ -1011,34 +1017,35 @@ Frozen stages
 
 The run freezes each stage once, under its name, in the order of the
 subsections above, except the six records of withheld values, which it
-freezes before ``s11``, and the computed stages of ``s12`` to ``s14``, which
-it freezes with ``s15_output``. The names are the module's ``STAGE_``
+freezes before ``s6.1``, and the computed stages of ``s6.2`` to ``s6.4``, which
+it freezes with ``s7.1_output``. The names are the module's ``STAGE_``
 constants. The stages fall into the four kinds that the section "Stages and
 freezing" of ``brails/compilers/README.rst`` defines:
 
 - Parts, each holding the values one step adds to one source:
-  ``s01_footprints`` (``footprint``), ``s01_local`` (``local``),
-  ``s02_nsi_join`` (``nsi``), ``s02_derived``, ``s02_count_class``,
-  ``s02_group_class``, ``s02_unit_cut``, ``s03_story_counts``, ``s07_derived``,
-  ``s08_derived`` and ``s10_derived`` (``derived``), ``s04_unit_cut``,
-  ``s04_unit_budget``, ``s04_story_draw``, ``s05_imputation``, ``s07_pair_redraw``
-  and ``s09_nonresidential_year`` (``imputed``), and ``s06_residential_year``,
-  ``s08_structure`` and ``s10_nonresidential_structure`` (``drawn``).
-- Records: the records of withheld values ``s02_withheld``, ``s02_withheld_join``,
-  ``s03_withheld``, ``s04_unit_withheld``, ``s04_unit_withheld_join``,
-  ``s04_withheld``, ``s04_withheld_join``, ``s05_withheld``, ``s07_withheld`` and the
-  six frozen right after ``s10``.
-- Views: ``s05_view``, ``s08_view`` and ``s15_output``, the compiled
+  ``s1.2_footprints`` (``footprint``), ``s1.2_local`` (``local``),
+  ``s2.2_nsi_join`` (``nsi``), ``s2.2_derived``, ``s2.2_count_class``,
+  ``s2.2_group_class``, ``s2.2_unit_cut``, ``s2.3_rank_story_counts``,
+  ``s4.3_derived``, ``s5.1_derived`` and ``s5.3_derived`` (``derived``),
+  ``s3.2_unit_cut``, ``s3.3_unit_budget``, ``s3.1_story_draw``, ``s4.1_imputation``,
+  ``s4.3_pair_redraw`` and ``s5.2_nonresidential_year`` (``imputed``), and
+  ``s4.2_residential_year``, ``s5.1_structure`` and ``s5.3_nonresidential_structure``
+  (``drawn``).
+- Records: the records of withheld values ``s2.2_withheld``, ``s2.2_withheld_join``,
+  ``s2.3_withheld``, ``s3.2_unit_withheld``, ``s3.2_unit_withheld_join``,
+  ``s3.3_withheld``, ``s3.3_withheld_join``, ``s4.1_withheld``, ``s4.3_withheld`` and
+  the six frozen right after ``s5.3``.
+- Views: ``s4.1_view``, ``s5.1_view`` and ``s7.1_output``, the compiled
   inventory.
-- Computed stages, whose values no merge takes: ``s05_donors``, the donors
-  named from the logs of ``s05`` and ``s04_story_draw``, which ``s13`` reads; and
-  ``s12_gross_area``, ``s13_replacement_cost`` and ``s14_building_type``, the gross
-  areas, replacement costs and building types that ``s12`` to ``s14`` give, which the
-  run freezes after ``s15`` and which no step reads.
+- Computed stages, whose values no merge takes: ``s4.1_donors``, the donors
+  named from the logs of ``s4.1`` and ``s3.1_story_draw``, which ``s6.3`` reads; and
+  ``s6.2_gross_area``, ``s6.3_replacement_cost`` and ``s6.4_building_type``, the
+  gross areas, replacement costs and building types that ``s6.2`` to ``s6.4`` give,
+  which the run freezes after ``s7.1`` and which no step reads.
 
 Every part other than the footprints, and every record and computed stage other
-than ``s05_donors``, holds each footprint's centroid as its coordinates. The
-footprints, the views and ``s05_donors`` hold the footprint polygons. The run
+than ``s4.1_donors``, holds each footprint's centroid as its coordinates. The
+footprints, the views and ``s4.1_donors`` hold the footprint polygons. The run
 ends with the manifest, which checks that no frozen stage changed after it was
 frozen.
 
@@ -1048,17 +1055,17 @@ Possible worlds
 A run computes the worlds 0 to ``n_worlds - 1``, numbered as the section
 "Possible worlds" of ``brails/compilers/README.rst`` describes. The footprints, the
 NSI values, the local values as the local inventory states them and the story counts
-of ``s03`` are the same in every world. The values that the steps from ``s04`` on
+of ``s2.3`` are the same in every world. The values that the steps from ``s3.1`` on
 draw or copy can differ between worlds:
 
-- the story count that ``s04_story_draw`` draws, and the unit counts and occupancy
+- the story count that ``s3.1_story_draw`` draws, and the unit counts and occupancy
   classes cut to the capacity it gives;
 - the occupancy class and unit count that the budget gives, and which targets it
-  makes dwellings, and with it whether ``s06`` or ``s09`` gives the building its
+  makes dwellings, and with it whether ``s4.2`` or ``s5.2`` gives the building its
   year;
 - the values the imputer copies;
 - the residential status of a target in a block group without B25024
-  counts, and with it whether ``s06`` or ``s09`` gives the building its
+  counts, and with it whether ``s4.2`` or ``s5.2`` gives the building its
   year;
 - the construction year, and with it the design level, the structure type
   and the height class;
@@ -1104,15 +1111,15 @@ capacity of the building where the minimum exceeds it, as the table below states
 local unit count of housing above the capacity of its footprint, the housing units
 its gross area holds at ``min_unit_area_sqft`` per unit, is cut to it, never below
 one unit, and a local occupancy class whose least unit count the capacity does not
-hold is lowered to the occupancy class the capacity holds (``s02_nsi_join``,
-``s04_unit_cut`` and ``s04_unit_budget``). A footprint without a story count is not
-cut. From ``s11`` on, the merged inventory leaves a local ``GrossArea`` out, the
-output's ``GrossArea`` is the area of ``s12``, and the local one is kept as
-``LocalGrossArea``. And ``s15`` writes ``Excluded`` for every building in every
+hold is lowered to the occupancy class the capacity holds (``s2.2_nsi_join``,
+``s3.2_unit_cut`` and ``s3.3_unit_budget``). A footprint without a story count is not
+cut. From ``s6.1`` on, the merged inventory leaves a local ``GrossArea`` out, the
+output's ``GrossArea`` is the area of ``s6.2``, and the local one is kept as
+``LocalGrossArea``. And ``s7.1`` writes ``Excluded`` for every building in every
 world, over a local one.
 
 With ``local_polygons``, ``compile`` joins the local polygons with the footprints
-before ``s01_footprints``. A footprint is left out where its outline equals a local
+before ``s1.2_footprints``. A footprint is left out where its outline equals a local
 polygon's, where it carries the Overture id (``overture_id``) of a local polygon it
 touches, or where the local polygons that touch it cover more than
 ``local_overlap_share`` of its area. That setting of the compiler defaults to
@@ -1156,16 +1163,16 @@ empty where the record is read by id) and whether it took an asset id other than
 own (``rekeyed``). The log ``local_overlaps`` lists each footprint that the local
 polygons touch or name by Overture id, with the share of it they cover and the rule
 that removed it. The report's settings record ``local_overlap_share`` with any local
-inventory, and the report times the join as ``s01_local_join``.
+inventory, and the report times the join as ``s1.1_local_join``.
 
 With ``local_polygons``, a ``height`` a local record gives, in meters, is kept as
 ``LocalHeight``, and its ``height_source``, which names the source and method of the
 height, as ``LocalHeightSource``. The compiler renames them, since a feature named
 ``height`` is read as a height the footprint source gives. The polygon then takes
 none of the footprint's ``height``, ``num_floors``, ``min_height`` and ``sources``.
-``s03_story_counts`` derives a story count from ``LocalHeight`` with the scale that
-``LocalHeightSource`` names, and a height without such a scale gives none, which a
-notice counts.
+``s2.1_infer_story_counts`` derives a story count from ``LocalHeight`` with the scale
+that ``LocalHeightSource`` names, and a height without such a scale gives none, which
+a notice counts.
 
 Beside the local values, the compiler writes a few features of its own, which a local
 inventory may not hold. They are listed in ``RESERVED_LOCAL_FEATURES``:
@@ -1221,8 +1228,8 @@ crosses itself can have its centroid outside the area read while the outline lie
 it, and it is then left out without a word.
 
 The compilation reads a record's occupancy class, occupancy group and unit count
-together, in ``s02_nsi_join`` and ``s04_unit_budget``, as the table below states. The
-unit budget takes a claim's units from the census counts of its block group where
+together, in ``s2.2_nsi_join`` and ``s3.3_unit_budget``, as the table below states.
+The unit budget takes a claim's units from the census counts of its block group where
 they leave units for it, and otherwise gives it units beyond the census, as the
 section "Claims" of ``brails/inferers/acs_unit_budget/README.rst`` states. A
 *minimum* is a unit count that ``NumberOfUnitsIsMinimum`` flags as a lower bound. A
@@ -1264,8 +1271,8 @@ class.
    * - ``NONRESIDENTIAL``
      - the occupancy class of its nonresidential NSI records, or, without one, a
        target that the budget never makes a dwelling and whose donor at
-       ``s05_imputation`` is of the nonresidential tier. A unit count is kept and not
-       read.
+       ``s4.1_imputation`` is of the nonresidential tier. A unit count is kept and
+       not read.
    * - **Without an occupancy class, of the group** ``HOUSING`` **or of no
        group.** The unit count is the record's own.
      -
@@ -1289,11 +1296,11 @@ class.
        hold
 
 Each outcome of a housing occupancy class in the table is then cut to the capacity of
-the footprint, as ``s02_nsi_join``, ``s04_unit_cut`` and ``s04_unit_budget`` state. A
-count of rooms or beds and a unit count on another occupancy class are not cut. Where
-a claim, a cut or a derived occupancy class replaces a local value or a value of the
-NSI join, the value is withheld from its source, with a ``withheld`` row in the
-report, as those steps state.
+the footprint, as ``s2.2_nsi_join``, ``s3.2_unit_cut`` and ``s3.3_unit_budget``
+state. A count of rooms or beds and a unit count on another occupancy class are not
+cut. Where a claim, a cut or a derived occupancy class replaces a local value or a
+value of the NSI join, the value is withheld from its source, with a ``withheld`` row
+in the report, as those steps state.
 
 With ``merge_stacked``, the records of the footprints that the stacked merge joins
 become one record of the merged footprint, which is one building whatever uses its
@@ -1341,14 +1348,14 @@ a lower tier, with the flag and the statuses of these values; ``class_from_count
 for a shared occupancy class whose range the summed unit count leaves; and
 ``set_aside`` for any other value, differing housing occupancy classes included. A
 row of the action ``capped`` names a part whose floor count exceeds the local story
-count (see ``s01_footprints``). A notice counts the records on the assets of the
+count (see ``s1.2_footprints``). A notice counts the records on the assets of the
 merge and the local values not kept.
 
 Some local values act on more than their own feature:
 
 - A local ``ReplacementCost`` is kept, and it gives the other buildings a rate
   only where the building's NSI records state a ``GrossArea``
-  (``s13_replacement_cost``).
+  (``s6.3_replacement_cost``).
 - A local ``BuildingType``, the general building type (``W``, ``S``, ``C``, ``M`` or
   ``MH``), restricts the structure type draw to the structure types of that building
   type, and it is written as it is. A local structure type is never re-drawn. The
@@ -1357,7 +1364,7 @@ Some local values act on more than their own feature:
   whose building type comes from NSI or from a caller's footprints are not named.
   Where the weights give the building type none for the building's occupancy class
   and story band, the draw takes a within-type split where one is held, whatever the
-  source of the building type, as ``s08_structure`` states. Where neither gives the
+  source of the building type, as ``s5.1_structure`` states. Where neither gives the
   building type weight, a ``RES1`` whose building type ``S`` comes from the
   local inventory draws from ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building
   types without weight on RES1" of
@@ -1367,12 +1374,12 @@ Some local values act on more than their own feature:
   except in an implausible pair such as ``AGR1`` at mid-rise and where neither the
   weights nor a within-type split of that cell gives wood weight, as on ``RES2`` and
   ``COM10`` (the section "Wood at mid-rise" there). A story count or an occupancy
-  class that ``s04_story_draw``, ``s05_imputation`` or ``s07_pair_redraw`` draws or
-  copies for a building with a local building type (at ``s04_story_draw``, only where
-  the footprint holds an occupancy class of its own) is refused where the structure
-  type check (see ``s04_story_draw``) refuses it, and another donor is tried, as
-  those sections state. Not every draw is checked, and a building can still end
-  excluded, as ``s04_story_draw`` states.
+  class that ``s3.1_story_draw``, ``s4.1_imputation`` or ``s4.3_pair_redraw`` draws
+  or copies for a building with a local building type (at ``s3.1_story_draw``, only
+  where the footprint holds an occupancy class of its own) is refused where the
+  structure type check (see ``s3.1_story_draw``) refuses it, and another donor is
+  tried, as those sections state. Not every draw is checked, and a building can still
+  end excluded, as ``s3.1_story_draw`` states.
 
 The report's summary holds a section ``local`` that counts what became of the local
 records (the section "The summary" of ``brails/compilers/README.rst``), and a notice
@@ -1395,29 +1402,29 @@ These limits hold:
 - A local ``BuildingType`` that names no Hazus general building type, such as
   ``RM`` or ``URM``, leaves the draw no structure type to choose. A building
   whose structure type would be drawn is then excluded as ``missing_input``
-  under ``s08_structure_type`` or ``s10_structure_type``, in each world from
+  under ``s5.1_structure_type`` or ``s5.3_structure_type``, in each world from
   which no earlier step excluded it.
 - A local ``BuildingType`` that the tables give no weight for the building's
   occupancy class and story band, such as ``MH`` on a ``RES1`` or ``W`` on a
   ``RES2``, leaves the draw no structure type where neither a within-type split nor
   a fallback gives it one, as the sections "Building types without weight on RES1"
   and "Wood at mid-rise" of ``brails/inferers/hazus_inferer_earthquake/README.rst``
-  state. The building is excluded as ``conflict`` under ``s08_structure_type`` or
-  ``s10_structure_type``, in each world from which no earlier step excluded it.
+  state. The building is excluded as ``conflict`` under ``s5.1_structure_type`` or
+  ``s5.3_structure_type``, in each world from which no earlier step excluded it.
 - A local ``StructureType`` that is not a Hazus structure type, such as
   ``W1X``, is never drawn, so no draw refuses it. Where the building holds no
-  height class, the height class operation of ``s08`` excludes it as
+  height class, the height class operation of ``s5.1`` excludes it as
   ``missing_input``, with a construction year or without. Where the building
-  also holds a local ``HeightClass``, ``s11_schema_check`` excludes it as
+  also holds a local ``HeightClass``, ``s6.1_schema_check`` excludes it as
   ``fails_schema``. Either way, it is excluded in each world from which no
   earlier step excluded it.
 - A local ``BuildingType`` that is not the building type of the building's
   structure type, a local one or one its footprint carries, excludes the
-  building as ``conflict`` under ``s14_building_type``, in each world from
+  building as ``conflict`` under ``s6.4_building_type``, in each world from
   which no earlier step excluded it.
-- A local ``PlanArea`` is written as the output's ``PlanArea``, while ``s12``
+- A local ``PlanArea`` is written as the output's ``PlanArea``, while ``s6.2``
   computes the gross area from the footprint's outline. A local ``Excluded``
-  is overwritten by ``s15``.
+  is overwritten by ``s7.1``.
 
 Housing units placed and the census count
 -----------------------------------------
@@ -1426,15 +1433,15 @@ A compilation gives a story count to every footprint it can before the unit budg
 runs, and each building can hold one housing unit per ``min_unit_area_sqft`` square
 feet of gross area, as the compilation computes it from the plan area and the story
 count. A unit count above that capacity is cut, whether NSI or a local inventory
-states it or a building copies it in ``s05_imputation``, and the occupancy class
+states it or a building copies it in ``s4.1_imputation``, and the occupancy class
 follows the units that remain. No unit count is cut on a building without a story
 count, and neither is a local count of rooms or beds or a local unit count of a use
 other than housing. On a footprint whose local record is a mobile home (``RES2``),
 a unit count the record states is one, which every capacity holds, and a larger
 unit count that NSI's points give the footprint is cut where its story count is
-drawn (``s04_unit_cut``), not where it is stated. A walking NSI point of two units or
-more, other than a ``RES2``, joins only a footprint with room for all its units, and
-stays unlinked where none within the distance cap that accepts it has room.
+drawn (``s3.2_unit_cut``), not where it is stated. A walking NSI point of two units
+or more, other than a ``RES2``, joins only a footprint with room for all its units,
+and stays unlinked where none within the distance cap that accepts it has room.
 
 Units cut, and the units of a point left unlinked, return to the census counts that
 the unit budget places. The budget places them only as far as the census count of
@@ -1455,9 +1462,9 @@ Block groups
 ``GEOID`` column, as a TIGER/Line file holds them. Without it, ``TIGERLineScraper``
 reads the block groups that intersect the footprints' bounding box from the
 TIGER/Line files of the compiler's ``block_group_vintage``, before
-``s01_footprints``. The read needs network access. The report's settings record the
+``s1.2_footprints``. The read needs network access. The report's settings record the
 release, a notice names the states read, and the report times the reading as
-``s01_block_groups``. The tables of an ACS release count the block groups of its
+``s1.2_block_groups``. The tables of an ACS release count the block groups of its
 decade's census, and a GEOID can carry over from one decade to the next with a
 changed boundary. Where the run reads both the census tables and the block groups, it
 therefore refuses a ``block_group_vintage`` whose decade differs from that of
@@ -1476,12 +1483,12 @@ the place, and the buildings around it are compiled for the sake of those inside
 where the boundary comes from. The report's settings record both, with the boundary
 as a GeoJSON geometry.
 
-Right after ``s01_footprints``, ``compile`` marks the footprints whose centroid, as
-``s01_footprints`` computes it, lies strictly inside the boundary. ``find_inside`` in
-``brails/utils/region_filter.py`` holds this rule, which ``filter_to_region`` applies
-too. A run with no footprint inside stops there with ``ValueError``. The report
-records the footprints inside, and a notice is added where ``buffer_m`` is not given
-or is less than the donor cap. Every step then runs on every footprint, and the
+Right after ``s1.2_footprints``, ``compile`` marks the footprints whose centroid, as
+``s1.2_footprints`` computes it, lies strictly inside the boundary. ``find_inside``
+in ``brails/utils/region_filter.py`` holds this rule, which ``filter_to_region``
+applies too. A run with no footprint inside stops there with ``ValueError``. The
+report records the footprints inside, and a notice is added where ``buffer_m`` is not
+given or is less than the donor cap. Every step then runs on every footprint, and the
 frozen stages and the manifest cover them all.
 
 The result's ``inventory`` holds the buildings inside the boundary, its
@@ -1577,7 +1584,7 @@ the NSI join adds, such as ``NSIOccupancyClass``, ``NSIRecords``,
 ``NSIReach`` and ``NSIGrossArea``; ``StoriesFromHeight``; and
 ``LocalGrossArea``. An extra property changes no value of a default one. A
 building's ``ReplacementCost`` divided by its ``GrossArea`` is the rate per
-square foot that ``s13_replacement_cost`` gave it, except for a building that
+square foot that ``s6.3_replacement_cost`` gave it, except for a building that
 keeps a local ``ReplacementCost``, whose rate the step computes from
 ``NSIGrossArea``.
 
@@ -1645,7 +1652,7 @@ A refused file
 ~~~~~~~~~~~~~~
 
 ``write`` refuses the GeoJSON when the log ``MISSING_DEFAULTS_LOG`` names a default
-property that a compiled building lacks in a written world (see ``s15_output``).
+property that a compiled building lacks in a written world (see ``s7.1_output``).
 After a compilation with a boundary, only the buildings inside it count, unless
 ``keep_outside`` is given. A refused call writes the summary, the exclusion rows, the
 action rows, every log the result holds and the manifest, whatever ``detailed`` says,
@@ -1660,16 +1667,16 @@ Scope
 The compiler draws structure types from the completed West Coast tables, so
 its constructor accepts only states of that region with a RES1 distribution.
 It checks the buildings against the one input schema ``DLML_DATASET``, and
-the W1 carve-out of ``s08`` applies only in ``CARVE_OUT_STATE`` under
+the W1 carve-out of ``s5.1`` applies only in ``CARVE_OUT_STATE`` under
 ``CARVE_OUT_METHOD``.
-``merge_stacked`` merges Overture footprints only; the section ``s01_footprints``
+``merge_stacked`` merges Overture footprints only; the section ``s1.2_footprints``
 states which local polygons and remainders it passes through. A local inventory
 holds one possible world. The implausible pairs of occupancy class and story count
 are those of the West Coast tables, as the section "Pair re-draw" states. Small
 footprints without a dwelling, many of them garages and sheds, stay in the compiled
 inventory and take the occupancy class of a lodging or nonresidential donor, with a
 story count they lack, and that donor's replacement cost per square foot, as the
-subsections ``s04_unit_budget`` and ``s13_replacement_cost`` state.
+subsections ``s3.3_unit_budget`` and ``s6.3_replacement_cost`` state.
 
 Pair re-draw
 ------------
@@ -1934,7 +1941,7 @@ distribution. It is ``conflict`` where the cell has one, since the asset's own
 features then rule out every structure type in it.
 
 Any other infeasible refusal at the design level check is ``undetermined``.
-The design level operation of ``s08_structure``, which runs the same inferer
+The design level operation of ``s5.1_structure``, which runs the same inferer
 outside the screen, files an infeasible refusal as ``missing_input``
 instead. The design level inferer in BRAILS never refuses an asset as
 infeasible.
@@ -1955,7 +1962,7 @@ under the world of the screen's structure type inferer. A caller with
 several worlds therefore builds a screen and a loop for each world, as the
 compiler does. With its ``report_stages`` argument, the loop files the rows
 of each of its report stages under another report stage. The compiler uses
-this argument to file the rows of ``s10`` under that step's own report
+this argument to file the rows of ``s5.3`` under that step's own report
 stages.
 
 The procedure
