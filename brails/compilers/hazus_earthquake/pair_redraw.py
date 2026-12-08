@@ -631,9 +631,11 @@ def _select_action(
         asset_id (Hashable):
             The asset's id, which the error message names.
         occupancy_code (str):
-            The source code of the occupancy class.
+            The character of the asset's source string that names the source of its
+            occupancy class, such as ``N`` for NSI.
         stories_code (str):
-            The source code of the story count.
+            The character of the asset's source string that names the source of its
+            story count.
         corroborated (bool):
             Whether the footprint height corroborates the story count.
         height_pair_implausible (bool | None):

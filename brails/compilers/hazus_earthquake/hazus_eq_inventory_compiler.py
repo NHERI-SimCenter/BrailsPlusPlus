@@ -2128,7 +2128,13 @@ def _fold_local_records(  # noqa: C901
             The key of each part that holds a local record, the record's id and its
             features, in the order of decreasing plan area of the part, then key.
         head (str | None):
-            The key of the part that heads the merged footprint.
+            The key of the merged footprint's head: the top of its stack, which
+            contains the other parts, or the copy kept of a set of copies. The head's
+            local record leads the fold, or the largest part's where the head holds
+            none. The folded record takes each feature of the leading record first,
+            except the story count, which is the largest among the records, and the
+            occupancy class, occupancy group and unit count, which come from the
+            records of the highest use: housing, then lodging, then nonresidential.
         rows (list[tuple]):
             The rows of the log ``stacked_local_fold``, which receive one row per
             local value that the folded record does not keep.
@@ -2678,7 +2684,10 @@ def _name_draw_donors(
             The donor whose values each target of s4.1 kept, per world, as
             :func:`imputation_donors_from_log` gives it.
         draw (AssetInventory):
-            The part :data:`STAGE_S3_1_STORY_DRAW`.
+            The story counts that ``s3.1_story_draw`` drew, per world, of the
+            footprints that hold an occupancy class after the budget in that world
+            and that the budget does not pass on: the part
+            :data:`STAGE_S3_1_STORY_DRAW`.
         drawn_from (Mapping[str, Sequence[object]]):
             The donor of each story count the early draw gave, per world.
         view (AssetInventory):
@@ -6036,7 +6045,9 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             before_cut (Mapping[str, str]):
-                The occupancy class before the cut of each footprint that s2.2 cut.
+                By asset id, the occupancy class of each footprint whose unit count
+                ``s2.2_nsi_join`` cut to the capacity of its gross area, as it stood
+                before the cut.
             before (_StoryCountsBeforeJoin):
                 What :meth:`_infer_story_counts` computed before the join, of which
                 this step reads the height story counts and the local heights.
@@ -6666,7 +6677,10 @@ class HazusEQInventoryCompiler:
             drawn (Mapping[str, list[int | None]]):
                 The story counts of ``s3.1_story_draw``, per world.
             cut (Mapping[str, Mapping[str, list]]):
-                The values of ``s3.2_unit_cut``, per world.
+                By asset id and feature, the unit count that ``s3.2_unit_cut`` cut to
+                the capacity of the drawn story count, and the occupancy class that
+                follows it, in each world, ``None`` in a world where the value is not
+                cut.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6898,14 +6912,19 @@ class HazusEQInventoryCompiler:
             drawn (Mapping[str, list[int | None]]):
                 The story counts of ``s3.1_story_draw``, per world.
             cut (Mapping[str, Mapping[str, list]]):
-                The values of ``s3.2_unit_cut``, by asset id and feature, per world.
+                By asset id and feature, the unit count that ``s3.2_unit_cut`` cut to
+                the capacity of the drawn story count, and the occupancy class that
+                follows it, in each world, ``None`` in a world where the value is not
+                cut.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
                 The rows of the log ``stacked_floors`` by merged footprint, as
                 :func:`~brails.utils.unit_count_rules.gross_area` takes them.
             target_ids (Sequence[str]):
-                The budget's targets.
+                The footprints without an observed occupancy class that hold no
+                claim, to which the budget may give an occupancy class and a unit
+                count.
             reached_ids (Sequence[str]):
                 The footprints with an observed occupancy class, and the claims.
             relabel (Mapping[str, str]):
@@ -7011,7 +7030,9 @@ class HazusEQInventoryCompiler:
             working (AssetInventory):
                 The world's working inventory, with its story counts.
             claims (Mapping[str, UnitClaim]):
-                The claims, by asset id.
+                By asset id, the claim of each footprint whose local record is a
+                claim, with its occupancy classes and least unit count, before this
+                world's cut to capacity.
             local (Mapping[str, Asset]):
                 The local records, by asset id.
             occupancy_source (Mapping[str, str | None]):
@@ -7840,7 +7861,10 @@ class HazusEQInventoryCompiler:
 
         Args:
             sources (_WorldSources):
-                The sources, to which the parts are added.
+                The sources after ``s4.3_pair_redraw``, which each world's merge
+                reads, and to which the structure types are added as the part
+                :data:`STAGE_S5_1_STRUCTURE` and the design levels, height classes
+                and carve-out levels as the part :data:`STAGE_S5_1_DERIVED`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``resolution``, with a ``world`` column.
             centroids (Mapping[str, list[list[float]]]):
@@ -8403,7 +8427,8 @@ class HazusEQInventoryCompiler:
             world (int):
                 The index of the world whose areas are computed.
             sources (_WorldSources):
-                The sources, whose freeze holds the view.
+                The sources of the run, from whose freeze the method reads the view
+                :data:`STAGE_S5_1_VIEW`, whose story counts are final.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
@@ -8554,7 +8579,12 @@ class HazusEQInventoryCompiler:
                 The index of the world the merged inventory holds, which the report
                 records.
             merged (AssetInventory):
-                The world's merged inventory.
+                The world's inventory merged from the sources after
+                ``s5.3_nonresidential_structure``: one asset per footprint, each
+                feature from the first source in :data:`PRECEDENCE` with a value for
+                it that is not withheld. It holds none of the values that
+                ``s6.2_gross_area``, ``s6.3_replacement_cost`` and
+                ``s6.4_building_type`` replace.
             excluded (set[str]):
                 The buildings excluded from the world, to which those the schema
                 refuses are added.
@@ -8618,7 +8648,9 @@ class HazusEQInventoryCompiler:
                 The buildings excluded from the world, to which those left without a
                 value are added.
             areas (AssetInventory):
-                The gross areas of s6.2 in the world.
+                One asset per building of the view :data:`STAGE_S5_1_VIEW`, holding
+                the gross area that ``s6.2_gross_area`` computes in the world where
+                the footprint gives one.
             report (CompilationReport):
                 The report, which receives an exclusion for each building left
                 without a value that is not yet excluded, and the step's time in the
@@ -8727,7 +8759,12 @@ class HazusEQInventoryCompiler:
             world (int):
                 The index of the world the merged inventory holds.
             merged (AssetInventory):
-                The world's merged inventory.
+                The world's inventory merged from the sources after
+                ``s5.3_nonresidential_structure``: one asset per footprint, each
+                feature from the first source in :data:`PRECEDENCE` with a value for
+                it that is not withheld. It holds none of the values that
+                ``s6.2_gross_area``, ``s6.3_replacement_cost`` and
+                ``s6.4_building_type`` replace.
             sources (_WorldSources):
                 The sources, whose local parts say which building has a local
                 building type.
@@ -8808,15 +8845,28 @@ class HazusEQInventoryCompiler:
             world (int):
                 The index of the world the merged inventory holds.
             merged (AssetInventory):
-                The world's merged inventory, changed in place.
+                The world's inventory merged from the sources after
+                ``s5.3_nonresidential_structure``: one asset per footprint, each
+                feature from the first source in :data:`PRECEDENCE` with a value for
+                it that is not withheld. It holds none of the values that
+                ``s6.2_gross_area``, ``s6.3_replacement_cost`` and
+                ``s6.4_building_type`` replace. The method writes ``Excluded`` and
+                the values of those steps into it.
             excluded (set[str]):
                 The buildings excluded from the world.
             areas (AssetInventory):
-                The gross areas of s6.2 in the world.
+                One asset per building of the view :data:`STAGE_S5_1_VIEW`, holding
+                the gross area that ``s6.2_gross_area`` computes in the world where
+                the footprint gives one.
             costs (AssetInventory):
-                The values of s6.3 in the world.
+                One asset per building of the view :data:`STAGE_S5_1_VIEW`, holding
+                the replacement cost that ``s6.3_replacement_cost`` imputes in the
+                world and its source label; a building that keeps a local value holds
+                neither.
             building_types (AssetInventory):
-                The building types of s6.4 in the world.
+                One asset per building, holding the building type that
+                ``s6.4_building_type`` derives from its structure type in the world;
+                a building with a local building type holds none.
             report (CompilationReport):
                 The report, which receives the step's time in the world.
 
