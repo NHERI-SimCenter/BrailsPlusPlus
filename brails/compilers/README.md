@@ -146,7 +146,7 @@ features it fills that the target lacks. By default it fills the occupancy class
 unit count and the story count. Its README,
 `brails/imputers/observed_donor_imputer/README.md`, states the ranking, the pick and
 the fallbacks in its sections "The distance and the nearest donors", "The pick" and
-"When no donor lies within the cap". `impute_stage` takes the observed donors as an
+"The block-group fallback". `impute_stage` takes the observed donors as an
 inventory, or reads them from a freeze as the stage its `donor_stage` argument names.
 
 The imputer's log holds one row for each draw, with the target, the world, the round,
