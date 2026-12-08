@@ -117,4 +117,4 @@ The modules
   building the construction year of a nearby residential one, with this
   interface. It takes its donors with ``select_donors`` before ``check``,
   ``draw`` and ``infer``. Described in
-  ``brails/imputers/residential_neighbor_year_sampler/README.rst``.
+  ``brails/imputers/residential_neighbor_year_sampler/README.md``.

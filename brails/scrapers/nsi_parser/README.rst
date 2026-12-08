@@ -154,7 +154,7 @@ between 0.99998 and 1.00002. The ratio of ``sqft`` to the gross area computed
 from the footprints that ``NSIFootprintJoin`` assigns NSI records to has not
 been measured.
 What these ratios mean for a value computed from a rate is in
-``brails/imputers/replacement_cost/README.rst``.
+``brails/imputers/replacement_cost/README.md``.
 
 Of the 2,243,922 records of the NSI 2026 Base for the nine San Francisco Bay
 Area counties, every record holds a ``fullrep`` and a ``sqft``, and both are

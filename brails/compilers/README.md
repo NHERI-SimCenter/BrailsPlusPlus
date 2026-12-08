@@ -144,7 +144,7 @@ whose values were observed. For each target and world, it ranks the donors near 
 target that match it and picks one. From that one donor it copies each of the
 features it fills that the target lacks. By default it fills the occupancy class, the
 unit count and the story count. Its README,
-`brails/imputers/observed_donor_imputer/README.rst`, states the ranking, the pick and
+`brails/imputers/observed_donor_imputer/README.md`, states the ranking, the pick and
 the fallbacks in its sections "The distance and the nearest donors", "The pick" and
 "When no donor lies within the cap". `impute_stage` takes the observed donors as an
 inventory, or reads them from a freeze as the stage its `donor_stage` argument names.

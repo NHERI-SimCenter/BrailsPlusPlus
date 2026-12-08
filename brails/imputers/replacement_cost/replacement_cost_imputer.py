@@ -105,7 +105,7 @@ DONOR_STAGE = 'imputation_donors'
 # Source codes of a value that gives a rate over its GrossArea: local, NSI and
 # derived. A derived value is the sum of the values of several NSI records of one
 # footprint, and it is also the code this imputer writes for a value from a
-# building's own rate. README.rst beside this module, "The value and the rate".
+# building's own rate. README.md beside this module, "The value and the rate".
 RATE_VALUE_CODES = (
     SOURCE_CODES['local'],
     SOURCE_CODES['nsi'],
@@ -113,7 +113,7 @@ RATE_VALUE_CODES = (
 )
 
 # Source codes a candidate's occupancy class may carry in the same-class neighbor
-# draw: local, footprint, NSI or derived, never imputed or drawn. README.rst beside
+# draw: local, footprint, NSI or derived, never imputed or drawn. README.md beside
 # this module, "Scope".
 NEIGHBOR_CLASS_CODES = tuple(
     SOURCE_CODES[label] for label in ('local', 'footprint', 'nsi', 'derived')
@@ -133,7 +133,7 @@ OUTCOME_NO_CLASS = 'no_class'
 
 # Source code of a building's value by its outcome: local where the value is kept,
 # derived for the building's own rate, imputed for another building's. An outcome not
-# listed gives no value. README.rst beside this module, "Procedure".
+# listed gives no value. README.md beside this module, "Procedure".
 OUTCOME_VALUE_CODES = MappingProxyType(
     {
         OUTCOME_LOCAL_VALUE: SOURCE_CODES['local'],
@@ -299,7 +299,7 @@ class ReplacementCostImputer(Imputation):
         self.source_string_key = source_string_key
         self.source_features = source_features
         self.seed = secrets.randbits(64) if seed is None else int(seed)
-        # The defaults of the draw's five options: README.rst beside this module,
+        # The defaults of the draw's five options: README.md beside this module,
         # "Scope".
         self.k = k
         self.cap_m = cap_m

@@ -59,10 +59,10 @@ the benchmarks against which some of them were calibrated:
   [ACS unit budget](brails/inferers/acs_unit_budget/README.rst),
   [ACS year-built sampler](brails/inferers/acs_year_built_sampler/README.rst),
   [Hazus earthquake inventory tables](brails/inferers/hazus_inferer_earthquake/README.rst).
-- Imputers: [overview](brails/imputers/README.rst),
-  [observed-donor imputer](brails/imputers/observed_donor_imputer/README.rst),
-  [replacement cost imputer](brails/imputers/replacement_cost/README.rst),
-  [residential neighbor year sampler](brails/imputers/residential_neighbor_year_sampler/README.rst).
+- Imputers: [overview](brails/imputers/README.md),
+  [observed-donor imputer](brails/imputers/observed_donor_imputer/README.md),
+  [replacement cost imputer](brails/imputers/replacement_cost/README.md),
+  [residential neighbor year sampler](brails/imputers/residential_neighbor_year_sampler/README.md).
 
 ## How is the repo laid out?
 

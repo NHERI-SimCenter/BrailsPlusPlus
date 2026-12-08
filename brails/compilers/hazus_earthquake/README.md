@@ -793,7 +793,7 @@ from the world and has no year, where the building's occupancy class is missing 
 not one of the residential occupancy classes. `ResidentialNeighborYearSampler`, with
 the `k` and `cap_m` of the imputer of `s4.1`, copies to each such building the year
 of a nearby residential building that holds one in that world, as
-`brails/imputers/residential_neighbor_year_sampler/README.rst` states. Its picks are
+`brails/imputers/residential_neighbor_year_sampler/README.md` states. Its picks are
 the log `neighbor_year`. The years are frozen, over the worlds, as
 `s5.2_nonresidential_year`, a part of the `imputed` source.
 
@@ -881,7 +881,7 @@ excluded buildings included. `ReplacementCostImputer` takes the `k`, `cap_m` and
 distance weights of the imputer of `s4.1`. It reads the world's realization of
 `s5.1_view` and the donors of `s4.1_donors`. It computes each building's replacement
 cost as a rate per square foot times its gross area of `s6.2_gross_area` in the
-world, as `brails/imputers/replacement_cost/README.rst` states. A building takes its
+world, as `brails/imputers/replacement_cost/README.md` states. A building takes its
 own rate where it has one. Otherwise it takes the rate of the donor that
 `s4.1_donors` names in the world: the donor of the story count where the building
 kept the story count of `s3.1_story_draw` and that donor's occupancy class is of the
