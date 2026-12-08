@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [5.0.0] - 2026-11-20
+## [5.0.0] - 2026-12-08
 
 This release adds a compiler for Hazus earthquake inventories. The compiler builds
 the building inventory that a Hazus earthquake assessment reads, over several
@@ -408,6 +408,25 @@ compiler runs. The README beside each module describes that module in full.
 - **`OvertureMapsFootprintScraper.get_footprints` and `KnnImputer` no longer print a
   `Pandas4Warning` under pandas 3.1 or later.** They no longer pass `inplace=True` to
   pandas, which pandas 3.1 deprecates.
+
+---
+
+## [4.3.1] - 2026-10-12
+
+### Changed
+- **`NSI_Parser` gives its assets the `type` `'building'`**, in lower case. It gave
+  them `'Building'` before.
+- **The example `brails_eq_building_inventory_creation.ipynb` adjusts its inventory
+  for Pelicun.** It replaces the occupancy classes `RES3A` to `RES3F` with `RES3`. It
+  sets the `DesignLevel` of buildings of the `S5`, `C3` and `URM` structure types to
+  `Low-Code` unless it is `Pre-Code`. It also sets the `HeightClass` of `RM1` and
+  `URM` buildings to `Mid-Rise` unless it is `Low-Rise` or `Mid-Rise`.
+
+### Fixed
+- **`OvertureMapsScraper.fetch_release_names` reads Overture's release catalog**, the
+  SpatioTemporal Asset Catalog (STAC) at `OVERTURE_RELEASES_URL`, because the YAML
+  list of releases it read is no longer available. It returns the latest release
+  first, and `OvertureMapsFootprintScraper` reads that release when none is given.
 
 ---
 
