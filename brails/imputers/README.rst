@@ -7,7 +7,7 @@ listed below, the words their pages use, and where each is described in full.
 These are the imputers that the classes of ``brails.compilers`` use. The other
 imputer in this folder, ``KnnImputer``, has an interface of its own, which this
 page does not describe. Possible worlds, frozen stages and donors are
-introduced in the section "Concepts" of ``brails/compilers/README.rst``.
+introduced in the section "Concepts" of ``brails/compilers/README.md``.
 
 The interface
 -------------
@@ -33,7 +33,7 @@ as donors there.
 
 A stage run serves several possible worlds and draws each with that
 world's index ("Possible worlds" under "Concepts" in
-``brails/compilers/README.rst``). An imputer constructed without a seed
+``brails/compilers/README.md``). An imputer constructed without a seed
 draws one and records it as ``seed``.
 
 The log has a row for each building and world the imputer handled, and
@@ -47,7 +47,7 @@ Shared words
 ------------
 
 Target, donor and observed donor are defined under "Donors" in the section
-"Concepts" of ``brails/compilers/README.rst``. A *purpose label* names the kind
+"Concepts" of ``brails/compilers/README.md``. A *purpose label* names the kind
 of random choice a uniform random number serves, so that two choices about one
 building in one world use different numbers. The *block group* is the census
 block group a building lies in, read from ``BLOCK_GROUP_KEY``, where a target

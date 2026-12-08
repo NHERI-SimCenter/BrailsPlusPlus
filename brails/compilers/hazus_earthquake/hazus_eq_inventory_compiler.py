@@ -358,7 +358,7 @@ LOCAL_PROVIDER = 'local'
 REMAINDER_EDIT = 'remainder_of_cut_outline'
 
 # The properties a written building holds besides its id and its geometry, unless
-# write is asked for more. Their choice is described in README.rst.
+# write is asked for more. Their choice is described in README.md.
 DEFAULT_PROPERTIES = (
     OCCUPANCY_KEY,
     UNITS_KEY,
@@ -631,7 +631,7 @@ _NSI_ABOVE_MAX_REASON = (
 _PLAIN_DECIMAL = re.compile(r'[0-9]+(?:\.[0-9]+)?')
 
 # The settings the compiler gives ObservedDonorImputer, which imputer_options
-# override key by key. Their origin is described in README.rst.
+# override key by key. Their origin is described in README.md.
 DEFAULT_IMPUTER_OPTIONS: Mapping[str, object] = MappingProxyType(
     {'k': 10, 'location_scale_m': 500.0, 'area_weight': 2.0}
 )

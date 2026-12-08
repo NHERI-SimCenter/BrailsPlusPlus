@@ -58,7 +58,7 @@ B25034 bins of year built, and B25127 sets how the years of each size class
 spread over the tract's six coarse bins. The fit splits each coarse bin by the
 B25034 shares and then adjusts the size-class distributions, weighted by the
 block group's units of each size class, toward those shares. The section
-"Concepts" of ``brails/compilers/README.rst`` describes the world a fit reads
+"Concepts" of ``brails/compilers/README.md`` describes the world a fit reads
 and the keyed random numbers of a draw under "Possible worlds".
 
 ``fit`` reads one world's inventory and sums, for each block group among its

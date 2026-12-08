@@ -41,9 +41,9 @@ README states the limits.
 
 Two notebooks in `examples/hazus_eq_compiler/` show how to compile an inventory and
 how to prepare one for R2D. The compiler is documented in README files beside the code. Start with
-[`brails/compilers/README.rst`](brails/compilers/README.rst), which defines the terms
+[`brails/compilers/README.md`](brails/compilers/README.md), which defines the terms
 the other pages share, such as possible worlds and frozen stages, then
-[`brails/compilers/hazus_earthquake/README.rst`](brails/compilers/hazus_earthquake/README.rst),
+[`brails/compilers/hazus_earthquake/README.md`](brails/compilers/hazus_earthquake/README.md),
 which states what the compiler produces and from which inputs, the run step by step,
 and the file it writes. Each main step of the compiler has a page of its own, which
 states what the step does, how, and where its packaged values come from, including

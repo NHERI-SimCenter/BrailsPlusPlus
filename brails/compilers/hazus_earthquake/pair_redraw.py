@@ -127,7 +127,7 @@ _LOCAL_CODES = tuple(SOURCE_CODES[label] for label in FIXED_SOURCES)
 _NSI_CODE = SOURCE_CODES['nsi']
 _IMPUTED_CODE = SOURCE_CODES['imputed']
 _DERIVED_CODE = SOURCE_CODES['derived']
-# The source codes the action table covers: README.rst beside this module, "The
+# The source codes the action table covers: README.md beside this module, "The
 # action table".
 _CLASS_CODES = (_NSI_CODE, *_LOCAL_CODES, _IMPUTED_CODE)
 _STORY_CODES = (_NSI_CODE, _DERIVED_CODE, *_LOCAL_CODES, _IMPUTED_CODE)
@@ -658,7 +658,7 @@ def _select_action(
         msg = (
             f'Asset {asset_id!r} has an implausible pair with class code '
             f'{occupancy_code!r} and story count code {stories_code!r}, which '
-            'the action table in brails/compilers/hazus_earthquake/README.rst '
+            'the action table in brails/compilers/hazus_earthquake/README.md '
             'does not cover.'
         )
         raise ValueError(msg)

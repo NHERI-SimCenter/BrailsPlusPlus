@@ -54,7 +54,7 @@ a neighbor's rate and whose footprint encloses no area gets no value either.
 ``ReplacementCost`` in its source string, the feature ``SourceString``, as one
 of the codes of ``SOURCE_CODES``, or ``SOURCE_CODE_NONE`` where no source
 holds a value ("The source string" under "Concepts" in
-``brails/compilers/README.rst``). This imputer reads the codes of the value
+``brails/compilers/README.md``). This imputer reads the codes of the value
 and of the occupancy class, and writes the value's code by
 ``OUTCOME_VALUE_CODES``, as the Procedure states. A building has a rate of its
 own where the code of its ``ReplacementCost`` is among ``RATE_VALUE_CODES``
@@ -104,7 +104,7 @@ building of the same occupancy class, and multiplies that rate by the
 building's gross area, which is computed from the footprint unless the
 caller names a feature that holds it. A local value is kept, and a building
 without a rate or without a gross area gets no value. The section
-"Concepts" of ``brails/compilers/README.rst`` describes possible worlds,
+"Concepts" of ``brails/compilers/README.md`` describes possible worlds,
 frozen stages and donors under "Possible worlds", "Stages and freezing", and
 "Donors".
 
@@ -168,7 +168,7 @@ that imputer's distance, pick and block-group fallback, which
 ``ObservedDonorImputer``: ``OUTCOME_DONOR`` or ``OUTCOME_FEWER_THAN_K`` within
 the cap, ``OUTCOME_BLOCK_GROUP`` from the block group, and ``OUTCOME_NO_DONOR``
 without either. Each pick's random number is keyed as the section "Possible
-worlds" under "Concepts" of ``brails/compilers/README.rst`` describes, with a
+worlds" under "Concepts" of ``brails/compilers/README.md`` describes, with a
 purpose label that keeps it apart from every other draw,
 ``same_class_neighbor:observed_donor`` or
 ``same_class_neighbor:observed_donor_fallback``, which

@@ -21,7 +21,7 @@ compiler runs. The README beside each module describes that module in full.
   read. The log `join_unlinked` gives the `OccupancyClass` and `NumberOfUnits` of
   each point left unlinked, and `join_branch_counts` counts these points by reason. A
   local inventory takes precedence over every other source. `compile` returns a
-  `CompilationResult`, and `brails/compilers/hazus_earthquake/README.rst` states the
+  `CompilationResult`, and `brails/compilers/hazus_earthquake/README.md` states the
   run step by step. Where the inputs leave the block groups, the ACS tables or the
   mobile-home parks as `None`, the compiler reads them: the block groups from the
   TIGER/Line files, the ACS tables from the Census Data API and the parks from HIFLD.

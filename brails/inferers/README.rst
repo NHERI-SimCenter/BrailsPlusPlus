@@ -8,7 +8,7 @@ pages use, and where each is described in full. These are the inferers that the
 classes of ``brails.compilers`` use. Other inferers in this folder, such as
 ``HazusInfererWind`` and ``HazusInfererFlood``, have interfaces of their own,
 which this page does not describe. Possible worlds and the keyed random numbers
-are introduced in the section "Concepts" of ``brails/compilers/README.rst``.
+are introduced in the section "Concepts" of ``brails/compilers/README.md``.
 
 The interface
 -------------
@@ -75,7 +75,7 @@ Draws
 ~~~~~
 
 An inferer that draws keys its random numbers as the section "Possible worlds"
-under "Concepts" of ``brails/compilers/README.rst`` describes. ``draw`` takes
+under "Concepts" of ``brails/compilers/README.md`` describes. ``draw`` takes
 the caller's attempt number as ``iteration``, and distinct iterations draw
 independently for the same asset. An inferer that draws for one world takes
 that world when it is constructed.

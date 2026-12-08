@@ -12,7 +12,7 @@ log columns in ``donor_records.py``. This page states what the imputer does,
 the method in the order the code runs it, where its defaults come from and its
 scope. The docstrings state what a caller passes and receives. Possible worlds,
 frozen stages and donors are introduced in the section "Concepts" of
-``brails/compilers/README.rst``.
+``brails/compilers/README.md``.
 
 What the imputer does
 ---------------------
@@ -30,7 +30,7 @@ census block group.
 short form on one inventory, whose buildings serve as both targets and
 donors. ``draw`` makes the pick for one building in one world, which other
 components use: the pair re-draw (described in
-``brails/compilers/hazus_earthquake/README.rst``), the residential neighbor
+``brails/compilers/hazus_earthquake/README.md``), the residential neighbor
 year sampler and the replacement cost imputer's same-class neighbor draw,
 which draws a nearby building of the same occupancy class.
 ``imputation_donors_from_log`` reads which donor each target kept.

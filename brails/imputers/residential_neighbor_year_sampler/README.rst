@@ -33,7 +33,7 @@ residential buildings of one world of a frozen stage that hold a year. Each
 building draws one of its nearest donors, with weights that fall with
 distance, or a donor of its block group where none lies within the cap, and
 takes that donor's year. The section "Concepts" of
-``brails/compilers/README.rst`` describes these terms under "Possible
+``brails/compilers/README.md`` describes these terms under "Possible
 worlds", "Stages and freezing", and "Donors".
 
 ``select_donors`` reads one world of a frozen stage: the world the sampler
@@ -74,7 +74,7 @@ block-group pick are the draw of ``ObservedDonorImputer``, run with the
 building's status given as residential. The draw then matches the residential
 donors; on its own occupancy class, which lies outside the residential
 occupancy classes, it would match none. The pick's uniform is keyed as the
-section "Possible worlds" under "Concepts" of ``brails/compilers/README.rst``
+section "Possible worlds" under "Concepts" of ``brails/compilers/README.md``
 describes, by the building's id among other keys, so a building's draw depends
 on no other building's. Its purpose label is ``PURPOSE_DONOR`` or, in the block
 group, ``PURPOSE_FALLBACK`` of the observed-donor imputer, with
