@@ -26,9 +26,15 @@ compiler runs. The README beside each module describes that module in full.
   mobile-home parks as `None`, the compiler reads them: the block groups from the
   TIGER/Line files, the ACS tables from the Census Data API and the parks from HIFLD.
   `seismic_zone`, the 1997 UBC zone of the study area, is required. The compiler
-  draws structure types from the West Coast tables of Hazus. It therefore accepts
-  only states of that region, within the limits that the section "Scope" of its
-  README states. Unless the compiler or the inputs name the state, the compiler takes
+  draws structure types from the completed tables of the study area's Hazus region.
+  It accepts every state, the District of Columbia, Puerto Rico and the U.S. Virgin
+  Islands, within the limits that the section "Scope" of its README states. No
+  compilation completes in Puerto Rico or the U.S. Virgin Islands: the NSI service
+  returns no points there, and the American Community Survey does not cover the U.S.
+  Virgin Islands. It is benchmarked against the local inventories of the San
+  Francisco Bay Area, California, and of Clatsop County, Oregon; everywhere else, the
+  rest of the West Coast region included, it is not
+  benchmarked. Unless the compiler or the inputs name the state, the compiler takes
   it from the block groups. In that case, it refuses inputs whose block groups lie in
   two states. With `merge_stacked`, the compiler first merges the stacked Overture
   footprints of one building, and the gross area of a merged footprint counts each
@@ -178,8 +184,9 @@ compiler runs. The README beside each module describes that module in full.
   weights come from its 6.0 edition, the only one that prints them. BRAILS cites the
   7.0 edition for the within-type splits, whose tables equal those of 6.1, and 6.1 or
   7.0 for its other tables, as each getter's docstring states. The tables do not
-  print 71 West Coast mid-rise and high-rise cells, and `complete_tables=True` fills
-  them. Where a printed West Coast row gives a building type no weight,
+  print 71 West Coast, 26 Mid-West and 26 East Coast mid-rise and high-rise cells,
+  and `complete_tables=True` fills them.
+  Where a printed West Coast row gives a building type no weight,
   `HazusEQStructureTypeInferer` draws from the within-type split of that building
   type, where `get_hazus_within_type_splits` holds one, whatever the
   source of the building type. A compilation without a local inventory therefore
@@ -197,11 +204,13 @@ compiler runs. The README beside each module describes that module in full.
   for steel on `GOV2` at low-rise for 1950 to 1970. `yields_structure_type` says
   whether an occupancy class, a story count and a building type leave a structure
   type to draw, with a year and a design level where given, and with the fallbacks
-  under `trusted_building_type=True`. A state is given by its full name.
+  under `trusted_building_type=True` on the West Coast. A state is given by its full
+  name.
 - **A structure type for a building type the tables give no weight.**
   `HazusEQStructureTypeInferer` takes `trusted_building_type_assets`, the ids of the
-  assets whose building type the caller trusts. These assets draw from
-  `STRUCTURE_TYPE_FALLBACKS`. On the West Coast, whose tables give building type S no
+  assets whose building type the caller trusts. On the West Coast these assets draw
+  from `STRUCTURE_TYPE_FALLBACKS`, and in the Mid-West and East Coast regions no
+  fallback applies. On the West Coast, whose tables give building type S no
   weight on `RES1`, a trusted `RES1` of building type S draws `S3` or `S5` with equal
   weight at Pre-Code and `S3` at later design levels. A trusted asset of building
   type W at mid-rise draws the wood structure type of the low-rise cell of its

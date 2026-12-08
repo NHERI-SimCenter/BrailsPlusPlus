@@ -576,7 +576,12 @@ class TestFromPlace:
         ('change', 'options', 'match'),
         [
             ('nevada', {}, 'in each of California and Nevada, and a compilation'),
-            ('texas', {}, 'West Coast region group, not Texas'),
+            ('guam', {}, 'RES1 tables holds a row for Guam'),
+            (
+                'mariana',
+                {},
+                'RES1 tables holds a row for Northern Mariana Islands',
+            ),
             (
                 'texas and nevada',
                 {},
@@ -606,6 +611,13 @@ class TestFromPlace:
             )
         if change and 'texas' in change:
             services.states['06'] = ('Texas', services.states['06'][1])
+        if change == 'guam':
+            services.states['06'] = ('Guam', services.states['06'][1])
+        if change == 'mariana':
+            services.states['06'] = (
+                'Commonwealth of the Northern Mariana Islands',
+                services.states['06'][1],
+            )
         if change == 'nowhere':
             services.states['06'] = (
                 'California',

@@ -211,11 +211,9 @@ from brails.inferers.hazus_inferer_earthquake.hazus_eq_structure_type_inferer im
     HazusEQStructureTypeInferer,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
-    WEST_COAST,
     get_hazus_base_replacement_cost,
     get_hazus_general_type_membership,
     get_hazus_height_classes_by_type,
-    get_hazus_state_region_mapping,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     is_implausible,
@@ -582,6 +580,15 @@ CARVE_OUT_METHOD = '5.1'
 # The design level method a compiler applies by default.
 DEFAULT_DESIGN_LEVEL_METHOD = '5.1'
 
+# The census names of the territories that the Hazus region table names otherwise,
+# with the table's names, under which the inferers receive them.
+_HAZUS_STATE_NAMES: Mapping[str, str] = MappingProxyType(
+    {
+        'Commonwealth of the Northern Mariana Islands': 'Northern Mariana Islands',
+        'United States Virgin Islands': 'U.S. Virgin Islands',
+    }
+)
+
 # The NSI join's distance cap in meters that a compiler applies by default.
 DEFAULT_JOIN_CAP_M = 15.0
 
@@ -794,8 +801,9 @@ class CompilerInputs(NamedTuple):
             Where ``boundary`` comes from, such as the provider and the GEOID of a
             census place, which the report records. Read only with ``boundary``.
         state (str | None):
-            The full name of the study area's state, which a compiler built without a
-            state applies. ``None``, the default, leaves the state to the compiler.
+            The full name of the study area's state, as the census names it, which a
+            compiler built without a state applies. ``None``, the default, leaves
+            the state to the compiler.
         merge_stacked (bool):
             Whether a compiler built without ``merge_stacked`` merges the stacked
             footprints. Defaults to ``False``.
@@ -3223,13 +3231,14 @@ def _check_state(
     state: str, seismic_zone: str | None, design_level_method: str, seed: int
 ) -> None:
     """
-    Raise if the compiler refuses the state or an inferer the state or zone.
+    Raise if the inferers a compilation builds would refuse the state or zone.
 
     The inferers are built only for the check. Each world builds its own.
 
     Args:
         state (str):
-            The full state name the compilation applies.
+            The full state name the compilation applies, as the census or the Hazus
+            region table names it.
         seismic_zone (str | None):
             The 1997 UBC seismic zone it applies, or ``None`` to check the state
             alone.
@@ -3240,24 +3249,20 @@ def _check_state(
 
     Raises:
         ValueError:
-            If the state is outside the West Coast region group, if
-            :class:`HazusEQStructureTypeInferer` refuses the state with its
-            completed tables, or if :class:`HazusEQDesignLevelInferer` refuses the
-            state, the zone or the method.
+            If :class:`HazusEQStructureTypeInferer` refuses the state with its
+            completed tables (a name the Hazus region table does not hold, or a
+            state without a RES1 row in every era of its region's tables), or if
+            :class:`HazusEQDesignLevelInferer` refuses the state, the zone or the
+            method.
         NotImplementedError:
             If the design level method is not implemented.
     """
-    group = get_hazus_state_region_mapping().get(state, {}).get('RegionGroup')
-    if group not in (None, WEST_COAST):
-        raise ValueError(
-            'The compiler draws structure types only for the states of the Hazus '
-            f'West Coast region group, not {state}.'
-        )
+    state = _HAZUS_STATE_NAMES.get(state, state)
     try:
         HazusEQStructureTypeInferer(state, seed=seed, complete_tables=True)
     except ValueError as error:
         raise ValueError(
-            f'The compiler cannot draw structure types for {state}: {error}'
+            f'The compiler cannot draw structure types for {state}. {error}'
         ) from error
     if seismic_zone is not None:
         HazusEQDesignLevelInferer(design_level_method, state, seismic_zone)
@@ -3292,8 +3297,8 @@ def _study_area_state(
     names = {code: name for code, _, name in STATES}
     if inputs.state is not None and inputs.state not in names.values():
         msg = (
-            'CompilerInputs.state must be a full state name, as in '
-            f"'California', not {inputs.state!r}."
+            'CompilerInputs.state must be a full state name as the census names '
+            f"it, as in 'California', not {inputs.state!r}."
         )
         raise ValueError(msg)
     if inputs.block_groups is None or inputs.block_groups.empty:
@@ -3381,8 +3386,9 @@ class HazusEQInventoryCompiler:
                 :data:`DEFAULT_N_WORLDS`.
             state (str, optional):
                 The full state name, as in ``'California'``, which every inferer that
-                takes a state receives. The compiler accepts a state of the Hazus
-                West Coast region group only, and one with a RES1 distribution.
+                takes a state receives, under the Hazus region table's name where
+                the census names a territory otherwise. The compiler accepts a state
+                with a RES1 row in every era of its Hazus region's tables.
                 ``None``, the default, applies the state of the
                 study area, which :meth:`compile` infers.
             seismic_zone (str):
@@ -3450,9 +3456,9 @@ class HazusEQInventoryCompiler:
                 its class does not take or that the compiler sets.
             ValueError:
                 If ``n_worlds`` is below 1; if ``local_overlap_share`` is below 0 or
-                not below ``COPY_IOU``; if the state is outside the West Coast
-                region group, or :class:`HazusEQStructureTypeInferer` refuses it
-                with its completed tables (a state without a RES1 distribution);
+                not below ``COPY_IOU``; if :class:`HazusEQStructureTypeInferer`
+                refuses the state with its completed tables (a name the Hazus region
+                table does not hold, or a state without a RES1 row in every era);
                 if the zone or the
                 method is refused by :class:`HazusEQDesignLevelInferer`; if
                 ``imputer_options`` holds ``n_batches``; if ``min_unit_area_sqft`` is
@@ -4395,7 +4401,8 @@ class HazusEQInventoryCompiler:
 
         Returns:
             tuple[str, str]:
-                The full state name and the 1997 UBC seismic zone.
+                The full state name, as the Hazus region table names it, and the 1997
+                UBC seismic zone.
 
         Raises:
             ValueError:
@@ -4403,7 +4410,10 @@ class HazusEQInventoryCompiler:
                 a compiler built without a state, if the inferers refuse ``named``
                 with the zone.
         """
-        if self.state is not None and named != self.state:
+        state = _HAZUS_STATE_NAMES.get(named, named)
+        if self.state is not None and state != _HAZUS_STATE_NAMES.get(
+            self.state, self.state
+        ):
             msg = (
                 f'The compiler was built for {self.state} and the study area is in '
                 f'{named}. Build the compiler without a state, and it takes the '
@@ -4413,9 +4423,9 @@ class HazusEQInventoryCompiler:
         # The constructor checked the compiler's state with the zone.
         if self.state is None:
             _check_state(
-                named, self.seismic_zone, self.design_level_method, self.seed
+                state, self.seismic_zone, self.design_level_method, self.seed
             )
-        return named, self.seismic_zone
+        return state, self.seismic_zone
 
     def _join_local(  # noqa: C901
         self,
@@ -5649,7 +5659,17 @@ class HazusEQInventoryCompiler:
             dict[str, str]:
                 By asset id, the occupancy class of each footprint whose unit count
                 or occupancy class the step cut, as it was before the cut.
+
+        Raises:
+            ValueError:
+                If the inputs hold no NSI point, as where NSI holds no building.
         """
+        if not inputs.nsi_points.inventory:
+            msg = (
+                'The inputs hold no NSI point, so no footprint can be joined with '
+                'an NSI record. NSI may hold no building in the area read.'
+            )
+            raise ValueError(msg)
         # The copy shares every point whose story count stays as given.
         points = copy(inputs.nsi_points)
         points.inventory = dict(points.inventory)

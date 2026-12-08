@@ -50,7 +50,13 @@ from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
     CompilerInputs,
     HazusEQInventoryCompiler,
 )
-from brails.constants import YEAR_BUILT_KEY
+from brails.constants import (
+    BUILDING_TYPE_KEY,
+    OCCUPANCY_KEY,
+    STORIES_KEY,
+    STRUCTURE_TYPE_KEY,
+    YEAR_BUILT_KEY,
+)
 from brails.inferers.acs_unit_budget.acs_unit_budget import (
     GAP_BIN_WITHOUT_BUILDING,
     GAP_COLUMNS,
@@ -58,6 +64,13 @@ from brails.inferers.acs_unit_budget.acs_unit_budget import (
     GAP_UNITS_CLIPPED,
     GAP_UNITS_OVER_CAPACITY,
     ACSUnitBudget,
+)
+from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
+    get_hazus_occ_type_mapping,
+)
+from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
+    get_completed_weights,
+    get_fill_routes,
 )
 from brails.types.asset_inventory import AssetInventory
 from tests.compilers.hazus_earthquake.compiler_fixtures import (
@@ -479,18 +492,18 @@ def test_state_and_zone_accepted_where_their_table_holds_them(
 ) -> None:
     """A state and zone are accepted where their design level table holds them."""
     # California's design level table holds zones 3 and 4, that of other states zones
-    # 0 to 4; Texas draws structure types from tables the compiler refuses. A
-    # compiler without a state takes California from the block groups.
+    # 0 to 4. A compiler without a state takes California from the block groups.
     accepted = {
         None: {'3', '4'},
         'California': {'3', '4'},
         'Oregon': {'0', '1', '2A', '2B', '3', '4'},
-        'Texas': set(),
+        'Texas': {'0', '1', '2A', '2B', '3', '4'},
     }[state]
     arguments = {} if state is None else {'state': state}
-    area = in_state(study_area, '41') if state == 'Oregon' else study_area
+    code = {'Oregon': '41', 'Texas': '48'}.get(state)
+    area = study_area if code is None else in_state(study_area, code)
     if zone not in accepted:
-        with pytest.raises(ValueError, match=r'zone|structure types'):
+        with pytest.raises(ValueError, match='zone'):
             HazusEQInventoryCompiler(
                 seed=SEED, n_worlds=1, seismic_zone=zone, **arguments
             ).compile(area)
@@ -507,6 +520,137 @@ def test_state_and_zone_accepted_where_their_table_holds_them(
         state or 'California',
         zone,
     )
+
+
+# A study area of each region outside the West Coast and the zone it is compiled at.
+OUTSIDE_THE_WEST = [
+    ('05', 'Arkansas', '3', 'Mid-West'),
+    ('25', 'Massachusetts', '2A', 'East Coast'),
+]
+
+
+def _outside_the_west(code: str) -> CompilerInputs:
+    """
+    Return the study area moved to a state outside the West Coast, with changes.
+
+    The NSI point of ``c05`` gives a one-story wood COM10, whose low-rise cell gives
+    wood weight only in the within-type splits of the Mid-West and East Coast. The
+    NSI point of ``h01`` and the local record of ``h04`` give a steel RES1.
+
+    Args:
+        code (str):
+            The two-digit code of the state.
+
+    Returns:
+        CompilerInputs:
+            The changed study area.
+    """
+    inputs = build_inputs()
+    inputs.nsi_points.inventory[28].features.update(
+        {OCCUPANCY_KEY: 'COM10', BUILDING_TYPE_KEY: 'W', STORIES_KEY: 1}
+    )
+    inputs.nsi_points.inventory[1].features[BUILDING_TYPE_KEY] = 'S'
+    inputs.local.inventory['h04'].features[BUILDING_TYPE_KEY] = 'S'
+    return in_state(inputs, code)
+
+
+@pytest.mark.parametrize(('code', 'state', 'zone', 'region'), OUTSIDE_THE_WEST)
+def test_study_area_outside_the_west_coast_draws_from_its_region(
+    code: str, state: str, zone: str, region: str
+) -> None:
+    """A wood COM10 draws W2, and a five-story school draws from the filled cell."""
+    result = HazusEQInventoryCompiler(
+        seed=SEED,
+        n_worlds=2,
+        projected_crs=METRIC_CRS,
+        seismic_zone=zone,
+    ).compile(_outside_the_west(code))
+    settings = result.report.summary()['settings']
+    assert (settings['state'], settings['seismic_zone']) == (state, zone)
+    inventory = result.inventory.inventory
+    # The West Coast gives a wood COM10 no structure type, so NSI's W would be
+    # withheld and the building would draw a type of another building type.
+    assert inventory['c05'].features[STRUCTURE_TYPE_KEY] == 'W2'
+    assert ('EDU1', 'mid_rise', '') in get_fill_routes(region)
+    types = get_hazus_occ_type_mapping()[0][region]['mid_rise']
+    row = get_completed_weights(region)['EDU1']['mid_rise']
+    drawn = inventory['c02'].features[STRUCTURE_TYPE_KEY]
+    assert set(drawn if isinstance(drawn, list) else [drawn]) <= {
+        name for name, weight in zip(types, row) if weight > 0
+    }
+
+
+@pytest.mark.parametrize(('code', 'state', 'zone', 'region'), OUTSIDE_THE_WEST)
+def test_steel_home_outside_the_west_coast_is_withheld_from_nsi_excluded_if_local(
+    code: str, state: str, zone: str, region: str
+) -> None:
+    """NSI's steel type of a home is withheld; a local one excludes the home."""
+    result = HazusEQInventoryCompiler(
+        seed=SEED,
+        n_worlds=2,
+        projected_crs=METRIC_CRS,
+        seismic_zone=zone,
+    ).compile(_outside_the_west(code))
+    assert result.report.summary()['settings']['state'] == state
+    records = result.report.records
+    withheld = records[
+        (records['asset_id'] == 'h01') & (records['action'] == 'withheld')
+    ]
+    assert sorted(withheld['world']) == [0, 1]
+    assert set(zip(withheld['feature'], withheld['old'], withheld['source'])) == {
+        (BUILDING_TYPE_KEY, 'S', 'nsi')
+    }
+    drawn = result.inventory.inventory['h01'].features[STRUCTURE_TYPE_KEY]
+    region_types = get_hazus_occ_type_mapping()[0][region]['RES1']
+    assert set(drawn if isinstance(drawn, list) else [drawn]) <= set(region_types)
+    exclusions = result.report.exclusions
+    excluded = exclusions[exclusions['asset_id'].isin(['h01', 'h04'])]
+    assert sorted(zip(excluded['asset_id'], excluded['world'])) == [
+        ('h04', 0),
+        ('h04', 1),
+    ]
+    assert set(excluded['stage']) == {'s5.1_structure_type'}
+    assert set(excluded['category']) == {'conflict'}
+
+
+@pytest.mark.parametrize(
+    'state', [None, 'U.S. Virgin Islands', 'United States Virgin Islands']
+)
+def test_study_area_in_the_virgin_islands_compiles(
+    study_area: CompilerInputs, state: str | None
+) -> None:
+    """Either name of the Virgin Islands passes the state check with given tables."""
+    result = HazusEQInventoryCompiler(
+        seed=SEED,
+        n_worlds=1,
+        projected_crs=METRIC_CRS,
+        seismic_zone='3',
+        state=state,
+    ).compile(in_state(study_area, '78'))
+    assert result.report.summary()['settings']['state'] == 'U.S. Virgin Islands'
+
+
+def test_study_area_without_nsi_points_stops_at_the_join(
+    study_area: CompilerInputs,
+) -> None:
+    """A study area in Puerto Rico without NSI points stops at the join."""
+    area = in_state(study_area, '72')._replace(nsi_points=AssetInventory())
+    with pytest.raises(ValueError, match='The inputs hold no NSI point'):
+        HazusEQInventoryCompiler(
+            seed=SEED, n_worlds=1, projected_crs=METRIC_CRS, seismic_zone='3'
+        ).compile(area)
+
+
+def test_study_area_in_the_northern_mariana_islands_refused(
+    study_area: CompilerInputs,
+) -> None:
+    """The Northern Mariana Islands lack a RES1 row in two eras and are refused."""
+    with pytest.raises(
+        ValueError, match='RES1 tables holds a row for Northern Mariana Islands'
+    ):
+        HazusEQInventoryCompiler(
+            seed=SEED, n_worlds=1, projected_crs=METRIC_CRS, seismic_zone='3'
+        ).compile(in_state(study_area, '69'))
 
 
 @pytest.mark.parametrize('merge_stacked', [False, True])

@@ -374,8 +374,17 @@ class TestConstructor:
             ({'n_worlds': True}, TypeError, 'n_worlds'),
             ({'seed': 1.5}, TypeError, None),
             ({'state': 'CA'}, ValueError, 'not a state in the Hazus region'),
-            ({'state': 'Texas'}, ValueError, 'West Coast region group, not Texas'),
-            ({'state': 'Guam'}, ValueError, 'no RES1 distribution for Guam'),
+            ({'state': 'Guam'}, ValueError, 'RES1 tables holds a row for Guam'),
+            (
+                {'state': 'American Samoa'},
+                ValueError,
+                'RES1 tables holds a row for American Samoa',
+            ),
+            (
+                {'state': 'Commonwealth of the Northern Mariana Islands'},
+                ValueError,
+                'RES1 tables holds a row for Northern Mariana Islands',
+            ),
             ({'seismic_zone': '9'}, ValueError, 'zone'),
             ({'join_cap_m': -1.0}, ValueError, 'cap_m'),
             ({'imputer_options': {'k': 0}}, ValueError, 'at least 1'),
@@ -406,6 +415,22 @@ class TestConstructor:
         """A setting no component accepts is refused before any run."""
         with pytest.raises(error, match=match):
             HazusEQInventoryCompiler(**{'seismic_zone': '4', **arguments})
+
+    @pytest.mark.parametrize(
+        'state',
+        [
+            'Oregon',
+            'Texas',
+            'Massachusetts',
+            'Puerto Rico',
+            'United States Virgin Islands',
+            'U.S. Virgin Islands',
+        ],
+    )
+    def test_state_of_every_region_accepted(self, state: str) -> None:
+        """A state of each Hazus region with a RES1 row in every era is accepted."""
+        compiler = HazusEQInventoryCompiler(state=state, seismic_zone='2A')
+        assert compiler.state == state
 
     def test_options_and_seed(self) -> None:
         """The imputer defaults are the compiler's, overridden key by key."""

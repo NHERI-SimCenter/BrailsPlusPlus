@@ -123,7 +123,8 @@ MULTIFAMILY_OCCUPANCIES = (
 
 # Structure types, each with weight 1, for an asset named in
 # trusted_building_type_assets whose building type neither the cell nor a within-type
-# split gives weight. Keyed by the occupancy class and the building type.
+# split gives weight. Keyed by the occupancy class and the building type. Applied on
+# the West Coast only.
 STRUCTURE_TYPE_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = (
     MappingProxyType({('RES1', 'S'): ('S3', 'S5')})
 )
@@ -131,7 +132,7 @@ STRUCTURE_TYPE_FALLBACKS: Mapping[tuple[str, str], tuple[str, ...]] = (
 # Story band whose cell, of the same occupancy class and era, an asset named in
 # trusted_building_type_assets draws from when its own story band's type list holds
 # no structure type of its building type. Keyed by the story band and the building
-# type. README, section "Wood at mid-rise".
+# type. Applied on the West Coast only. README, section "Wood at mid-rise".
 FALLBACK_STORY_BANDS: Mapping[tuple[str, str], str] = MappingProxyType(
     {('mid_rise', 'W'): 'low_rise'}
 )
@@ -206,9 +207,9 @@ class HazusEQStructureTypeInferer(InferenceEngine):
     cell reduced to one type draws that type with certainty. Where a cell gives the
     asset's building type no weight, the draw takes the within-type split that
     ``get_hazus_within_type_splits`` holds for the cell in its region, whether or
-    not the asset is named in ``trusted_building_type_assets``. An asset named
-    there can draw from ``STRUCTURE_TYPE_FALLBACKS`` or ``FALLBACK_STORY_BANDS``
-    where neither gives its building type weight.
+    not the asset is named in ``trusted_building_type_assets``. On the West Coast
+    an asset named there can draw from ``STRUCTURE_TYPE_FALLBACKS`` or
+    ``FALLBACK_STORY_BANDS`` where neither gives its building type weight.
 
     Where the cell comes out empty, ``check`` reports which features would each, on
     their own, give the asset something to draw. It does not rank them: which of them
@@ -291,21 +292,22 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             trusted_building_type_assets (Collection[Hashable]):
                 Ids of the assets whose observed general building type the caller
                 trusts. Where neither the cell nor its within-type split gives that
-                building type weight, such an asset draws from
+                building type weight, such an asset on the West Coast draws from
                 ``STRUCTURE_TYPE_FALLBACKS``, each structure type of the entry with
                 weight 1, or from the cell of the story band ``FALLBACK_STORY_BANDS``
-                names. No fallback applies to an occupancy class and story band in
-                ``IMPLAUSIBLE_PAIRS``. The default names none.
+                names. No fallback applies in the other regions or to an occupancy
+                class and story band in ``IMPLAUSIBLE_PAIRS``. The default names
+                none.
 
         Raises:
             ValueError:
-                If the state is not one the Hazus region table names, if the tables
-                carry no RES1 distribution for it, or if the legality set given is
-                one no year could reach.
+                If the state is not one the Hazus region table names, if not every
+                era of the RES1 tables holds a row for it, or if the legality set
+                given is one no year could reach.
 
-                A state without a RES1 distribution is refused here because an
+                A state without a RES1 row in every era is refused here because an
                 inventory compiled that way would silently hold no single-family
-                homes at all.
+                homes of the eras without one.
         """
         regions = get_hazus_state_region_mapping()
         if state not in regions:
@@ -404,10 +406,16 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             for state, entry in get_hazus_state_region_mapping().items()
             if entry['RegionGroup'] == self.region and state not in served
         )
+        lacking = (
+            ' The eras without one: '
+            f'{[era for era, row in rows.items() if self.state not in row]}.'
+            if self._needs_era
+            else ''
+        )
         raise ValueError(
-            f'The Appendix A tables carry no RES1 distribution for '
-            f'{self.state}, so no single-family home there can be drawn. '
-            f'The states this affects: {missing}.'
+            'Not every era of the Appendix A RES1 tables holds a row for '
+            f'{self.state}, so not every single-family home there can be '
+            f'drawn.{lacking} The states this affects: {missing}.'
         )
 
     def check(self, input_inventory: AssetInventory) -> pd.DataFrame:
@@ -826,9 +834,9 @@ class HazusEQStructureTypeInferer(InferenceEngine):
                 Structure types and their weights, both empty where the frame selects
                 no row at all. Where the row gives the asset's building type no
                 weight, the weights come from the within-type splits of the
-                region's tables, and a frame with ``fallback`` set can take them from
-                ``STRUCTURE_TYPE_FALLBACKS`` or from the cell of the story band that
-                ``FALLBACK_STORY_BANDS`` names.
+                region's tables, and on the West Coast a frame with ``fallback`` set
+                can take them from ``STRUCTURE_TYPE_FALLBACKS`` or from the cell of
+                the story band that ``FALLBACK_STORY_BANDS`` names.
         """
         # completed weights replace the printed row except for RES1
         if self._completed_weights is None or frame.occupancy == 'RES1':
@@ -872,6 +880,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             ]
         if (
             frame.fallback
+            and self.region == WEST_COAST
             and sum(weight for _, weight in kept) <= 0
             and (frame.occupancy, band) not in IMPLAUSIBLE_PAIRS
         ):
@@ -1035,7 +1044,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
 
         The answer comes from the selection the draw makes, with this inferer's
         region, state and tables: the weights, the within-type splits and, for a
-        trusted building type, the fallbacks. Without a design level it is yes where
+        trusted building type on the West Coast, the fallbacks.
+        Without a design level it is yes where
         any design level yields a structure type, and without a year where any era of
         the region's tables does.
 

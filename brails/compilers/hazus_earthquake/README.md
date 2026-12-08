@@ -749,7 +749,7 @@ or under `s5.1_resolution` where the loop acted and the building was refused aga
 The structure type. `HazusEQStructureTypeInferer` draws a structure type for each
 building the loop admits. The compiler builds the inferer with the study area's
 state, the run's seed and the world's index. It sets `complete_tables=True`, so that
-a building also draws in the cells of the West Coast tables that the Hazus manual
+a building also draws in the cells of its region's tables that the Hazus manual
 leaves without a distribution, and it names in `trusted_building_type_assets` the
 buildings whose building type comes from the local inventory (see "Local inputs"). A
 general building type the building holds, such as NSI's building type `W`, restricts
@@ -1254,7 +1254,8 @@ Some local values act on more than their own feature:
   building so named can draw from a fallback of the inferer where neither its tables
   nor a within-type split give the building type weight, as the sections "Building
   types without weight on RES1" and "Wood at mid-rise" of
-  `brails/inferers/hazus_inferer_earthquake/README.md` state. A story count or an
+  `brails/inferers/hazus_inferer_earthquake/README.md` state, on the West Coast only.
+  A story count or an
   occupancy class that `s3.1_story_draw`, `s4.1_imputation` or `s4.3_pair_redraw`
   draws or copies for a building with a local building type (at `s3.1_story_draw`,
   only where the footprint holds an occupancy class of its own) is refused where the
@@ -1535,14 +1536,36 @@ wrote at the path stays there.
 
 ## Scope
 
-The compiler draws structure types from the completed West Coast tables, so its
-constructor accepts only states of that region with a RES1 distribution. It checks
+The compiler draws structure types from the completed tables of the study area's
+Hazus region. It accepts every state, the District of Columbia, Puerto Rico and the
+U.S. Virgin Islands. No compilation completes in Puerto Rico or the U.S. Virgin
+Islands: the NSI service that BRAILS reads returns no points there, and the American
+Community Survey does not cover the U.S. Virgin Islands. In Puerto Rico a compilation
+stops at `s2.2_nsi_join`, which refuses inputs without an NSI point. In the U.S.
+Virgin Islands it stops earlier, at the read of the ACS tables, which
+`CompilerInputs.from_place` or `compile` makes before the join.
+American Samoa, Guam and the Northern Mariana Islands are refused: the tables give
+them a RES1 row from 1970 on only, and the compiler needs one in every era. The
+compiler is benchmarked against the local inventories of the San Francisco Bay Area,
+California, and of Clatsop County, Oregon; everywhere else, the rest of the West
+Coast region included, it is not benchmarked.
+A building type that NSI gives is withheld where neither the building's row nor a
+within-type split gives it weight at the building's design level, and the building
+then draws its structure type as a building without a building type does, from the
+row of its cell. A building type from a local inventory in the same position excludes
+the building. The two cases a user meets most are a steel single-family home, in
+every region, and a masonry single-family home at a design level above Low-Code
+outside the West Coast, where the `RES1` type list holds `W1`, `C2` and `URM` alone.
+On the West Coast a steel single-family home from a local inventory draws a steel
+structure type from a fallback instead (see "Local inputs").
+
+The compiler checks
 the buildings against the one input schema `DLML_DATASET`, and the W1 carve-out of
 `s5.1` applies only in `CARVE_OUT_STATE` under `CARVE_OUT_METHOD`. `merge_stacked`
 merges Overture footprints only; the section `s1.2_footprints` states which local
 polygons and remainders it passes through. A local inventory holds one possible
-world. The implausible pairs of occupancy class and story count are those of the West
-Coast tables, as the section "Pair re-draw" states. Small footprints without a
+world. The implausible pairs of occupancy class and story count are one list for all
+three regions, as the section "Pair re-draw" states. Small footprints without a
 dwelling, many of them garages and sheds, stay in the compiled inventory and take the
 occupancy class of a lodging or nonresidential donor, with a story count they lack,
 and that donor's replacement cost per square foot, as the subsections
@@ -1694,12 +1717,15 @@ value carries the imputed code and a height count carries the derived code.
 
 ### Scope
 
-The implausible pairs are those of the completed West Coast tables.
-`IMPLAUSIBLE_PAIRS` is a module constant, so a list for another region is a change to
+The implausible pairs are one list, which applies in all three regions.
+`IMPLAUSIBLE_PAIRS` is a module constant, so another list is a change to
 the code, not an argument. A pair the re-draw only logs stays implausible. The
 structure type inferer still draws a type for such an asset under
-`complete_tables=True`, from the filled cells that the section "The completed West
-Coast tables" of `brails/inferers/hazus_inferer_earthquake/README.md` describes.
+`complete_tables=True`: from the printed row where the tables print one, as they do
+for `AGR1` above low-rise in the Mid-West and East Coast and for `AGR1` at mid-rise
+before 1950 on the West Coast, and otherwise from the filled cells that the section
+"The completed tables" of `brails/inferers/hazus_inferer_earthquake/README.md`
+describes.
 
 A re-drawn asset keeps its other features, so a RES2 asset re-drawn to another
 occupancy class keeps the year drawn for it as RES2.

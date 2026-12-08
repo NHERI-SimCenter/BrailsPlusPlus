@@ -4,7 +4,7 @@
 `HazusEQHeightClassInferer` draw from tables of the FEMA Hazus Inventory Technical
 Manual, transcribed in `hazus_rulesets.py`, each by a getter whose docstring names
 the manual table it transcribes. This page states which editions of the manual the
-tables come from, what the completion of the West Coast tables in
+tables come from, what the completion of the tables in
 `hazus_table_completion.py` rests on, the within-type splits taken from the 7.0
 edition, the scope of the rule on unreinforced structure types, and the structure
 types BRAILS draws for building types that the `RES1` row gives no weight and for
@@ -27,7 +27,7 @@ The design levels that admit URM, C3 and S5 (`get_hazus_unreinforced_design_leve
 transcribe a footnote under the Appendix A structure type tables of the 7.0 edition.
 The 6.1 edition carries the same footnote, and the 6.0 edition carries none.
 
-## The completed West Coast tables
+## The completed tables
 
 The West Coast mid-rise and high-rise tables of the 6.0 edition, Appendix A (Tables
 A-5 to A-10, pp. A-5 to A-8), print no distribution for some cells of occupancy
@@ -58,6 +58,16 @@ still draws a type, and never serve as sources. The completed tables fill the ce
 of those pairs that the Hazus manual leaves without a distribution, which in the West
 Coast tables is every cell of every pair except the pre-1950 cell of `AGR1` in the
 mid-rise band. `get_fill_routes` states the rule in full.
+
+The Mid-West and East Coast tables of the 6.0 edition (Tables A-11 to A-16) have no
+era. In each of the two regions they print no distribution for 26 cells of occupancy
+class and story band, among them the `COM9` mid-rise cell, which 6.0 prints in both
+regions as a label without values. The same rule fills them, with each table taken
+as one era, so a cell there has no neighboring era to draw on. These two regions
+admit URM, C3 and S5 at Low-Code too, so their fill sets none of the three aside.
+Both print the `AGR1` mid-rise and high-rise rows, which are pairs in
+`IMPLAUSIBLE_PAIRS`; the inferer draws from them as printed, and no fill takes them
+as a source.
 
 ## Within-type splits
 
@@ -140,7 +150,8 @@ An asset of the occupancy class `RES1` whose observed general building type is S
 `STRUCTURE_TYPE_FALLBACKS` gives `S3` and `S5`, the steel structure types that the
 West Coast `RES1` type list carries, with equal weight, since the manual gives no
 weight to choose between them. This fallback is specific to BRAILS, and no edition of
-the manual prints it. An asset whose building type the caller does not trust, such as
+the manual prints it. It applies on the West Coast only.
+An asset whose building type the caller does not trust, such as
 one imputed or read from a source it has not checked, is left out of
 `trusted_building_type_assets`, so that it does not draw a steel `RES1` where the
 tables give none.
@@ -155,25 +166,28 @@ A masonry `RES1` there draws `URM` at Pre-Code and Low-Code, from its row or, in
 Texas, from the split, and above Low-Code it has no structure type.
 An asset not named in `trusted_building_type_assets`,
 and every other pair of occupancy class and building type to which neither the cell
-nor a within-type split gives weight, stays infeasible. The one exception is a wood
-asset at mid-rise named in `trusted_building_type_assets` (the section "Wood at
-mid-rise").
+nor a within-type split gives weight, stays infeasible. The one exception, on the
+West Coast only, is a wood asset at mid-rise named in `trusted_building_type_assets`
+(the section "Wood at mid-rise").
 
 ## Wood at mid-rise
 
 The mid-rise and high-rise type lists hold no wood structure type, so an asset of
 building type W with four stories or more, other than a `RES1`, has no structure type
-to draw. An asset named in `trusted_building_type_assets` at mid-rise draws instead
+to draw. On the West Coast, an asset named in `trusted_building_type_assets` at
+mid-rise draws instead
 from the low-rise cell of the same occupancy class and era (`FALLBACK_STORY_BANDS`
 maps the story band). It takes the wood structure types of that cell with their
 weights, or with the within-type split of that cell where the weights give wood none.
 The asset keeps its story count. `W1` and `W2` belong to the low-rise type list and
-carry no height class. In every region the low-rise rows decide, and in the West
+carry no height class. The low-rise rows decide, and in the West
 Coast tables this gives `W1` for `RES3` to `RES6`, `REL1`, `EDU1`, `EDU2` and `GOV2`,
 and `W2` for `COM1` to `COM9`, `GOV1` and `IND1` to `IND6`. Like the fallback for
 `RES1`, this fallback is specific to BRAILS, and no edition of the manual prints it.
 Where the tables print no row for the mid-rise cell, the asset draws only under
 `complete_tables`.
+In the Mid-West and East Coast no fallback applies, so such an asset there has no
+structure type.
 
 No fallback is taken for an occupancy class and story band in `IMPLAUSIBLE_PAIRS`,
 which holds `RES2` and `AGR1` above low-rise and eight occupancy classes at
@@ -182,6 +196,5 @@ wood `COM10` on the West Coast, stays infeasible at every story count: their low
 rows give wood no weight in every region, and 7.0 prints zero on both wood columns
 of those rows, so no split exists either.
 In the Mid-West and East Coast, 7.0 prints `W2` 100 within wood for `COM10` at
-low-rise, so a wood `COM10` there draws `W2` at low-rise, and at mid-rise where it
-is named in `trusted_building_type_assets`.
+low-rise, so a wood `COM10` there draws `W2` at low-rise.
 Wood at high-rise takes no fallback.

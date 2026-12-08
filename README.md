@@ -35,8 +35,12 @@ building was built.
 
 Each compilation needs the seismic zone of the study area in the 1997 Uniform
 Building Code, and reading the census tables needs a Census API key, which the Census
-Bureau issues free of charge. The compiler draws structure types from the West Coast
-tables of Hazus, so it accepts only states of that region. The section "Scope" of its
+Bureau issues free of charge. The compiler accepts every state, the District of
+Columbia, Puerto Rico and the U.S. Virgin Islands, but no compilation completes in
+Puerto Rico or the U.S. Virgin Islands, where the NSI service returns no points. It
+is benchmarked against the local inventories of the San Francisco Bay Area,
+California, and of Clatsop County, Oregon; everywhere else, the rest of the West
+Coast region included, it is not benchmarked. The section "Scope" of its
 README states the limits.
 
 Two notebooks in `examples/hazus_eq_compiler/` show how to compile an inventory and

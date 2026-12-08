@@ -34,7 +34,7 @@
 """
 Complete the Appendix A structure type tables of each Hazus region group.
 
-The section "The completed West Coast tables" of the README beside this module states
+The section "The completed tables" of the README beside this module states
 what the completion rests on.
 
 .. autosummary::

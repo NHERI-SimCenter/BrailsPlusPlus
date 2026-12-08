@@ -663,13 +663,15 @@ def test_a_cell_the_tables_leave_empty_is_diagnosed(
 )
 def test_a_state_without_a_home_row_is_refused(state: str) -> None:
     """
-    A state whose homes cannot be drawn is not one we can serve.
+    A state whose homes cannot be drawn in every era is refused.
 
-    These three sit in the West Coast group and the Appendix A RES1 tables carry no
-    row for any of them, so an inventory built for one would silently hold no
-    single-family homes.
+    These three sit in the West Coast group and the Appendix A RES1 tables carry a
+    row for them from 1970 on only, so an inventory built for one would silently hold
+    no single-family homes built before 1970.
     """
-    with pytest.raises(ValueError, match='no RES1 distribution'):
+    with pytest.raises(
+        ValueError, match=r"without one: \['pre_1950', '1950_to_1970'\]"
+    ):
         _inferer(state=state)
 
 
@@ -1525,13 +1527,14 @@ def test_the_fallback_draws_differ_by_world(
     assert not first.equals(second)
 
 
+@pytest.mark.parametrize('state', ['Iowa', 'Pennsylvania'])
 def test_outside_the_west_coast_a_named_steel_res1_stays_infeasible(
-    build_inventory: Callable[..., AssetInventory],
+    build_inventory: Callable[..., AssetInventory], state: str
 ) -> None:
-    """In the Mid-West a named steel RES1 is infeasible."""
+    """In the Mid-West and on the East Coast a named steel RES1 is infeasible."""
     res1 = {'OccupancyClass': 'RES1', 'DesignLevel': 'Pre-Code'}
     steel = build_inventory({'steel': dict(res1, BuildingType='S')})
-    inferer = _inferer(state='Iowa', trusted_building_type_assets={'steel'})
+    inferer = _inferer(state=state, trusted_building_type_assets={'steel'})
     assert inferer.check(steel).loc['steel', 'diagnosis'] == DIAGNOSIS_INFEASIBLE
 
 
@@ -1623,24 +1626,25 @@ def test_trusted_wood_in_an_unprinted_mid_rise_cell_needs_the_completion() -> No
     assert completed.diagnosis == DIAGNOSIS_OK
 
 
-def test_trusted_wood_at_mid_rise_draws_from_the_low_rise_row_in_the_mid_west() -> (
-    None
-):
-    """In Iowa a trusted wood RES3 at five stories draws W1, an AGR1 nothing."""
-    inferer = _inferer(state='Iowa')
-    apartments = {
-        'OccupancyClass': 'RES3',
-        'NumberOfStories': 5,
-        'DesignLevel': 'Moderate-Code',
-        'BuildingType': 'W',
-    }
-    verdict = inferer._resolve(apartments, set(), fallback=True)
+@pytest.mark.parametrize('complete_tables', [False, True])
+@pytest.mark.parametrize(
+    ('state', 'drawn'),
+    [('California', {'W1'}), ('Iowa', set()), ('Pennsylvania', set())],
+)
+def test_trusted_wood_at_mid_rise_takes_the_low_rise_row_on_the_west_coast_only(
+    state: str,
+    drawn: set,
+    complete_tables: bool,  # noqa: FBT001
+) -> None:
+    """Trusted five-story wood: W1 in California, nothing in Iowa or Pennsylvania."""
+    inferer = _inferer(state=state, complete_tables=complete_tables)
+    verdict = inferer._resolve(dict(WOOD_APARTMENTS), set(), fallback=True)
     assert {
         name for name, weight in zip(verdict.types, verdict.weights) if weight
-    } == {'W1'}
-    farm = dict(apartments, OccupancyClass='AGR1')
-    verdict = inferer._resolve(farm, set(), fallback=True)
-    assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
+    } == drawn
+    assert inferer.yields_structure_type(
+        'RES3', 5, 'W', year_built=1960, trusted_building_type=True
+    ) == bool(drawn)
 
 
 # ---------------------------------------------------------------------

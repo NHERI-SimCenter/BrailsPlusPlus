@@ -883,14 +883,18 @@ class TestStateAndMerge:
         ('arguments', 'state', 'located', 'match'),
         [
             ({'state': 'California'}, 'Oregon', 'Oregon', 'built for California'),
-            ({'seismic_zone': '3'}, 'Texas', 'Texas', 'West Coast region group'),
             (
                 {'seismic_zone': '2B'},
                 'California',
                 'California',
                 "zone '2B' is not in the design level table selected by state",
             ),
-            ({'seismic_zone': '3'}, 'Guam', 'Guam', 'no RES1 distribution for Guam'),
+            (
+                {'seismic_zone': '3'},
+                'Guam',
+                'Guam',
+                'RES1 tables holds a row for Guam',
+            ),
             ({'state': 'California'}, 'Texas', 'Texas', 'built for California'),
             (
                 {'state': 'California'},
@@ -923,7 +927,9 @@ class TestStateAndMerge:
 
     def test_state_not_a_full_name_refused(self, study_area: CompilerInputs) -> None:
         """Inputs that name a state by its code are asked for its full name."""
-        with pytest.raises(ValueError, match="full state name, as in 'California'"):
+        with pytest.raises(
+            ValueError, match='full state name as the census names it'
+        ):
             HazusEQInventoryCompiler(seed=SEED, seismic_zone='4').compile(
                 study_area._replace(state='CA')
             )
