@@ -293,7 +293,7 @@ count under the footprints, and the report's summary holds the same counts under
 With ``merge_stacked``, which is off by default, ``StackedFootprintMerge``
 first merges the stacked Overture footprints of one building, such as a podium
 and the towers drawn on it, into one footprint, as the section "The method" of
-``brails/aggregators/stacked_footprints/README.rst`` states. A footprint takes part
+``brails/aggregators/stacked_footprints/README.md`` states. A footprint takes part
 where its ``footprint_provider`` is ``overture``, it holds an ``overture_id`` and no
 ``FootprintEdit``, and, for a local polygon, no ``LocalHeight``. Every other local
 polygon and every remainder of a cut outline passes through the merge as it is, and
@@ -378,7 +378,7 @@ takes the compiler's ``join_cap_m`` as its cap and measures distances in its
 ``NumberOfStories`` as ``s1.2_footprints`` reads a story count of the footprints, so
 that every story count NSI gives the compilation is a whole number of one or more or
 missing. The method, which record goes to which footprint and which record governs,
-is stated in ``brails/aggregators/points_to_polygons/README.rst``. Where a local
+is stated in ``brails/aggregators/points_to_polygons/README.md``. Where a local
 inventory is given, the step passes ``local_occupancy``, which names each local
 footprint whose record states a use. A record with an occupancy class is passed as
 that occupancy class, a bare ``RES3`` included: the occupancy class ``RES3`` without

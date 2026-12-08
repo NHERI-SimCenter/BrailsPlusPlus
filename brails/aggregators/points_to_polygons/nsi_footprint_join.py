@@ -480,7 +480,7 @@ class NSIFootprintJoin:
     ``local_occupancy`` names takes values only from the points of the tier of its
     value. With ``min_unit_area_sqft``, a walking multi-family point joins only a
     footprint with room for its units, and the units of a footprint above its
-    capacity are cut. The result is the same in every possible world. ``README.rst``
+    capacity are cut. The result is the same in every possible world. ``README.md``
     beside this module states the method.
 
     To import the :class:`NSIFootprintJoin` class, use:

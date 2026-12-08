@@ -53,7 +53,7 @@ the benchmarks against which some of them were calibrated:
   [National Structure Inventory](brails/scrapers/nsi_parser/README.rst),
   [American Community Survey tables](brails/scrapers/us_census_scrapers/README.rst),
   [mobile-home parks](brails/scrapers/mobile_home_park_scraper/README.rst).
-- Aggregators: [stacked-footprint merge](brails/aggregators/stacked_footprints/README.rst).
+- Aggregators: [stacked-footprint merge](brails/aggregators/stacked_footprints/README.md).
 - Inferers: [overview](brails/inferers/README.rst),
   [stories from footprint height](brails/inferers/stories_from_height_inferer/README.rst),
   [ACS unit budget](brails/inferers/acs_unit_budget/README.rst),

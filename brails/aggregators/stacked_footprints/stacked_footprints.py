@@ -70,7 +70,7 @@ from brails.utils.unit_converter import UNIT_TO_METER, UnitConverter
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-# The thresholds and the stacking signal are described in README.rst.
+# The thresholds and the stacking signal are described in README.md.
 NEST_MIN = 0.9  # share of the smaller footprint inside the larger
 COPY_IOU = 0.75  # intersection over union of two drawings of one building
 PART_TALLER_M = 3.0  # meters, compared after conversion from the length unit
@@ -156,7 +156,7 @@ class StackedFootprintMerge:
     scraper gave it, and the merge leaves no footprint below an area floor the
     scraper applied. The merge reads Overture footprints, and returns an asset that
     ``pass_through`` names with its coordinates and features unchanged.
-    ``README.rst`` states the method, where the thresholds come from and what the
+    ``README.md`` states the method, where the thresholds come from and what the
     rule leaves unmerged.
     """
 
