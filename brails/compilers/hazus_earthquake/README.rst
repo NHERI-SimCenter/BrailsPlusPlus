@@ -1494,9 +1494,19 @@ unplaced, and the report counts them by block group under ``over_capacity``. A
 compilation can therefore hold fewer housing units than the census counts in a block
 group.
 
-Where this was measured, in eleven cities of the San Francisco Bay Area, most of the
-difference followed the census estimate, whose block-group remainders the budget does
-not let fall below zero.
+The census counts that the budget places are estimates from a sample of the American
+Community Survey. In each block group the budget places at most the units by which
+the estimate exceeds the units of the buildings with an observed occupancy class, and
+none where the estimate falls short. An estimate that runs high therefore adds units
+to place, and one that runs low removes none. Over all 2,166 block groups wholly
+inside eleven cities of the San Francisco Bay Area, the estimate of all housing units
+lies 0.9 percent above the 2020 census count. Because this rule keeps the units of a
+high estimate and drops the shortfall of a low one, the units left unplaced gather
+where the estimate runs high: where this was measured, the estimate in those block
+groups exceeded the 2020 count by 11.5 percent. There NSI also placed housing units
+in buildings that the local data recorded as hotels, as owned by a government or as
+commercial. The budget neither counts nor places housing units on such buildings, so
+the census units housed there were left unplaced too.
 
 Block groups
 ------------
