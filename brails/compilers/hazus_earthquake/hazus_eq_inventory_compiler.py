@@ -3223,7 +3223,7 @@ def _check_state(
     state: str, seismic_zone: str | None, design_level_method: str, seed: int
 ) -> None:
     """
-    Raise if the inferers a compilation builds would refuse the state or zone.
+    Raise if the compiler refuses the state or an inferer the state or zone.
 
     The inferers are built only for the check. Each world builds its own.
 
@@ -3240,24 +3240,25 @@ def _check_state(
 
     Raises:
         ValueError:
-            If :class:`HazusEQStructureTypeInferer` refuses the state with its
-            completed tables, or :class:`HazusEQDesignLevelInferer` the state, the
-            zone or the method.
+            If the state is outside the West Coast region group, if
+            :class:`HazusEQStructureTypeInferer` refuses the state with its
+            completed tables, or if :class:`HazusEQDesignLevelInferer` refuses the
+            state, the zone or the method.
         NotImplementedError:
             If the design level method is not implemented.
     """
+    group = get_hazus_state_region_mapping().get(state, {}).get('RegionGroup')
+    if group not in (None, WEST_COAST):
+        raise ValueError(
+            'The compiler draws structure types only for the states of the Hazus '
+            f'West Coast region group, not {state}.'
+        )
     try:
         HazusEQStructureTypeInferer(state, seed=seed, complete_tables=True)
     except ValueError as error:
-        group = get_hazus_state_region_mapping().get(state, {}).get('RegionGroup')
-        msg = (
-            'The compiler draws structure types from the completed West Coast '
-            'tables, which cover the states of the Census West region only, '
-            f'not {state}.'
-            if group not in (None, WEST_COAST)
-            else f'The compiler cannot draw structure types for {state}: {error}'
-        )
-        raise ValueError(msg) from error
+        raise ValueError(
+            f'The compiler cannot draw structure types for {state}: {error}'
+        ) from error
     if seismic_zone is not None:
         HazusEQDesignLevelInferer(design_level_method, state, seismic_zone)
 
@@ -3380,9 +3381,9 @@ class HazusEQInventoryCompiler:
                 :data:`DEFAULT_N_WORLDS`.
             state (str, optional):
                 The full state name, as in ``'California'``, which every inferer that
-                takes a state receives. Structure types are drawn from the completed
-                West Coast tables, so the state must be one of that region with a
-                RES1 distribution. ``None``, the default, applies the state of the
+                takes a state receives. The compiler accepts a state of the Hazus
+                West Coast region group only, and one with a RES1 distribution.
+                ``None``, the default, applies the state of the
                 study area, which :meth:`compile` infers.
             seismic_zone (str):
                 The 1997 UBC seismic zone of the study area, which every inferer that
@@ -3449,9 +3450,10 @@ class HazusEQInventoryCompiler:
                 its class does not take or that the compiler sets.
             ValueError:
                 If ``n_worlds`` is below 1; if ``local_overlap_share`` is below 0 or
-                not below ``COPY_IOU``; if :class:`HazusEQStructureTypeInferer`
-                refuses the state with its completed tables (a state outside the West
-                Coast region, or one without a RES1 distribution); if the zone or the
+                not below ``COPY_IOU``; if the state is outside the West Coast
+                region group, or :class:`HazusEQStructureTypeInferer` refuses it
+                with its completed tables (a state without a RES1 distribution);
+                if the zone or the
                 method is refused by :class:`HazusEQDesignLevelInferer`; if
                 ``imputer_options`` holds ``n_batches``; if ``min_unit_area_sqft`` is
                 not a finite number above zero; or if the join or the imputer refuses

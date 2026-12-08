@@ -56,14 +56,15 @@ from brails.inferers.hazus_inferer_earthquake.hazus_eq_structure_type_inferer im
     HazusEQStructureTypeInferer,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
+    WEST_COAST,
     get_hazus_general_type_membership,
     get_hazus_occ_type_mapping,
     get_hazus_unreinforced_design_levels,
     get_hazus_west_coast_within_type_splits,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
-    get_completed_west_coast_weights,
-    get_west_coast_fill_routes,
+    get_completed_weights,
+    get_fill_routes,
 )
 from brails.inferers.inference_diagnosis import (
     DIAGNOSIS_INFEASIBLE,
@@ -1051,7 +1052,7 @@ def test_a_filled_cell_draws_only_the_types_of_its_row(
     build_inventory: Callable[..., AssetInventory],
 ) -> None:
     """At Pre-Code no type is barred, and the draw stays within the filled row."""
-    row = get_completed_west_coast_weights()['EDU1']['mid_rise']['1950_to_1970']
+    row = get_completed_weights(WEST_COAST)['EDU1']['mid_rise']['1950_to_1970']
     types = get_hazus_occ_type_mapping()[0]['West Coast']['mid_rise']
     weighted = {t for t, weight in zip(types, row) if weight > 0}
     features = dict(SCHOOL, DesignLevel='Pre-Code')
@@ -1084,7 +1085,7 @@ def test_a_printed_cell_draws_alike_with_and_without_the_completion(
 def test_a_filled_cell_reports_its_fill() -> None:
     """``cell_fill`` returns the route of a filled cell, None for a printed one."""
     inferer = _inferer(complete_tables=True)
-    routes = get_west_coast_fill_routes()
+    routes = get_fill_routes(WEST_COAST)
     assert (
         inferer.cell_fill(dict(SCHOOL))
         == routes[('EDU1', 'mid_rise', '1950_to_1970')]
@@ -1124,10 +1125,19 @@ def test_a_filled_row_emptied_by_the_features_is_told_apart(
     assert completed.cell_fill(features) is not None
 
 
-def test_the_completion_outside_the_west_coast_is_refused() -> None:
-    """Only the West Coast tables are completed."""
-    with pytest.raises(ValueError, match='West Coast tables'):
-        _inferer(state='Iowa', complete_tables=True)
+def test_the_completion_fills_a_cell_of_a_table_of_one_era(
+    build_inventory: Callable[..., AssetInventory],
+) -> None:
+    """A five-story school in Iowa draws from its filled cell, keyed by no era."""
+    inventory = build_inventory({'a': dict(SCHOOL)})
+    default = _inferer(state='Iowa').check(inventory).loc['a', 'diagnosis']
+    completed = _inferer(state='Iowa', complete_tables=True)
+    assert default == DIAGNOSIS_INFEASIBLE
+    assert completed.check(inventory).loc['a', 'diagnosis'] == DIAGNOSIS_OK
+    assert (
+        completed.cell_fill(dict(SCHOOL))
+        == get_fill_routes('Mid-West')[('EDU1', 'mid_rise', '')]
+    )
 
 
 # ---------------------------------------------------------------------

@@ -883,7 +883,7 @@ class TestStateAndMerge:
         ('arguments', 'state', 'located', 'match'),
         [
             ({'state': 'California'}, 'Oregon', 'Oregon', 'built for California'),
-            ({'seismic_zone': '3'}, 'Texas', 'Texas', 'Census West region only'),
+            ({'seismic_zone': '3'}, 'Texas', 'Texas', 'West Coast region group'),
             (
                 {'seismic_zone': '2B'},
                 'California',

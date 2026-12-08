@@ -66,8 +66,8 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     IMPLAUSIBLE_PAIRS,
     CellFill,
-    get_completed_west_coast_weights,
-    get_west_coast_fill_routes,
+    get_completed_weights,
+    get_fill_routes,
 )
 from brails.inferers.inference_diagnosis import (
     DIAGNOSIS_INFEASIBLE,
@@ -280,12 +280,14 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             world (int):
                 Possible-world index. Only a single world is supported currently.
             complete_tables (bool):
-                Whether to draw the West Coast cells no manual prints a row for from
-                the completed tables of :mod:`.hazus_table_completion`, whose
-                ``get_west_coast_fill_routes`` states how each cell is filled. With
+                Whether to draw the cells no manual prints a row for from the
+                completed tables of :mod:`.hazus_table_completion`, whose
+                ``get_fill_routes`` states how each cell is filled. With
                 the default, an asset in such a cell is infeasible. Printed cells
                 draw as printed either way. Whether an inventory should draw from the
                 completion is the caller's decision.
+                The routes of the completion follow the manual's legality set of
+                the region, whatever ``unreinforced_design_levels`` gives.
             trusted_building_type_assets (Collection[Hashable]):
                 Ids of the assets whose observed general building type the caller
                 trusts. Where neither the cell nor its within-type split gives that
@@ -298,9 +300,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         Raises:
             ValueError:
                 If the state is not one the Hazus region table names, if the tables
-                carry no RES1 distribution for it, if the legality set given is one
-                no year could reach, or if ``complete_tables`` is set outside the
-                West Coast.
+                carry no RES1 distribution for it, or if the legality set given is
+                one no year could reach.
 
                 A state without a RES1 distribution is refused here because an
                 inventory compiled that way would silently hold no single-family
@@ -344,14 +345,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         self._completed_weights = None
         self._fill_routes = {}
         if self.complete_tables:
-            if self.region != WEST_COAST:
-                raise ValueError(
-                    f'complete_tables applies to the {WEST_COAST} tables '
-                    f'only. {self.state} draws from the {self.region} '
-                    'tables.'
-                )
-            self._completed_weights = get_completed_west_coast_weights()
-            self._fill_routes = get_west_coast_fill_routes()
+            self._completed_weights = get_completed_weights(self.region)
+            self._fill_routes = get_fill_routes(self.region)
         self._within_type_splits = (
             get_hazus_west_coast_within_type_splits()
             if self.region == WEST_COAST
@@ -844,7 +839,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             types, row = self._published_row(frame)
         else:
             types = self._type_lists[frame.band]
-            row = self._completed_weights[frame.occupancy][frame.band][frame.era]
+            cell = self._completed_weights[frame.occupancy][frame.band]
+            row = cell[frame.era] if self._needs_era else cell
         if not row:
             return (), ()
         # The RES1 tables have no story band, so the band a RES1 frame carries is

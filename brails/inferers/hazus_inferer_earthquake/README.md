@@ -39,11 +39,11 @@ from printed rows of the transcription. The completion is BRAILS's own, and no
 edition of the manual prints it.
 
 A cell takes the first of two sources that keeps at least `HALF_MASS` of its weight
-on the type list of the cell's story band once URM, C3 and S5 are set aside: the row
-of the same occupancy class and story band in a neighboring era, then the row of the
-same occupancy class and era one story band down. The three types are set aside in
-that test because the region bars them above its earliest design level, and a
-building of any era may be given a later one. The filled row still carries the
+on the type list of the cell's story band once URM, C3 and S5 are set aside on the
+West Coast: the row of the same occupancy class and story band in a neighboring era,
+then the row of the same occupancy class and era one story band down. The West Coast
+sets the three types aside in that test because it admits them at Pre-Code alone.
+The filled row still carries the
 source's weight on them, renormalized with the rest, and the structure type inferer
 removes them at draw time where the design level bars them, as it does for a printed
 row.
@@ -57,7 +57,7 @@ the pairs in `IMPLAUSIBLE_PAIRS` are filled too, so that an asset with such a pa
 still draws a type, and never serve as sources. The completed tables fill the cells
 of those pairs that the Hazus manual leaves without a distribution, which in the West
 Coast tables is every cell of every pair except the pre-1950 cell of `AGR1` in the
-mid-rise band. `get_west_coast_fill_routes` states the rule in full.
+mid-rise band. `get_fill_routes` states the rule in full.
 
 ## Within-type splits
 
@@ -168,7 +168,7 @@ Coast tables this gives `W1` for `RES3` to `RES6`, `REL1`, `EDU1`, `EDU2` and `G
 and `W2` for `COM1` to `COM9`, `GOV1` and `IND1` to `IND6`. Like the fallback for
 `RES1`, this fallback is specific to BRAILS, and no edition of the manual prints it.
 Where the tables print no row for the mid-rise cell, the asset draws only under
-`complete_tables`, which completes the West Coast tables alone.
+`complete_tables`.
 
 No fallback is taken for an occupancy class and story band in `IMPLAUSIBLE_PAIRS`,
 which holds `RES2` and `AGR1` above low-rise and eight occupancy classes at

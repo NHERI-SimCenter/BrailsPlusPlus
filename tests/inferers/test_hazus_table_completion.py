@@ -31,10 +31,12 @@
 # You should have received a copy of the BSD 3-Clause License along with
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
-"""Tests for the completed West Coast structure type tables."""
+"""Tests for the completed structure type tables of the three region groups."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -45,8 +47,10 @@ from brails.inferers.hazus_inferer_earthquake.hazus_eq_structure_type_inferer im
     HazusEQStructureTypeInferer,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
+    UNREINFORCED_MASONRY_TYPES,
     WEST_COAST,
     get_hazus_occ_type_mapping,
+    get_hazus_west_coast_within_type_splits,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     HALF_MASS,
@@ -55,8 +59,8 @@ from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     ROUTE_BAND_BELOW,
     ROUTE_FALLBACK,
     CellFill,
-    get_completed_west_coast_weights,
-    get_west_coast_fill_routes,
+    get_completed_weights,
+    get_fill_routes,
     is_implausible,
 )
 from brails.inferers.inference_diagnosis import DIAGNOSIS_OK
@@ -66,10 +70,14 @@ if TYPE_CHECKING:
 
     from brails.types.asset_inventory import AssetInventory
 
+# The West Coast tables, which the tests read down to the section "the set-aside by
+# region and the tables of one era".
 TYPE_LISTS = get_hazus_occ_type_mapping()[0][WEST_COAST]
 PRINTED = get_hazus_occ_type_mapping()[1][WEST_COAST]
-ROUTES = get_west_coast_fill_routes()
-COMPLETED = get_completed_west_coast_weights()
+ROUTES = get_fill_routes(WEST_COAST)
+COMPLETED = get_completed_weights(WEST_COAST)
+# the structure types the West Coast routes set aside
+SET_ASIDE = hazus_table_completion._SET_ASIDE[WEST_COAST]
 BANDS = ('low_rise', 'mid_rise', 'high_rise')
 ERAS = ('pre_1950', '1950_to_1970', 'post_1970')
 
@@ -134,7 +142,7 @@ def _kept(cell: tuple[str, str, str]) -> dict[str, float]:
     return {
         route: round(kept_mass, 2)
         for route, _, kept_mass in hazus_table_completion._route_candidates(
-            cell, TYPE_LISTS, PRINTED
+            cell, TYPE_LISTS, PRINTED, SET_ASIDE
         )
     }
 
@@ -268,7 +276,7 @@ def test_the_printed_implausible_agr1_row_is_never_a_source() -> None:
     # AGR1 high-rise before 1950, under HALF_MASS, so the exclusion changes neither
     # route. It acts on the fallback inputs above.
     kept = hazus_table_completion._kept_mass(
-        excluded, 'mid_rise', TYPE_LISTS, PRINTED
+        excluded, 'mid_rise', TYPE_LISTS, PRINTED, SET_ASIDE
     )
     assert round(kept, 2) == 0.25
 
@@ -330,7 +338,7 @@ def test_a_source_at_half_mass_passes(low_row: list[int], route: str) -> None:
     """URM is set aside, so W1's share is the kept mass."""
     type_lists, weights = _toy_tables(low_row)
     fill = hazus_table_completion._fill_route(
-        ('COM1', 'mid_rise', 'pre_1950'), type_lists, weights
+        ('COM1', 'mid_rise', 'pre_1950'), type_lists, weights, SET_ASIDE
     )
     assert fill.route == route
 
@@ -413,3 +421,273 @@ def test_the_fallback_matches_values_worked_by_hand() -> None:
     assert row['PC2'] == pytest.approx(31.0 * 0.035996, abs=1e-3)
     assert row['S5'] == 0
     assert row['C3'] == 0
+
+
+# ---------------------------------------------------------------------
+# the West Coast against stored values
+
+WEST_COAST_STORED = json.loads(
+    (Path(__file__).parent / 'data' / 'west_coast_completion.json').read_text()
+)
+
+
+def test_the_west_coast_completion_equals_the_stored_values() -> None:
+    """Each West Coast route, filled row and split equals the stored one."""
+    routes = {
+        '|'.join(cell): [fill.route, list(fill.source), fill.kept_mass]
+        for cell, fill in ROUTES.items()
+    }
+    rows = {'|'.join(cell): COMPLETED[cell[0]][cell[1]][cell[2]] for cell in ROUTES}
+    assert routes == WEST_COAST_STORED['fill_routes']
+    assert rows == WEST_COAST_STORED['filled_rows']
+    assert (
+        get_hazus_west_coast_within_type_splits()
+        == WEST_COAST_STORED['within_type_splits']
+    )
+
+
+# ---------------------------------------------------------------------
+# the set-aside by region and the tables of one era
+
+
+def test_only_the_west_coast_sets_the_unreinforced_types_aside() -> None:
+    """The Mid-West and East Coast admit URM, C3 and S5 at Low-Code too."""
+    assert dict(hazus_table_completion._SET_ASIDE) == {
+        WEST_COAST: UNREINFORCED_MASONRY_TYPES,
+        'Mid-West': (),
+        'East Coast': (),
+    }
+
+
+@pytest.mark.parametrize(
+    ('set_aside', 'route'),
+    [(UNREINFORCED_MASONRY_TYPES, ROUTE_FALLBACK), ((), ROUTE_BAND_BELOW)],
+)
+def test_a_type_not_set_aside_counts_toward_the_kept_mass(
+    set_aside: tuple[str, ...], route: str
+) -> None:
+    """With URM not set aside, a source of W1 49 and URM 51 keeps all its weight."""
+    type_lists, weights = _toy_tables([49, 51])
+    fill = hazus_table_completion._fill_route(
+        ('COM1', 'mid_rise', 'pre_1950'), type_lists, weights, set_aside
+    )
+    assert fill.route == route
+
+
+def test_a_table_of_one_era_offers_no_adjacent_era() -> None:
+    """Under the one era ``''`` the band below is the only route with a source."""
+    type_lists = {band: ['W1', 'URM'] for band in BANDS}
+    weights = {
+        'COM1': {
+            'low_rise': {'': [50, 50]},
+            'mid_rise': {'': []},
+            'high_rise': {'': []},
+        }
+    }
+    mid_rise = hazus_table_completion._fill_route(
+        ('COM1', 'mid_rise', ''), type_lists, weights, ()
+    )
+    assert mid_rise == CellFill(ROUTE_BAND_BELOW, ('COM1', 'low_rise', ''), 1.0)
+    assert not hazus_table_completion._route_candidates(
+        ('COM1', 'high_rise', ''), type_lists, weights, ()
+    )
+
+
+# ---------------------------------------------------------------------
+# the Mid-West and East Coast tables
+
+# A state of each region whose tables have one era.
+ONE_ERA_STATES = {'Mid-West': 'Iowa', 'East Coast': 'Pennsylvania'}
+
+# Every filled cell of the two regions, by occupancy class and story band: its route,
+# and the kept mass of the band-below source rounded to two places, or None where the
+# cell has no source.
+ONE_ERA_FILLS = {
+    'Mid-West': {
+        ('RES2', 'mid_rise'): (ROUTE_FALLBACK, 0.0),
+        ('RES2', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('RES6', 'mid_rise'): (ROUTE_FALLBACK, 0.1),
+        ('RES6', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('COM1', 'high_rise'): (ROUTE_BAND_BELOW, 0.92),
+        ('COM2', 'high_rise'): (ROUTE_BAND_BELOW, 0.73),
+        ('COM3', 'high_rise'): (ROUTE_BAND_BELOW, 0.92),
+        ('COM8', 'high_rise'): (ROUTE_BAND_BELOW, 0.92),
+        ('COM9', 'mid_rise'): (ROUTE_BAND_BELOW, 0.64),
+        ('COM9', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('EDU1', 'mid_rise'): (ROUTE_BAND_BELOW, 0.9),
+        ('EDU1', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('EDU2', 'high_rise'): (ROUTE_BAND_BELOW, 0.56),
+        ('GOV1', 'high_rise'): (ROUTE_BAND_BELOW, 0.69),
+        ('GOV2', 'mid_rise'): (ROUTE_BAND_BELOW, 0.86),
+        ('GOV2', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('IND1', 'mid_rise'): (ROUTE_BAND_BELOW, 0.63),
+        ('IND1', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('IND2', 'high_rise'): (ROUTE_BAND_BELOW, 0.73),
+        ('IND3', 'high_rise'): (ROUTE_BAND_BELOW, 0.73),
+        ('IND4', 'mid_rise'): (ROUTE_BAND_BELOW, 0.63),
+        ('IND4', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('IND5', 'high_rise'): (ROUTE_BAND_BELOW, 0.73),
+        ('IND6', 'mid_rise'): (ROUTE_BAND_BELOW, 0.54),
+        ('IND6', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('REL1', 'high_rise'): (ROUTE_BAND_BELOW, 0.92),
+    },
+    'East Coast': {
+        ('RES2', 'mid_rise'): (ROUTE_FALLBACK, 0.0),
+        ('RES2', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('RES6', 'mid_rise'): (ROUTE_BAND_BELOW, 0.74),
+        ('RES6', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('COM1', 'high_rise'): (ROUTE_BAND_BELOW, 0.8),
+        ('COM2', 'high_rise'): (ROUTE_BAND_BELOW, 0.81),
+        ('COM3', 'high_rise'): (ROUTE_BAND_BELOW, 0.56),
+        ('COM8', 'high_rise'): (ROUTE_BAND_BELOW, 0.81),
+        ('COM9', 'mid_rise'): (ROUTE_BAND_BELOW, 0.8),
+        ('COM9', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('EDU1', 'mid_rise'): (ROUTE_BAND_BELOW, 0.85),
+        ('EDU1', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('EDU2', 'high_rise'): (ROUTE_BAND_BELOW, 0.77),
+        ('GOV1', 'high_rise'): (ROUTE_BAND_BELOW, 0.86),
+        ('GOV2', 'mid_rise'): (ROUTE_BAND_BELOW, 0.84),
+        ('GOV2', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('IND1', 'mid_rise'): (ROUTE_BAND_BELOW, 0.88),
+        ('IND1', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('IND2', 'high_rise'): (ROUTE_BAND_BELOW, 0.86),
+        ('IND3', 'high_rise'): (ROUTE_BAND_BELOW, 0.86),
+        ('IND4', 'mid_rise'): (ROUTE_BAND_BELOW, 0.88),
+        ('IND4', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('IND5', 'high_rise'): (ROUTE_BAND_BELOW, 0.9),
+        ('IND6', 'mid_rise'): (ROUTE_BAND_BELOW, 0.81),
+        ('IND6', 'high_rise'): (ROUTE_FALLBACK, None),
+        ('REL1', 'high_rise'): (ROUTE_FALLBACK, 0.47),
+    },
+}
+
+
+@pytest.mark.parametrize('region', ONE_ERA_FILLS)
+def test_every_filled_cell_of_a_one_era_region_takes_its_route(region: str) -> None:
+    """The 26 empty cells of each region, and only they, fill as enumerated."""
+    printed = get_hazus_occ_type_mapping()[1][region]
+    routes = get_fill_routes(region)
+    type_lists, weights = hazus_table_completion._tables(region)
+    empty = {
+        (occupancy, band)
+        for occupancy, bands in printed.items()
+        if occupancy != 'RES1'
+        for band in BANDS
+        if not bands[band]
+    }
+    assert {cell[:2] for cell in routes} == empty == set(ONE_ERA_FILLS[region])
+    assert all(cell[2] == '' for cell in routes)
+    for (occupancy, band, era), fill in routes.items():
+        route, kept = ONE_ERA_FILLS[region][(occupancy, band)]
+        offered = hazus_table_completion._route_candidates(
+            (occupancy, band, era), type_lists, weights, ()
+        )
+        assert fill.route == route, (occupancy, band)
+        assert [round(mass, 2) for _, _, mass in offered] == (
+            [] if kept is None else [kept]
+        ), (occupancy, band)
+        if route == ROUTE_FALLBACK:
+            assert fill == CellFill(ROUTE_FALLBACK, (band, ''), None)
+            continue
+        below = BANDS[BANDS.index(band) - 1]
+        assert fill.source == (occupancy, below, '')
+        assert fill.kept_mass >= HALF_MASS
+        assert (occupancy, below) not in IMPLAUSIBLE_PAIRS
+        # the fill is the source row on the target list, renormalized
+        source = dict(zip(type_lists[below], printed[occupancy][below]))
+        expected = np.array([source.get(t, 0) for t in type_lists[band]])
+        filled = get_completed_weights(region)[occupancy][band]
+        assert np.allclose(filled, 100.0 * expected / expected.sum())
+
+
+ONE_ERA_STORED = json.loads(
+    (Path(__file__).parent / 'data' / 'one_era_completion.json').read_text()
+)
+
+
+def test_the_one_era_completion_equals_the_stored_values() -> None:
+    """Every Mid-West and East Coast route and filled row equals the stored one."""
+    routes, rows = {}, {}
+    for region in ONE_ERA_FILLS:
+        completed = get_completed_weights(region)
+        for (occupancy, band, _), fill in get_fill_routes(region).items():
+            key = f'{region}|{occupancy}|{band}'
+            routes[key] = [fill.route, list(fill.source), fill.kept_mass]
+            rows[key] = completed[occupancy][band]
+    assert routes == ONE_ERA_STORED['fill_routes']
+    assert rows == ONE_ERA_STORED['filled_rows']
+
+
+@pytest.mark.parametrize('region', ONE_ERA_FILLS)
+def test_the_printed_agr1_rows_above_low_rise_are_never_sources(region: str) -> None:
+    """No printed AGR1 row above low-rise is filled, a source or a fallback input."""
+    printed = get_hazus_occ_type_mapping()[1][region]
+    _, weights = hazus_table_completion._tables(region)
+    marked = {
+        (occupancy, band)
+        for occupancy in printed
+        if occupancy != 'RES1'
+        for band in BANDS
+        if (occupancy, band) in IMPLAUSIBLE_PAIRS
+    }
+    printed_marked = {cell for cell in marked if printed[cell[0]][cell[1]]}
+    assert len(marked) == 12
+    assert printed_marked == {('AGR1', 'mid_rise'), ('AGR1', 'high_rise')}
+    routes = get_fill_routes(region)
+    for band in ('mid_rise', 'high_rise'):
+        assert ('AGR1', band, '') not in routes
+        assert 'AGR1' not in hazus_table_completion._fallback_inputs(
+            band, '', weights
+        )
+        assert all(fill.source != ('AGR1', band, '') for fill in routes.values())
+
+
+@pytest.mark.parametrize('region', ONE_ERA_FILLS)
+def test_a_one_era_region_keeps_its_printed_rows_and_fills_the_rest(
+    region: str,
+) -> None:
+    """Printed rows, RES1 included, are unchanged; a filled row sums to 100."""
+    printed = get_hazus_occ_type_mapping()[1][region]
+    completed = get_completed_weights(region)
+    assert completed['RES1'] == printed['RES1']
+    type_lists = get_hazus_occ_type_mapping()[0][region]
+    for occupancy, band, _ in get_fill_routes(region):
+        row = completed[occupancy][band]
+        assert len(row) == len(type_lists[band])
+        assert sum(row) == pytest.approx(100.0)
+    for occupancy, bands in printed.items():
+        if occupancy == 'RES1':
+            continue
+        for band, row in bands.items():
+            if row:
+                assert completed[occupancy][band] == row
+
+
+@pytest.mark.parametrize('region', ONE_ERA_FILLS)
+def test_every_cell_of_a_one_era_region_draws_at_four_design_levels(
+    build_inventory: Callable[..., AssetInventory],
+    region: str,
+) -> None:
+    """The inferer finds something to draw in every cell at each of four levels."""
+    cells = [
+        (occupancy, band)
+        for occupancy in get_hazus_occ_type_mapping()[1][region]
+        if occupancy != 'RES1'
+        for band in BANDS
+    ]
+    assets = {
+        f'{occupancy}|{band}|{level}': {
+            'OccupancyClass': occupancy,
+            'NumberOfStories': STORIES_IN_BAND[band],
+            'DesignLevel': level,
+        }
+        for occupancy, band in cells
+        for level in HAZUS_DESIGN_LEVELS
+    }
+    inferer = HazusEQStructureTypeInferer(
+        state=ONE_ERA_STATES[region], seed=1, complete_tables=True
+    )
+    verdicts = inferer.check(build_inventory(assets))
+    refused = verdicts[verdicts['diagnosis'] != DIAGNOSIS_OK]
+    assert len(verdicts) == len(cells) * len(HAZUS_DESIGN_LEVELS) == 324
+    assert refused.empty, list(refused.index)

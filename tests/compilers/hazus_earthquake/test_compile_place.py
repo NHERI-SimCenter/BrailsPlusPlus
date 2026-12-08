@@ -576,7 +576,7 @@ class TestFromPlace:
         ('change', 'options', 'match'),
         [
             ('nevada', {}, 'in each of California and Nevada, and a compilation'),
-            ('texas', {}, 'Census West region only, not Texas'),
+            ('texas', {}, 'West Coast region group, not Texas'),
             (
                 'texas and nevada',
                 {},

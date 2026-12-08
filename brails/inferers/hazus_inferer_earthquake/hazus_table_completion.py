@@ -32,7 +32,7 @@
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
 """
-Complete the West Coast Appendix A structure type tables.
+Complete the Appendix A structure type tables of each Hazus region group.
 
 The section "The completed West Coast tables" of the README beside this module states
 what the completion rests on.
@@ -41,13 +41,14 @@ what the completion rests on.
 
       CellFill
       is_implausible
-      get_west_coast_fill_routes
-      get_completed_west_coast_weights
+      get_fill_routes
+      get_completed_weights
 """
 
 from __future__ import annotations
 
 from copy import deepcopy
+from types import MappingProxyType
 from typing import NamedTuple
 
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
@@ -57,7 +58,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_occ_type_mapping,
     get_hazus_sampling_height_band,
     get_hazus_sampling_height_bands,
-    get_hazus_year_classes,
+    get_hazus_unreinforced_design_levels,
 )
 
 # The least share of its weight a source row must keep to pass a route.
@@ -68,9 +69,18 @@ ROUTE_BAND_BELOW = 'band_below'
 ROUTE_FALLBACK = 'fallback'
 
 _BANDS = tuple(get_hazus_sampling_height_bands())
-_ERAS = tuple(get_hazus_year_classes())
 _LOWEST_BAND = _BANDS[0]
 _HIGHEST_BAND = _BANDS[-1]
+
+# The types a route sets aside when it measures a source row's kept mass, by region
+# group: UNREINFORCED_MASONRY_TYPES where the region admits them at Pre-Code alone,
+# and none where it admits them at a later design level too.
+_SET_ASIDE = MappingProxyType(
+    {
+        region: UNREINFORCED_MASONRY_TYPES if levels == ('Pre-Code',) else ()
+        for region, levels in get_hazus_unreinforced_design_levels().items()
+    }
+)
 
 # Occupancy classes treated as implausible above low-rise, and those treated as
 # implausible at high-rise.
@@ -86,7 +96,7 @@ _IMPLAUSIBLE_AT_HIGH_RISE = (
     'REL1',
 )
 
-# The occupancy class and story band pairs treated as implausible for the region.
+# The occupancy class and story band pairs treated as implausible in every region.
 IMPLAUSIBLE_PAIRS = frozenset(
     {
         (occupancy, band)
@@ -100,17 +110,19 @@ IMPLAUSIBLE_PAIRS = frozenset(
 
 class CellFill(NamedTuple):
     """
-    How one empty West Coast cell is filled.
+    How one empty cell is filled.
 
     Attributes:
         route (str):
             ``ROUTE_ADJACENT_ERA``, ``ROUTE_BAND_BELOW`` or ``ROUTE_FALLBACK``.
         source (tuple):
             The source cell as ``(occupancy, band, era)``, or for the fallback the
-            ``(band, era)`` whose printed rows it combines.
+            ``(band, era)`` whose printed rows it combines. The era is ``''`` in the
+            Mid-West and East Coast tables, which have one era.
         kept_mass (float | None):
             The share of the source row's weight left on the target story band's type
-            list without ``UNREINFORCED_MASONRY_TYPES``, or None for the fallback.
+            list without the types the region sets aside (on the West Coast,
+            ``UNREINFORCED_MASONRY_TYPES``, elsewhere none), or None for a fallback.
     """
 
     route: str
@@ -143,58 +155,82 @@ def is_implausible(occupancy: str, stories: int) -> bool:
     ) in IMPLAUSIBLE_PAIRS
 
 
-def get_west_coast_fill_routes() -> dict[tuple[str, str, str], CellFill]:
+def get_fill_routes(region: str) -> dict[tuple[str, str, str], CellFill]:
     """
-    Return the route that fills each empty West Coast cell.
+    Return the route that fills each empty cell of a region group's tables.
 
     A cell takes the first of the two routes below whose source keeps at least
-    ``HALF_MASS`` of its weight on the target story band's type list without
-    ``UNREINFORCED_MASONRY_TYPES``, and otherwise the fallback. Cells of
-    ``IMPLAUSIBLE_PAIRS`` are filled but never serve as sources.
+    ``HALF_MASS`` of its weight on the target story band's type list without the
+    types the region sets aside, and otherwise the fallback. The West Coast sets
+    ``UNREINFORCED_MASONRY_TYPES`` aside, since it admits them at Pre-Code alone; the
+    Mid-West and East Coast, which admit them at Low-Code too, set none aside. Cells
+    of ``IMPLAUSIBLE_PAIRS`` are filled but never serve as sources, in every region.
 
     1. ``ROUTE_ADJACENT_ERA``: the same occupancy and story band in the neighboring
-       era, the later one where both are sources.
+       era, the later one where both are sources. The Mid-West and East Coast tables
+       have one era, so this route has no source there.
     2. ``ROUTE_BAND_BELOW``: the same occupancy and era one story band down.
     3. ``ROUTE_FALLBACK``: the printed rows of the story band and era, combined
        within each general building type (``_fallback_row``).
 
+    Args:
+        region (str):
+            Region group, as ``get_hazus_occ_type_mapping`` keys its tables.
+
     Returns:
         dict[tuple[str, str, str], CellFill]:
             One entry per cell of occupancy class, story band and era the tables
-            print no row for, keyed ``(occupancy, band, era)``.
+            print no row for, keyed ``(occupancy, band, era)``, with the era ``''``
+            in the Mid-West and East Coast tables.
+
+    Raises:
+        KeyError:
+            If ``region`` is not a region group of the tables.
     """
-    type_lists, weights = _west_coast_tables()
+    type_lists, weights = _tables(region)
     # blank cells of the printed tables, RES1 excluded
     empty_cells = [
         (occupancy, band, era)
         for occupancy, bands in weights.items()
         if occupancy != 'RES1'
         for band in _BANDS
-        for era in _ERAS
+        for era in bands[band]
         # an empty row is a cell the table leaves blank
         if not bands[band][era]
     ]
-    return {cell: _fill_route(cell, type_lists, weights) for cell in empty_cells}
+    return {
+        cell: _fill_route(cell, type_lists, weights, _SET_ASIDE[region])
+        for cell in empty_cells
+    }
 
 
-def get_completed_west_coast_weights() -> dict:
+def get_completed_weights(region: str) -> dict:
     """
-    Return the West Coast weights with every empty cell filled.
+    Return a region group's weights with every empty cell filled.
 
-    The nesting is that of the West Coast entry of the weights
-    ``get_hazus_occ_type_mapping`` returns, and each filled row aligns with its story
-    band's type list there. Printed rows, RES1 included, are returned unchanged.
+    The nesting is that of the region's entry of the weights
+    ``get_hazus_occ_type_mapping`` returns, with an era level on the West Coast only,
+    and each filled row aligns with its story band's type list there. Printed rows,
+    RES1 included, are returned unchanged.
+
+    Args:
+        region (str):
+            Region group, as ``get_hazus_occ_type_mapping`` keys its tables.
 
     Returns:
         dict:
-            Occupancy class to story band to era to a weight list, which sums to 100
-            for a filled cell.
+            Occupancy class to story band (to era, on the West Coast) to a weight
+            list, which sums to 100 for a filled cell.
+
+    Raises:
+        KeyError:
+            If ``region`` is not a region group of the tables.
     """
-    type_lists, weights = _west_coast_tables()
+    type_lists, weights = _tables(region)
     # The fills are written into a copy, so that no filled row becomes a source or a
     # fallback input for another cell.
-    completed = deepcopy(weights)
-    for cell, fill in get_west_coast_fill_routes().items():
+    completed = deepcopy(get_hazus_occ_type_mapping()[1][region])
+    for cell, fill in get_fill_routes(region).items():
         occupancy, band, era = cell
         if fill.route == ROUTE_FALLBACK:
             row = _fallback_row(band, era, type_lists, weights)
@@ -210,21 +246,47 @@ def get_completed_west_coast_weights() -> dict:
             row = [float(by_type.get(t, 0)) for t in type_lists[band]]
             total = sum(row)
             row = [100.0 * weight / total for weight in row]
-        completed[occupancy][band][era] = row
+        if era:
+            completed[occupancy][band][era] = row
+        else:
+            # a table of one era holds the row under its story band
+            completed[occupancy][band] = row
     return completed
 
 
-def _west_coast_tables() -> tuple[dict, dict]:
+def _tables(region: str) -> tuple[dict, dict]:
     """
-    Return the West Coast type lists and weights of the transcription.
+    Return a region group's type lists and weights, every non-RES1 row under an era.
+
+    Only the West Coast tables are stratified by era. The rows of the Mid-West and
+    East Coast tables are each held under the one era ``''``, so that the routes
+    read every region alike.
+
+    Args:
+        region (str):
+            Region group, as ``get_hazus_occ_type_mapping`` keys its tables.
 
     Returns:
         tuple[dict, dict]:
             Story band to structure type list, and occupancy class to story band to
-            era to the printed weights.
+            era to the printed weights. RES1 is held as the transcription holds it.
+
+    Raises:
+        KeyError:
+            If ``region`` is not a region group of the tables.
     """
     type_lists, weights = get_hazus_occ_type_mapping()
-    return type_lists[WEST_COAST], weights[WEST_COAST]
+    if region == WEST_COAST:
+        return type_lists[region], weights[region]
+    by_era = {
+        occupancy: (
+            bands
+            if occupancy == 'RES1'
+            else {band: {'': row} for band, row in bands.items()}
+        )
+        for occupancy, bands in weights[region].items()
+    }
+    return type_lists[region], by_era
 
 
 def _is_source(weights: dict, cell: tuple[str, str, str]) -> bool:
@@ -233,7 +295,7 @@ def _is_source(weights: dict, cell: tuple[str, str, str]) -> bool:
 
     Args:
         weights (dict):
-            The West Coast weights.
+            The region's weights, every non-RES1 row under an era (``_tables``).
         cell (tuple[str, str, str]):
             ``(occupancy, band, era)``.
 
@@ -253,6 +315,7 @@ def _kept_mass(
     target_band: str,
     type_lists: dict,
     weights: dict,
+    set_aside: tuple[str, ...],
 ) -> float:
     """
     Measure the share of a source row a target story band can use.
@@ -263,18 +326,20 @@ def _kept_mass(
         target_band (str):
             The story band of the cell being filled.
         type_lists (dict):
-            The West Coast type lists.
+            The region's type lists.
         weights (dict):
-            The West Coast weights.
+            The region's weights, every non-RES1 row under an era.
+        set_aside (tuple[str, ...]):
+            The structure types the region sets aside.
 
     Returns:
         float:
             The source row's weight on the target story band's type list without
-            ``UNREINFORCED_MASONRY_TYPES``, over its total weight.
+            ``set_aside``, over its total weight.
     """
     occupancy, band, era = source
     row = weights[occupancy][band][era]
-    usable = set(type_lists[target_band]) - set(UNREINFORCED_MASONRY_TYPES)
+    usable = set(type_lists[target_band]) - set(set_aside)
     kept = sum(
         weight
         for structure_type, weight in zip(type_lists[band], row)
@@ -284,7 +349,10 @@ def _kept_mass(
 
 
 def _route_candidates(
-    cell: tuple[str, str, str], type_lists: dict, weights: dict
+    cell: tuple[str, str, str],
+    type_lists: dict,
+    weights: dict,
+    set_aside: tuple[str, ...],
 ) -> list[tuple[str, tuple[str, str, str], float]]:
     """
     List the source each of the first two routes offers a cell.
@@ -293,9 +361,11 @@ def _route_candidates(
         cell (tuple[str, str, str]):
             The empty cell.
         type_lists (dict):
-            The West Coast type lists.
+            The region's type lists.
         weights (dict):
-            The West Coast weights.
+            The region's weights, every non-RES1 row under an era.
+        set_aside (tuple[str, ...]):
+            The structure types the region sets aside.
 
     Returns:
         list[tuple[str, tuple[str, str, str], float]]:
@@ -303,13 +373,15 @@ def _route_candidates(
             order.
     """
     occupancy, band, era = cell
-    position = _ERAS.index(era)
+    # the eras of the cell's table, oldest first; one era has no neighbor
+    eras = tuple(weights[occupancy][band])
+    position = eras.index(era)
     band_position = _BANDS.index(band)
     # The later era neighbor comes first, so it wins where both are sources.
     offered = [
-        (ROUTE_ADJACENT_ERA, (occupancy, band, _ERAS[index]))
+        (ROUTE_ADJACENT_ERA, (occupancy, band, eras[index]))
         for index in (position + 1, position - 1)
-        if 0 <= index < len(_ERAS)
+        if 0 <= index < len(eras)
     ]
     if band_position > 0:
         offered.append(
@@ -320,13 +392,16 @@ def _route_candidates(
         if route not in chosen and _is_source(weights, source):
             chosen[route] = source
     return [
-        (route, source, _kept_mass(source, band, type_lists, weights))
+        (route, source, _kept_mass(source, band, type_lists, weights, set_aside))
         for route, source in chosen.items()
     ]
 
 
 def _fill_route(
-    cell: tuple[str, str, str], type_lists: dict, weights: dict
+    cell: tuple[str, str, str],
+    type_lists: dict,
+    weights: dict,
+    set_aside: tuple[str, ...],
 ) -> CellFill:
     """
     Choose the route that fills one empty cell.
@@ -335,9 +410,11 @@ def _fill_route(
         cell (tuple[str, str, str]):
             The empty cell.
         type_lists (dict):
-            The West Coast type lists.
+            The region's type lists.
         weights (dict):
-            The West Coast weights.
+            The region's weights, every non-RES1 row under an era.
+        set_aside (tuple[str, ...]):
+            The structure types the region sets aside.
 
     Returns:
         CellFill:
@@ -349,7 +426,7 @@ def _fill_route(
         (
             CellFill(route, source, kept_mass)
             for route, source, kept_mass in _route_candidates(
-                cell, type_lists, weights
+                cell, type_lists, weights, set_aside
             )
             if kept_mass >= HALF_MASS
         ),
@@ -367,7 +444,7 @@ def _fallback_inputs(band: str, era: str, weights: dict) -> dict[str, list]:
         era (str):
             The era of the cell being filled.
         weights (dict):
-            The West Coast weights.
+            The region's weights, every non-RES1 row under an era.
 
     Returns:
         dict[str, list]:
@@ -398,9 +475,9 @@ def _fallback_row(
         era (str):
             The era of the cell being filled.
         type_lists (dict):
-            The West Coast type lists.
+            The region's type lists.
         weights (dict):
-            The West Coast weights.
+            The region's weights, every non-RES1 row under an era.
 
     Returns:
         list[float]:
