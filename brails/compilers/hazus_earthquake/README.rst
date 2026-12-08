@@ -530,38 +530,39 @@ story count. A notice counts them.
 The step gives every footprint that still holds no story count one, in each world,
 before the unit budget runs, so that every building reaches the budget with a story
 count, from which the budget computes its gross area. It reads world 0's merged
-inventory after ``s2.3``. It runs ``ObservedDonorImputer`` with the compiler's
-settings on those footprints, without their occupancy class, unit count or
+inventory after ``s2.3_rank_story_counts``. It runs ``ObservedDonorImputer`` with the
+compiler's settings on those footprints, without their occupancy class, unit count or
 residential status, so that the occupancy class does not rank the donors, and it
 keeps only the story count. The imputer's own status round filters the donors, as in
 ``s4.1_imputation``, by the residential status it draws. The donors are those of
 ``s4.1_imputation``. Where the footprint holds an occupancy class of its own, a drawn
 story count that this occupancy class makes implausible (see "Pair re-draw" below) is
 refused. So is a story count with which that occupancy class and a local
-``BuildingType`` of the footprint yield no structure type, unless the footprint
-holds a ``StructureType``. A footprint without an occupancy class of its own is not
-checked here, since the class it would be checked with is not the one it keeps.
+``BuildingType`` of the footprint yield no structure type, unless the footprint holds
+a ``StructureType``. A footprint without an occupancy class of its own is not checked
+here, since the occupancy class it would be checked with is not the one it keeps.
 Where the unit budget gives it an occupancy class, it keeps the drawn story count,
 which no check reads, and it is excluded where that pair leaves its local building
 type no structure type. Elsewhere ``s4.1_imputation`` copies its occupancy class and
-story count together and checks them. The compiler asks
-``HazusEQStructureTypeInferer.yields_structure_type``, which reads the completed
-tables of the study area's state, the within-type splits and the fallbacks for a
-building type from the local inventory. Where the footprint holds a year, it reads
-that year's era and the design level the footprint holds, or else the one that the
-design level inferer of ``s5.1`` gives the year. Without a year it accepts any era,
-and any design level unless the footprint holds one. This is the *structure type
-check*. After a refusal the imputer's repair tries other donors, up to
-``max_attempts``. A footprint whose repair finds none keeps its first draw, and where
-that leaves it no structure type, it is excluded where its structure type is drawn
-(``s5.1`` or ``s5.3``). A building that passes the check without a year can still be
-excluded there, where the year that ``s4.2`` or ``s5.2`` gives it later selects an
-era or a design level without a structure type, since no step draws that year again.
-A footprint with no donor within the imputer's cap or in its block group takes the
-nearest donors at any distance, in a second run of the imputer without a cap. The log
-``story_draw`` holds the rows of both runs, as the log ``imputer`` holds those of
-``s4.1``: the rows of the status round, which copy no value, and those of the draw,
-with the column ``any_distance`` true for the second run.
+story count together and checks them. The compiler asks the structure type inferer,
+built with the completed tables of the study area's state, whether the footprint has
+a structure type to draw, as for a building that ``trusted_building_type_assets``
+would name (``HazusEQStructureTypeInferer.yields_structure_type``). Where the
+footprint holds a year, it reads that year's era and the design level the footprint
+holds, or else the one that the design level inferer of ``s5.1_structure`` gives the
+year. Without a year it accepts any era, and any design level unless the footprint
+holds one. This is the *structure type check*. After a refusal the imputer's repair
+tries other donors, up to ``max_attempts``. A footprint whose repair finds none keeps
+its first draw, and where that leaves it no structure type, it is excluded where its
+structure type is drawn (``s5.1_structure`` or ``s5.3_nonresidential_structure``). A
+building that passes the check without a year can still be excluded there, where the
+year that ``s4.2_residential_year`` or ``s5.2_nonresidential_year`` gives it later
+selects an era or a design level without a structure type, since no step draws that
+year again. A footprint with no donor within the imputer's cap or in its block group
+takes the nearest donors at any distance, in a second run of the imputer without a
+cap. The log ``story_draw`` holds the rows of both runs, as the log ``imputer`` holds
+those of ``s4.1_imputation``: the rows of the status round, which copy no value, and
+those of the draw, with the column ``any_distance`` true for the second run.
 
 The drawn story counts are frozen after the budget, as the part ``s3.1_story_draw``
 of the ``imputed`` source: in each world, the drawn story count of each footprint
@@ -814,22 +815,21 @@ exclusion under the report stage of the check that refused the building,
 ``s5.1_design_level`` or ``s5.1_structure_type``, or under ``s5.1_resolution``
 where the loop acted and the building was refused again.
 
-The structure type. ``HazusEQStructureTypeInferer`` draws a structure type
-for each building the loop admits, from the completed West Coast tables of
-the Hazus manual. A general building type the building holds, such as NSI's
-building type ``W``, restricts the draw to its structure types. Where the weights
-give that building type no weight in the building's cell, the draw takes the
-*within-type split* of that type from the 7.0 edition of the manual, where
-``get_hazus_west_coast_within_type_splits`` holds one, whatever the source
-of the building type, as the section "Within-type splits" of
-``brails/inferers/hazus_inferer_earthquake/README.rst`` states. A ``RES1`` of
-building type ``C`` therefore draws ``C2`` whatever the building's year, and NSI's
-``C`` on a ``RES1`` is not withheld. A ``RES3`` building whose housing records in NSI
+The structure type. ``HazusEQStructureTypeInferer`` draws a structure type for each
+building the loop admits. The compiler builds the inferer with the study area's
+state, the run's seed and the world's index. It sets ``complete_tables=True``, so
+that a building also draws in the cells of the West Coast tables that the Hazus
+manual leaves without a distribution, and it names in
+``trusted_building_type_assets`` the buildings whose building type comes from the
+local inventory (see "Local inputs"). A general building type the building holds,
+such as NSI's building type ``W``, restricts the draw to its structure types. The
+inferer's README, ``brails/inferers/hazus_inferer_earthquake/README.rst``, states
+which editions of the manual its tables come from and what the draw takes where they
+give the building type no weight. A ``RES3`` building whose housing records in NSI
 are all mobile homes keeps the building type of its governing record, ``MH`` where
 NSI gives the code ``H``, so it draws the structure type ``MH`` where the tables give
-``MH`` weight on ``RES3``, as the West Coast tables do at one to three stories. At
-four stories and above they give ``MH`` no weight, and the resolution loop withholds
-the building type.
+``MH`` weight on ``RES3``, and otherwise the resolution loop withholds the building
+type.
 
 The height class. ``HazusEQHeightClassInferer`` gives a height class to each
 building that holds a structure type and no height class, whether this step
@@ -1405,24 +1405,16 @@ Some local values act on more than their own feature:
   compiler names the buildings whose building type comes from the local inventory
   in the structure type inferer's ``trusted_building_type_assets``; the buildings
   whose building type comes from NSI or from a caller's footprints are not named.
-  Where the weights give the building type none for the building's occupancy class
-  and story band, the draw takes a within-type split where one is held, whatever the
-  source of the building type, as ``s5.1_structure`` states. Where neither gives the
-  building type weight, a ``RES1`` whose building type ``S`` comes from the
-  local inventory draws from ``STRUCTURE_TYPE_FALLBACKS``, as the section "Building
-  types without weight on RES1" of
-  ``brails/inferers/hazus_inferer_earthquake/README.rst`` states. A building whose
-  building type ``W`` comes from the local inventory draws at mid-rise the wood type
-  of the low-rise cell of its occupancy class and era (``FALLBACK_STORY_BANDS``),
-  except in an implausible pair such as ``AGR1`` at mid-rise and where neither the
-  weights nor a within-type split of that cell gives wood weight, as on ``RES2`` and
-  ``COM10`` (the section "Wood at mid-rise" there). A story count or an occupancy
-  class that ``s3.1_story_draw``, ``s4.1_imputation`` or ``s4.3_pair_redraw`` draws
-  or copies for a building with a local building type (at ``s3.1_story_draw``, only
-  where the footprint holds an occupancy class of its own) is refused where the
-  structure type check (see ``s3.1_story_draw``) refuses it, and another donor is
-  tried, as those sections state. Not every draw is checked, and a building can still
-  end excluded, as ``s3.1_story_draw`` states.
+  A building so named can draw from a fallback of the inferer where neither its
+  tables nor a within-type split give the building type weight, as the sections
+  "Building types without weight on RES1" and "Wood at mid-rise" of
+  ``brails/inferers/hazus_inferer_earthquake/README.rst`` state. A story count or an
+  occupancy class that ``s3.1_story_draw``, ``s4.1_imputation`` or
+  ``s4.3_pair_redraw`` draws or copies for a building with a local building type (at
+  ``s3.1_story_draw``, only where the footprint holds an occupancy class of its own)
+  is refused where the structure type check (see ``s3.1_story_draw``) refuses it, and
+  another donor is tried, as those sections state. Not every draw is checked, and a
+  building can still end excluded, as ``s3.1_story_draw`` states.
 
 The report's summary holds a section ``local`` that counts what became of the local
 records (the section "The summary" of ``brails/compilers/README.rst``), and a notice
@@ -1447,13 +1439,11 @@ These limits hold:
   whose structure type would be drawn is then excluded as ``missing_input``
   under ``s5.1_structure_type`` or ``s5.3_structure_type``, in each world from
   which no earlier step excluded it.
-- A local ``BuildingType`` that the tables give no weight for the building's
-  occupancy class and story band, such as ``MH`` on a ``RES1`` or ``W`` on a
-  ``RES2``, leaves the draw no structure type where neither a within-type split nor
-  a fallback gives it one, as the sections "Building types without weight on RES1"
-  and "Wood at mid-rise" of ``brails/inferers/hazus_inferer_earthquake/README.rst``
-  state. The building is excluded as ``conflict`` under ``s5.1_structure_type`` or
-  ``s5.3_structure_type``, in each world from which no earlier step excluded it.
+- A local ``BuildingType`` for which the structure type inferer has nothing to draw
+  at the building's occupancy class and story count, such as ``MH`` on a ``RES1`` or
+  ``W`` on a ``RES2``, leaves the building without a structure type. The building is
+  excluded as ``conflict`` under ``s5.1_structure_type`` or ``s5.3_structure_type``,
+  in each world from which no earlier step excluded it.
 - A local ``StructureType`` that is not a Hazus structure type, such as
   ``W1X``, is never drawn, so no draw refuses it. Where the building holds no
   height class, the height class operation of ``s5.1`` excludes it as
@@ -1908,10 +1898,9 @@ Scope
 The implausible pairs are those of the completed West Coast tables.
 ``IMPLAUSIBLE_PAIRS`` is a module constant, so a list for another region is
 a change to the code, not an argument. A pair the re-draw only logs stays
-implausible. The structure type inferer still draws a type for such an
-asset under ``complete_tables=True``. Its tables give a distribution of
-structure types for each cell, a combination of occupancy class, story band
-(none for RES1) and, in the West Coast tables, era.
+implausible. The structure type inferer still draws a type for such an asset under
+``complete_tables=True``, from the filled cells that the section "The completed West
+Coast tables" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` describes.
 
 A re-drawn asset keeps its other features, so a RES2 asset re-drawn to another
 occupancy class keeps the year drawn for it as RES2.
