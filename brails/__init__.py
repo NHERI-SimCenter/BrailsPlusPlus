@@ -44,7 +44,7 @@
 from .utils.importer import Importer
 # Package metadata:
 name = 'brails'
-__version__ = '5.0.0rc1'
+__version__ = '5.0.0rc2'
 __copyright__ = (
     'Copyright (c) 2024, The Regents of the University of California'
 )
