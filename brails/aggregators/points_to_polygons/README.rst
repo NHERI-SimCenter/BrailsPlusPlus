@@ -168,16 +168,16 @@ footprint none, the room is read on the story count of the governing record that
 footprint would have with the record joined, which may be the record itself. Where a
 footprint lacks room, the record tries the next within the cap, and where none that
 accepts it has room, it is left unlinked with the reason ``no_room_within_cap``. A
-walking record whose own occupancy class is ``RES1`` or ``RES2``, and a record of no
-housing occupancy class, are not tested for room. A walking ``RES1`` record of 3
-units, whose own occupancy class is ``RES3B``, is tested, and a ``RES2`` record is
-not. A footprint without a capacity takes walking records by the rules of the walk
-alone. For example, at 300 sq ft per unit, a footprint of 1,200 sq ft in plan at 2
-stories that holds a ``RES3B`` record of 4 units inside has room for 4, so a walking
-``RES3C`` record of 6 units passes it for the next footprint. On a footprint that
-``local_units`` names, the join writes the units of its records as on any other and
-cuts none. The cut below reads the capacity on the governing record that a footprint
-holds at the end of the walk.
+record's own occupancy class, not NSI's ``OccupancyClass``, decides the test: a
+record whose ``OccupancyClass`` in NSI is ``RES1`` and whose ``NumberOfUnits`` is 3
+is tested, since its own occupancy class is ``RES3B``, and a ``RES2`` record is not,
+whatever its units. A footprint without a capacity takes walking records by the rules
+of the walk alone. For example, at 300 sq ft per unit, a footprint of 1,200 sq ft in
+plan at 2 stories that holds a ``RES3B`` record of 4 units inside has room for 4, so
+a walking ``RES3C`` record of 6 units passes it for the next footprint. On a
+footprint that ``local_units`` names, the join writes the units of its records as on
+any other and cuts none. The cut below reads the capacity on the governing record
+that a footprint holds at the end of the walk.
 
 Where a footprint's housing units exceed its capacity, the units above it are cut,
 never below one unit, and the occupancy class becomes the count band of the units
