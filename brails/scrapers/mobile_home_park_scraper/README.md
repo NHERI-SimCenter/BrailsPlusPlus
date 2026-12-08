@@ -2,43 +2,70 @@
 
 `MobileHomeParkScraper` reads the mobile-home park points of the Homeland
 Infrastructure Foundation-Level Data (HIFLD) that lie inside a region and returns
-them as an asset inventory. It lives in `mobile_home_park_scraper.py` beside this
-page. This page states where the points come from, what a read returns, and the
-scraper's limits. The docstrings state the arguments, the return values and the
-errors.
+them as an asset inventory. It is defined in `mobile_home_park_scraper.py`, beside
+this page. This page states where the points come from, which write of the archive
+the scraper reads, what the scraper returns, and its limits. The docstrings state
+the arguments, the return values and the errors.
 
-## The source
+## Inputs
 
 HIFLD holds a layer of the mobile-home parks of the United States, one point per
 park. SeerAI keeps an archive of HIFLD layers on Source Cooperative, and the scraper
-reads the park layer from it anonymously, over HTTPS: the bucket `PARK_BUCKET_URL`,
-folder `PARK_PREFIX`.
+reads the park layer from that archive anonymously over HTTPS, from the folder
+`PARK_PREFIX` of the bucket `PARK_BUCKET_URL`. `get_assets` takes the region whose
+parks it returns, with the region's boundary in `EPSG:4326`.
+
+## Method
 
 The archive holds the layer as one Parquet file of points in longitude and latitude,
-written in parts. Each complete write leaves in the folder a marker named
-`_committed_<id>` that lists the parts it added, and a finished file holds a
-`_SUCCESS` marker. The scraper lists the folder, takes the newest `_committed_`
-marker by its time of modification and reads the parts it lists. `marker` and
-`written` record that marker's name and time, so a result can be traced to the write
-it came from.
+written in parts. Each complete write leaves a marker named `_committed_<id>` in the
+folder, and the marker lists the parts that the write added. The folder of a finished
+file holds a `_SUCCESS` marker. The scraper requests the folder's listing, takes the
+newest `_committed_` marker by its time of modification and reads the parts that
+marker lists. The scraper's attributes `marker` and `written` record that marker's
+name and its time of modification, so that a result can be traced to the write it
+came from.
 
-## What a read returns
+> [!NOTE]
+> For example, suppose the folder holds `_SUCCESS` and two markers: an older one that
+> lists the parts `part-0` and `part-1`, and a newer one that lists `part-2`. The
+> scraper reads `part-2` alone, and `marker` names the newer marker. The result is
+> the whole layer only if the newer write rewrote the whole file. [Scope] states
+> that assumption. Had that write only added `part-2`, the parks of `part-0` and
+> `part-1` would be missing from the result.
 
-`get_assets` returns one point asset per park strictly inside the region; a point on
-the boundary is outside. Each asset is keyed by the park's `MHPID`, `PARK_ID_COLUMN`,
-as an integer, and carries the HIFLD columns as features under their HIFLD names. The
-scraper reads only the region it is given; `HazusEQInventoryCompiler` reads the
-points within `mh_park_radius_m` of the footprints' bounding box.
+When the listing is truncated, or shows no complete write, the scraper raises
+`RuntimeError`. Its message asks the user to try again later, since the archive may
+be in the middle of a write. A listing shows no complete write when it holds no
+`_SUCCESS` marker or no `_committed_` marker, or when its newest `_committed_` marker
+lists no part.
 
-## Limits
+The scraper reads the points of a part as longitude and latitude when the part states
+no CRS, or states `EPSG:4326` (`GEOGRAPHIC_CRS`) or `OGC:CRS84`. For a part that
+states any other CRS, the scraper raises `ValueError`.
+
+## Results
+
+`get_assets` returns one point asset per park strictly inside the region. A point on
+the boundary counts as outside. Each asset is keyed by the park's `MHPID`
+(`PARK_ID_COLUMN`) as an integer and carries the HIFLD columns as features, under
+their HIFLD names. If a park inside the region has an `MHPID` that is not a whole
+number, or that another park inside the region shares, the scraper raises
+`ValueError`.
+
+The scraper reads only the region it is given. When `HazusEQInventoryCompiler` is
+not given the park points, the compiler reads the points within `mh_park_radius_m`
+of the footprints' bounding box. `mh_park_radius_m` is an option of the
+[unit budget], and the compiler takes the value from its budget options.
+
+## Scope
 
 - Every call downloads the whole layer for the United States and filters it in
-  memory. Nothing is written to disk or kept between calls.
-- Only the parts of the newest marker are read, so the read assumes that the last
-  write rewrote the whole file. A listing that is truncated, or that shows no
-  complete write, raises `RuntimeError` whose message asks to try again later, since
-  the archive may be in the middle of a write.
+  memory. Nothing is written to disk, and the layer is not kept between calls.
+- Only the parts that the newest marker lists are read, so the read assumes that the
+  last write rewrote the whole file.
 - The points are as current as the archive's copy of HIFLD, which the scraper does
   not check against any other source.
-- A park whose `MHPID` is not a whole number, or is shared with another park inside
-  the region, raises `ValueError`.
+
+[Scope]: #scope
+[unit budget]: ../../inferers/acs_unit_budget/README.md
