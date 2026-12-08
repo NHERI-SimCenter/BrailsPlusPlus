@@ -254,7 +254,7 @@ report's summary holds the same counts under `story_counts`.
 
 With `merge_stacked`, which is off by default, `StackedFootprintMerge` first merges
 the stacked Overture footprints of one building, such as a podium and the towers
-drawn on it, into one footprint, as the section "The method" of
+drawn on it, into one footprint, as the section "Method" of
 `brails/aggregators/stacked_footprints/README.md` states. A footprint takes part
 where its `footprint_provider` is `overture`, it holds an `overture_id` and no
 `FootprintEdit`, and, for a local polygon, no `LocalHeight`. Every other local
