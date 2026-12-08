@@ -408,6 +408,12 @@ compiler runs. The README beside each module describes that module in full.
 - **`OvertureMapsFootprintScraper.get_footprints` and `KnnImputer` no longer print a
   `Pandas4Warning` under pandas 3.1 or later.** They no longer pass `inplace=True` to
   pandas, which pandas 3.1 deprecates.
+- **The package ships the housing unit inventory schema and three module READMEs.**
+  Without the schema, `HousingUnitInventory.read_from_json` raised
+  `FileNotFoundError` in a package installed from a wheel, `pip install .` included,
+  though not in an editable install. The READMEs of `points_to_polygons`,
+  `mobile_home_park_scraper` and `us_census_scrapers`, to which docstrings in those
+  modules point, are installed beside their modules.
 
 ---
 
