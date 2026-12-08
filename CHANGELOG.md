@@ -380,6 +380,14 @@ compiler runs. The README beside each module describes that module in full.
   the tracts fetched so far. When it raises, it writes nothing. A footprint is
   located by the centroid of its exterior rings. An asset on an edge shared by two
   tracts takes the lower GEOID.
+- **`PyncodaHousingUnitAllocator.allocate` assigns no housing units under pandas
+  3.** There `simcenter-pyncoda-fork` 3.0.0.post2 fails with "Invalid value '0.5'
+  for dtype 'int64'". pandas 3 requires Python 3.11 or later, and neither BRAILS nor
+  its dependencies bound pandas from above. New installs on Python 3.11 and 3.12
+  resolved pandas 3.1.1 in tests of 2026-11-20. To assign housing units in such an
+  environment, run `pip install "pandas<3"` there. When pyncoda fails, `allocate`
+  raises `RuntimeError` with the pyncoda error as its cause, and under pandas 3 its
+  message names this limitation. It previously printed the error and returned.
 
 ### Fixed
 - **`read_from_geojson` reads the possible worlds of a file without `n_worlds`** from

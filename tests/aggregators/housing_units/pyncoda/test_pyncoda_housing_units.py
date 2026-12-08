@@ -886,20 +886,26 @@ def test_assign_housing_units_census_scraper_failure(
         allocator.allocate()
 
 
+@pytest.mark.parametrize(
+    ('pandas_version', 'hint_count'), [('2.3.3', 0), ('3.0.5', 1)]
+)
 def test_assign_housing_units_pyncoda_process_failure(
     simple_inventory: AssetInventory,
     valid_key_features: dict[str, str],
     lean_buildings_gdf_one: gpd.GeoDataFrame,
     mocker: MockerFixture,
     tmp_path: Path,
+    pandas_version: str,
+    hint_count: int,
 ) -> None:
-    """It should catch pyncoda exceptions and return None without crashing."""
+    """A pyncoda error raises RuntimeError from it, naming pandas 3 only under it."""
     _mock_happy_path_dependencies(mocker, lean_buildings_gdf_one)
+    mocker.patch.object(ah.pd, '__version__', pandas_version)
 
-    # Raise during workflow construction
-    mocker.patch.object(
-        ah, 'process_community_workflow', side_effect=ValueError('boom')
-    )
+    # Raise where pyncoda fails under pandas 3, in process_communities
+    fake_workflow = mocker.Mock()
+    fake_workflow.process_communities.side_effect = TypeError('boom')
+    mocker.patch.object(ah, 'process_community_workflow', return_value=fake_workflow)
 
     output_dir = tmp_path / 'test_output'
     output_dir.mkdir()
@@ -910,8 +916,10 @@ def test_assign_housing_units_pyncoda_process_failure(
         key_features=valid_key_features,
         work_dir=output_dir,
     )
-    result = allocator.allocate()
-    assert result is None
+    with pytest.raises(RuntimeError, match='while running pyncoda: boom') as exc:
+        allocator.allocate()
+    assert isinstance(exc.value.__cause__, TypeError)
+    assert str(exc.value).count('does not support pandas 3') == hint_count
 
 
 def test_assign_housing_units_pyncoda_empty_result(
