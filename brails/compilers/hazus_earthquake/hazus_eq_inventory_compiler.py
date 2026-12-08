@@ -491,73 +491,73 @@ LOG_NAMES = (
 )
 
 # The frozen stages, in the order they are frozen.
-STAGE_S01_FOOTPRINTS = 's01_footprints'
-STAGE_S01_LOCAL = 's01_local'
-STAGE_S02_NSI_JOIN = 's02_nsi_join'
-STAGE_S02_DERIVED = 's02_derived'
-STAGE_S02_COUNT_CLASS = 's02_count_class'
-STAGE_S02_GROUP_CLASS = 's02_group_class'
-STAGE_S02_WITHHELD = 's02_withheld'
-STAGE_S02_UNIT_CUT = 's02_unit_cut'
-STAGE_S02_WITHHELD_JOIN = 's02_withheld_join'
-STAGE_S03_STORY_COUNTS = 's03_story_counts'
-STAGE_S03_WITHHELD = 's03_withheld'
-STAGE_S04_UNIT_CUT = 's04_unit_cut'
-STAGE_S04_UNIT_WITHHELD = 's04_unit_withheld'
-STAGE_S04_UNIT_WITHHELD_JOIN = 's04_unit_withheld_join'
-STAGE_S04_UNIT_BUDGET = 's04_unit_budget'
-STAGE_S04_STORY_DRAW = 's04_story_draw'
-STAGE_S04_WITHHELD = 's04_withheld'
-STAGE_S04_WITHHELD_JOIN = 's04_withheld_join'
-STAGE_S05_IMPUTATION = 's05_imputation'
-STAGE_S05_WITHHELD = 's05_withheld'
-STAGE_S05_VIEW = 's05_view'
-STAGE_S05_DONORS = 's05_donors'
-STAGE_S06_RESIDENTIAL_YEAR = 's06_residential_year'
-STAGE_S07_WITHHELD = 's07_withheld'
-STAGE_S07_PAIR_REDRAW = 's07_pair_redraw'
-STAGE_S07_DERIVED = 's07_derived'
-STAGE_S08_STRUCTURE = 's08_structure'
-STAGE_S08_DERIVED = 's08_derived'
-STAGE_S08_VIEW = 's08_view'
-STAGE_S09_NONRESIDENTIAL_YEAR = 's09_nonresidential_year'
-STAGE_S10_NONRESIDENTIAL_STRUCTURE = 's10_nonresidential_structure'
-STAGE_S10_DERIVED = 's10_derived'
-STAGE_S12_WITHHELD_LOCAL = 's12_withheld_local'
-STAGE_S12_WITHHELD_JOIN = 's12_withheld_join'
-STAGE_S12_WITHHELD_FOOTPRINT = 's12_withheld_footprint'
-STAGE_S13_WITHHELD = 's13_withheld'
-STAGE_S14_WITHHELD = 's14_withheld'
-STAGE_S14_WITHHELD_FOOTPRINT = 's14_withheld_footprint'
-STAGE_S12_GROSS_AREA = 's12_gross_area'
-STAGE_S13_REPLACEMENT_COST = 's13_replacement_cost'
-STAGE_S14_BUILDING_TYPE = 's14_building_type'
-STAGE_S15_OUTPUT = 's15_output'
+STAGE_S1_2_FOOTPRINTS = 's1.2_footprints'
+STAGE_S1_2_LOCAL = 's1.2_local'
+STAGE_S2_2_NSI_JOIN = 's2.2_nsi_join'
+STAGE_S2_2_DERIVED = 's2.2_derived'
+STAGE_S2_2_COUNT_CLASS = 's2.2_count_class'
+STAGE_S2_2_GROUP_CLASS = 's2.2_group_class'
+STAGE_S2_2_WITHHELD = 's2.2_withheld'
+STAGE_S2_2_UNIT_CUT = 's2.2_unit_cut'
+STAGE_S2_2_WITHHELD_JOIN = 's2.2_withheld_join'
+STAGE_S2_3_RANK_STORY_COUNTS = 's2.3_rank_story_counts'
+STAGE_S2_3_WITHHELD = 's2.3_withheld'
+STAGE_S3_2_UNIT_CUT = 's3.2_unit_cut'
+STAGE_S3_2_UNIT_WITHHELD = 's3.2_unit_withheld'
+STAGE_S3_2_UNIT_WITHHELD_JOIN = 's3.2_unit_withheld_join'
+STAGE_S3_3_UNIT_BUDGET = 's3.3_unit_budget'
+STAGE_S3_1_STORY_DRAW = 's3.1_story_draw'
+STAGE_S3_3_WITHHELD = 's3.3_withheld'
+STAGE_S3_3_WITHHELD_JOIN = 's3.3_withheld_join'
+STAGE_S4_1_IMPUTATION = 's4.1_imputation'
+STAGE_S4_1_WITHHELD = 's4.1_withheld'
+STAGE_S4_1_VIEW = 's4.1_view'
+STAGE_S4_1_DONORS = 's4.1_donors'
+STAGE_S4_2_RESIDENTIAL_YEAR = 's4.2_residential_year'
+STAGE_S4_3_WITHHELD = 's4.3_withheld'
+STAGE_S4_3_PAIR_REDRAW = 's4.3_pair_redraw'
+STAGE_S4_3_DERIVED = 's4.3_derived'
+STAGE_S5_1_STRUCTURE = 's5.1_structure'
+STAGE_S5_1_DERIVED = 's5.1_derived'
+STAGE_S5_1_VIEW = 's5.1_view'
+STAGE_S5_2_NONRESIDENTIAL_YEAR = 's5.2_nonresidential_year'
+STAGE_S5_3_NONRESIDENTIAL_STRUCTURE = 's5.3_nonresidential_structure'
+STAGE_S5_3_DERIVED = 's5.3_derived'
+STAGE_S6_2_WITHHELD_LOCAL = 's6.2_withheld_local'
+STAGE_S6_2_WITHHELD_JOIN = 's6.2_withheld_join'
+STAGE_S6_2_WITHHELD_FOOTPRINT = 's6.2_withheld_footprint'
+STAGE_S6_3_WITHHELD = 's6.3_withheld'
+STAGE_S6_4_WITHHELD = 's6.4_withheld'
+STAGE_S6_4_WITHHELD_FOOTPRINT = 's6.4_withheld_footprint'
+STAGE_S6_2_GROSS_AREA = 's6.2_gross_area'
+STAGE_S6_3_REPLACEMENT_COST = 's6.3_replacement_cost'
+STAGE_S6_4_BUILDING_TYPE = 's6.4_building_type'
+STAGE_S7_1_OUTPUT = 's7.1_output'
 
 # The stages the report records actions and exclusions under.
 REPORT_STAGES = (
-    's01_footprints',
-    's02_nsi_join',
-    's03_story_counts',
-    's04_unit_cut',
-    's04_unit_budget',
-    's05_imputation',
-    's06_residential_year',
-    's07_pair_redraw',
-    's08_design_level',
-    's08_resolution',
-    's08_structure_type',
-    's08_height_class',
-    's08_carve_out',
-    's09_nonresidential_year',
-    's10_design_level',
-    's10_resolution',
-    's10_structure_type',
-    's10_height_class',
-    's10_carve_out',
-    's11_schema_check',
-    's13_replacement_cost',
-    's14_building_type',
+    's1.2_footprints',
+    's2.2_nsi_join',
+    's2.3_rank_story_counts',
+    's3.2_unit_cut',
+    's3.3_unit_budget',
+    's4.1_imputation',
+    's4.2_residential_year',
+    's4.3_pair_redraw',
+    's5.1_design_level',
+    's5.1_resolution',
+    's5.1_structure_type',
+    's5.1_height_class',
+    's5.1_carve_out',
+    's5.2_nonresidential_year',
+    's5.3_design_level',
+    's5.3_resolution',
+    's5.3_structure_type',
+    's5.3_height_class',
+    's5.3_carve_out',
+    's6.1_schema_check',
+    's6.3_replacement_cost',
+    's6.4_building_type',
 )
 
 # The categories the run files an exclusion under. The section "Exclusion
@@ -601,7 +601,7 @@ _EQUAL_AREA_CRS = 'EPSG:6933'
 # inferer or the height class inferer refuses an asset. An asset ACSYearBuiltSampler
 # finds infeasible lies in a block group the census tables do not cover.
 # ResidentialNeighborYearSampler gives no_donor to an asset that has no residential
-# neighbor with a construction year, which is filed, as s13's building without a
+# neighbor with a construction year, which is filed, as s6.3's building without a
 # donor is, as having no plausible value.
 _DIAGNOSIS_CATEGORY = {
     DIAGNOSIS_INVALID: MISSING_INPUT_CATEGORY,
@@ -610,7 +610,7 @@ _DIAGNOSIS_CATEGORY = {
     DIAGNOSIS_NO_DONOR: NO_PLAUSIBLE_VALUE_CATEGORY,
 }
 
-# The feature of the stage of s13's values holding the source label of each value.
+# The feature of the stage of s6.3's values holding the source label of each value.
 _VALUE_SOURCE_KEY = 'ReplacementCostSource'
 
 # The occupancy class whose NSI story count is kept over the height count, and the
@@ -1258,7 +1258,7 @@ class CompilationResult(NamedTuple):
             inventory's assets, not copies. Without a boundary it is
             :attr:`inventory`.
         boundary_assets (frozenset[str] | None):
-            The ids of the footprints of ``s01_footprints`` inside the boundary.
+            The ids of the footprints of ``s1.2_footprints`` inside the boundary.
             ``None`` without a boundary.
     """
 
@@ -1503,7 +1503,7 @@ class _ImputationOutcome(NamedTuple):
         imputer (ObservedDonorImputer):
             The imputer that ran, configured by the compiler's options. The pair
             re-draw draws with it, and the year draw of non-residential
-            buildings (s09) and the replacement cost imputation (s13) take its
+            buildings (s5.2) and the replacement cost imputation (s6.3) take its
             settings.
         targets (AssetInventory):
             The imputer's targets, carrying the budget's values.
@@ -1518,26 +1518,26 @@ class _ImputationOutcome(NamedTuple):
 
 class _StoryCountsBeforeJoin(NamedTuple):
     """
-    What the part of s03 before the NSI join computes for the steps after it.
+    What s2.1, before the NSI join, computes for the steps after it.
 
-    s03 runs in two parts because the join needs these story counts, and the part
-    after the join needs the story counts that NSI gives through the join.
+    s2.1 and s2.3 are two steps because the join needs these story counts, and s2.3
+    needs the story counts that NSI gives through the join.
 
     Attributes:
         height_story_counts (dict[str, int]):
             By asset id, the story count of each footprint whose height the inferer
-            accepts, or whose local height a packaged scale converts. The part after
-            the join writes each as ``StoriesFromHeight``, and as ``NumberOfStories``
-            where no source holds one or where it replaces NSI's story count.
+            accepts, or whose local height a packaged scale converts. s2.3 writes
+            each as ``StoriesFromHeight``, and as ``NumberOfStories`` where no source
+            holds one or where it replaces NSI's story count.
         story_counts_for_join (dict[str, int]):
             By asset id, each footprint's story count before the join: the story
             count it states, and otherwise the story count of its height. The NSI
             join computes a footprint's unit capacity from it, and so does the cut of
-            local unit counts in s02. A footprint with neither is absent.
+            local unit counts in s2.2. A footprint with neither is absent.
         local_heights (pandas.DataFrame):
             The rows of the log ``local_heights`` without its columns ``written`` and
-            ``replaced``, one per footprint that holds ``LocalHeight``, which the
-            part after the join completes.
+            ``replaced``, one per footprint that holds ``LocalHeight``, which s2.3
+            completes.
     """
 
     height_story_counts: dict[str, int]
@@ -1555,10 +1555,11 @@ class _LocalReading(NamedTuple):
             footprint, ``None`` where it does not name the footprint.
         derived (tuple[str, str] | None):
             The part of the ``derived`` source and the occupancy class that
-            ``s02_nsi_join`` writes in it for the record, ``None`` where it writes
+            ``s2.2_nsi_join`` writes in it for the record, ``None`` where it writes
             none.
         claim (UnitClaim | None):
-            The record's claim in ``s04_unit_budget``, ``None`` where it is no claim.
+            The record's claim in ``s3.3_unit_budget``, ``None`` where it is no
+            claim.
         priority (bool):
             Whether the footprint is a target that the unit budget ranks first.
         nonresidential (bool):
@@ -1569,7 +1570,7 @@ class _LocalReading(NamedTuple):
             feature, ``'local'`` or ``'join'`` for the source of the value, and the
             reason the report gives.
         units (int | None):
-            The record's own unit count, which the cut of ``s02_nsi_join`` checks
+            The record's own unit count, which the cut of ``s2.2_nsi_join`` checks
             against the footprint's capacity; ``None`` for a minimum, a ``RES2`` or
             a record without one.
     """
@@ -1585,7 +1586,7 @@ class _LocalReading(NamedTuple):
 
 class _LocalClaims(NamedTuple):
     """
-    What ``s04_unit_cut`` and ``s04_unit_budget`` read from the local records.
+    What ``s3.2_unit_cut`` and ``s3.3_unit_budget`` read from the local records.
 
     Attributes:
         claims (dict[str, UnitClaim]):
@@ -1597,7 +1598,7 @@ class _LocalClaims(NamedTuple):
         nonresidential (frozenset[str]):
             The targets that a local record names ``NONRESIDENTIAL``.
         derived (set[str]):
-            The footprints whose occupancy class ``s02_nsi_join`` derives from a
+            The footprints whose occupancy class ``s2.2_nsi_join`` derives from a
             local value.
         replaced (list[tuple[str, str, str, Any, str]]):
             The asset id, feature, source label, value and reason of each value a
@@ -1871,8 +1872,8 @@ def _read_nsi_values(
     for fd_id, asset_id in zip(links['fd_id'], links['asset_id']):
         if fd_id not in masked:
             unmasked.setdefault(asset_id, []).append(fd_id)
-    observed = sources.freeze.read(STAGE_S02_NSI_JOIN).inventory
-    derived = sources.freeze.read(STAGE_S02_DERIVED).inventory
+    observed = sources.freeze.read(STAGE_S2_2_NSI_JOIN).inventory
+    derived = sources.freeze.read(STAGE_S2_2_DERIVED).inventory
     values: dict[str, dict[str, object]] = {}
     for asset_id in set(asset_ids) & unmasked.keys():
         held = {}
@@ -2049,9 +2050,9 @@ def _build_local_height_rows(
         local (Collection[str]):
             The assets whose local height gives a story count.
         derived (Mapping[str, Mapping[str, Any]]):
-            By asset id, the values of the part :data:`STAGE_S03_STORY_COUNTS`.
+            By asset id, the values of the part :data:`STAGE_S2_3_RANK_STORY_COUNTS`.
         withheld (Mapping[str, Mapping[str, str]]):
-            By asset id, the NSI values of the record :data:`STAGE_S03_WITHHELD`.
+            By asset id, the NSI values of the record :data:`STAGE_S2_3_WITHHELD`.
 
     Returns:
         pandas.DataFrame:
@@ -2291,8 +2292,8 @@ def _read_local_record(  # noqa: C901, PLR0911
 
     Returns:
         _LocalReading:
-            The record's ``join_value``, the occupancy class ``s02_nsi_join`` derives
-            and the record's role in ``s04_unit_budget``.
+            The record's ``join_value``, the occupancy class ``s2.2_nsi_join``
+            derives and the record's role in ``s3.3_unit_budget``.
     """
     occupancy, group, units, flagged = _read_local_occupancy(features)
     lower = 'a unit count flagged as a minimum is a lower bound'
@@ -2328,7 +2329,7 @@ def _read_local_record(  # noqa: C901, PLR0911
                 return _LocalReading(
                     occupancy,
                     derived=(
-                        STAGE_S02_COUNT_CLASS,
+                        STAGE_S2_2_COUNT_CLASS,
                         count_band(units if units is not None else join_units),
                     ),
                     replaced=(
@@ -2359,14 +2360,14 @@ def _read_local_record(  # noqa: C901, PLR0911
             )
         return _LocalReading(occupancy)
     if group in LODGING_CLASSES:
-        return _LocalReading(group, derived=(STAGE_S02_GROUP_CLASS, group))
+        return _LocalReading(group, derived=(STAGE_S2_2_GROUP_CLASS, group))
     if group == NONRESIDENTIAL_GROUP:
         return _LocalReading(group, nonresidential=observed_class is None)
     # The group HOUSING or none, where the unit count is the record's own.
     if units is not None and not flagged:
         band = count_band(units)
         return _LocalReading(
-            band, derived=(STAGE_S02_COUNT_CLASS, band), units=units
+            band, derived=(STAGE_S2_2_COUNT_CLASS, band), units=units
         )
     if flagged:
         if observed_class in holding:
@@ -2425,7 +2426,7 @@ def _select_observed_donors(
             :func:`_read_occupancy_sources` reads it.
         reclassed_claims (Collection[str]):
             The claims whose occupancy class the unit budget replaces, such as a
-            bare ``RES3``, as ``s04_unit_budget`` reads them.
+            bare ``RES3``, as ``s3.3_unit_budget`` reads them.
         vector_features (Sequence[str], optional):
             The features whose values are vectors in the result. ``None`` declares
             those of ``inventory``.
@@ -2553,22 +2554,22 @@ def _make_draw_validation(
     own_classes: Mapping[str, str] | None = None,
 ) -> Callable[[object, int, Mapping[str, Any]], bool]:
     """
-    Return the validation of a copy at ``s04_story_draw`` or ``s05_imputation``.
+    Return the validation of a copy at ``s3.1_story_draw`` or ``s4.1_imputation``.
 
     Args:
         check (Callable[[object, Mapping[str, Any]], bool]):
             The structure type check, from :func:`_make_structure_type_check`.
         own_classes (Mapping[str, str], optional):
-            At ``s04_story_draw``, the occupancy class each target holds of its own,
+            At ``s3.1_story_draw``, the occupancy class each target holds of its own,
             by asset id, which takes the place of the copied one. ``None`` at
-            ``s05_imputation``.
+            ``s4.1_imputation``.
 
     Returns:
         Callable[[object, int, Mapping[str, Any]], bool]:
             The function the imputer takes as ``validate``: true where the features
             after the copy, with the target's own occupancy class in place of the
             copied one where it holds one, form a plausible pair
-            (:func:`_is_plausible_pair`) and pass ``check``. At ``s04_story_draw``
+            (:func:`_is_plausible_pair`) and pass ``check``. At ``s3.1_story_draw``
             a target without an occupancy class of its own is not given to
             ``check``, since the occupancy class it copies there is not kept.
     """
@@ -2670,19 +2671,19 @@ def _name_draw_donors(
     n_worlds: int,
 ) -> AssetInventory:
     """
-    Name the donor of the story count of ``s04_story_draw`` among the donors of s05.
+    Name the donor of the story count of ``s3.1_story_draw`` among those of s4.1.
 
     Args:
         named (AssetInventory):
-            The donor whose values each target of s05 kept, per world, as
+            The donor whose values each target of s4.1 kept, per world, as
             :func:`imputation_donors_from_log` gives it.
         draw (AssetInventory):
-            The part :data:`STAGE_S04_STORY_DRAW`.
+            The part :data:`STAGE_S3_1_STORY_DRAW`.
         drawn_from (Mapping[str, Sequence[object]]):
             The donor of each story count the early draw gave, per world.
         view (AssetInventory):
-            The view :data:`STAGE_S05_VIEW`, whose occupancy classes give the tiers
-            and whose footprint polygons the buildings that s05 did not reach take.
+            The view :data:`STAGE_S4_1_VIEW`, whose occupancy classes give the tiers
+            and whose footprint polygons the buildings that s4.1 did not reach take.
         n_worlds (int):
             The number of worlds computed.
 
@@ -2692,7 +2693,7 @@ def _name_draw_donors(
             the id as a string, holding :data:`IMPUTATION_DONOR_KEY` per world: where
             the building kept the drawn story count, the early draw's donor if its
             occupancy class is of the building's tier there, and none otherwise;
-            elsewhere the donor of s05.
+            elsewhere the donor of s4.1.
     """
 
     def per_world(value: object) -> list:
@@ -3400,13 +3401,13 @@ class HazusEQInventoryCompiler:
                 Keyword arguments of :class:`ACSYearBuiltSampler` other than its
                 tables, seed and world, which the compiler passes.
             merge_stacked (bool, optional):
-                Whether s01 first merges the stacked footprints of one building with
+                Whether s1.2 first merges the stacked footprints of one building with
                 :class:`StackedFootprintMerge`, in the footprints' height unit, which
                 gives the merged footprints new geohash ids and, without a local
                 inventory, every other footprint too. The footprints must then be
                 Overture footprints with an ``overture_id``, except the local
                 polygons and remainders that the merge passes through, as the
-                README's section ``s01_footprints`` states. ``None``, the default,
+                README's section ``s1.2_footprints`` states. ``None``, the default,
                 applies the ``merge_stacked`` of :class:`CompilerInputs`.
             acs_vintage (int, optional):
                 The last year of the ACS five-year release from which :meth:`compile`
@@ -3639,7 +3640,7 @@ class HazusEQInventoryCompiler:
             ValueError:
                 If the local inventory fails a check that the README's section "Local
                 inputs" lists; if no footprint lies inside the boundary, found right
-                after ``s01_footprints`` and before the census tables are read; if
+                after ``s1.2_footprints`` and before the census tables are read; if
                 the inputs name a state other than by its full name, or name none and
                 their block groups lie in two states or more, none of them the
                 compiler's, or name a state in which none lies, or if the state of
@@ -3710,10 +3711,10 @@ class HazusEQInventoryCompiler:
         if inputs.local is not None:
             started = time.perf_counter()
             inputs = self._join_local(inputs, report, logs)
-            report.set_timing('s01_local_join', time.perf_counter() - started)
+            report.set_timing('s1.1_local_join', time.perf_counter() - started)
 
         block_groups_read = inputs.block_groups is None
-        inputs, acs_scraper = self._read_inputs_before_s01(inputs, report)
+        inputs, acs_scraper = self._read_inputs_before_s1_2(inputs, report)
         if block_groups_read:
             state, _ = self.check_state(
                 _study_area_state(inputs, self.state) or self.state
@@ -3730,7 +3731,7 @@ class HazusEQInventoryCompiler:
             merge_stacked=merge_stacked,
         )
         boundary_assets = self._select_inside_boundary(inputs, freeze, report)
-        report.set_timing(STAGE_S01_FOOTPRINTS, time.perf_counter() - started)
+        report.set_timing(STAGE_S1_2_FOOTPRINTS, time.perf_counter() - started)
         inputs = self._read_and_cut_census_tables(
             inputs, acs_scraper, freeze, report
         )
@@ -3744,10 +3745,10 @@ class HazusEQInventoryCompiler:
             if 'stacked_floors' in logs
             else {}
         )
-        # The plan area of each footprint's outline in square feet, as s12 reads it;
+        # The plan area of each footprint's outline in square feet, as s6.2 reads it;
         # the join and the budget refuse an outline they cannot read.
         plans = {}
-        for asset_id, asset in freeze.read(STAGE_S01_FOOTPRINTS).inventory.items():
+        for asset_id, asset in freeze.read(STAGE_S1_2_FOOTPRINTS).inventory.items():
             try:
                 with_area = AssetInventory.has_area(asset.coordinates)
             except ValueError:
@@ -3762,7 +3763,7 @@ class HazusEQInventoryCompiler:
 
         started = time.perf_counter()
         stories = self._infer_story_counts(sources, logs, stories_inferer)
-        report.set_timing('s03_story_counts', time.perf_counter() - started)
+        report.set_timing('s2.1_infer_story_counts', time.perf_counter() - started)
 
         started = time.perf_counter()
         before_cut = self._join_nsi_to_footprints(
@@ -3776,7 +3777,7 @@ class HazusEQInventoryCompiler:
             plans,
             floors,
         )
-        report.set_timing('s02_nsi_join', time.perf_counter() - started)
+        report.set_timing('s2.2_nsi_join', time.perf_counter() - started)
         # The story counts changed at entry, by source and kind, and their warning.
         corrections = logs['story_count_corrections']
         parts = corrections['feature'] == NUM_FLOORS_KEY
@@ -3835,14 +3836,14 @@ class HazusEQInventoryCompiler:
         heights = self._rank_story_counts(
             sources, centroids, report, n_computed, before_cut, stories
         )
-        report.set_timing('s03_nsi_story_counts', time.perf_counter() - started)
+        report.set_timing('s2.3_rank_story_counts', time.perf_counter() - started)
         if inputs.local is not None:
             logs['local_heights'] = heights
 
-        # The early draw, the unit budget and the imputation read world 0 as s03
+        # The early draw, the unit budget and the imputation read world 0 as s2.3
         # leaves it, with the source of each footprint's occupancy class. The draw
-        # and s05 take the same observed donors, and the budget is given the
-        # imputer that s05 then runs on the budget's targets.
+        # and s4.1 take the same observed donors, and the budget is given the
+        # imputer that s4.1 then runs on the budget's targets.
         started = time.perf_counter()
         merged = sources.merge_world(0)
         occupancy_source = _read_occupancy_sources(merged)
@@ -3855,7 +3856,7 @@ class HazusEQInventoryCompiler:
             local_claims.reclassed_claims,
             vector_features=DEFAULT_VECTOR_FEATURES,
         )
-        # The draws of s04_story_draw, s05 and s07 are refused where they leave a
+        # The draws of s3.1_story_draw, s4.1 and s4.3 are refused where they leave a
         # local building type no structure type.
         check = _make_structure_type_check(
             HazusEQStructureTypeInferer(state, seed=self.seed, complete_tables=True),
@@ -3873,7 +3874,7 @@ class HazusEQInventoryCompiler:
         drawn, drawn_from = self._draw_story_counts(
             logs, report, n_computed, merged, donors, check
         )
-        report.set_timing(STAGE_S04_STORY_DRAW, time.perf_counter() - started)
+        report.set_timing(STAGE_S3_1_STORY_DRAW, time.perf_counter() - started)
         started = time.perf_counter()
         cut = self._cut_units_on_drawn_stories(
             inputs,
@@ -3888,7 +3889,7 @@ class HazusEQInventoryCompiler:
             plans,
             floors,
         )
-        report.set_timing(STAGE_S04_UNIT_CUT, time.perf_counter() - started)
+        report.set_timing(STAGE_S3_2_UNIT_CUT, time.perf_counter() - started)
         started = time.perf_counter() - read
         imputer = ObservedDonorImputer(**self.imputer_options, seed=self.seed)
         status = self._allocate_units(
@@ -3908,7 +3909,7 @@ class HazusEQInventoryCompiler:
             plans,
             floors,
         )
-        report.set_timing('s04_unit_budget', time.perf_counter() - started)
+        report.set_timing('s3.3_unit_budget', time.perf_counter() - started)
         started = time.perf_counter()
         imputation = self._impute_from_donors(
             sources,
@@ -3926,18 +3927,18 @@ class HazusEQInventoryCompiler:
             floors,
             check,
         )
-        report.set_timing('s05_imputation', time.perf_counter() - started)
+        report.set_timing('s4.1_imputation', time.perf_counter() - started)
         del merged, donors, drawn, cut
-        self._freeze_view(STAGE_S05_VIEW, sources, report, n_computed)
+        self._freeze_view(STAGE_S4_1_VIEW, sources, report, n_computed)
         sources.freeze.freeze(
-            STAGE_S05_DONORS,
+            STAGE_S4_1_DONORS,
             _name_draw_donors(
                 imputation_donors_from_log(
                     imputation.log, imputation.targets, n_worlds=n_computed
                 ),
-                sources.freeze.read(STAGE_S04_STORY_DRAW),
+                sources.freeze.read(STAGE_S3_1_STORY_DRAW),
                 drawn_from,
-                sources.freeze.read(STAGE_S05_VIEW),
+                sources.freeze.read(STAGE_S4_1_VIEW),
                 n_computed,
             ),
         )
@@ -3967,7 +3968,7 @@ class HazusEQInventoryCompiler:
             state=state,
             seismic_zone=seismic_zone,
         )
-        self._freeze_view(STAGE_S08_VIEW, sources, report, n_computed)
+        self._freeze_view(STAGE_S5_1_VIEW, sources, report, n_computed)
         self._impute_nonresidential_years(
             sources,
             logs,
@@ -3981,9 +3982,9 @@ class HazusEQInventoryCompiler:
 
         self._withhold_replaced_values(sources, centroids)
 
-        # Steps s11 to s15 run world by world on the world's merged inventory, which
-        # s15 completes, and each world's results are added to those of the earlier
-        # worlds.
+        # Steps s6.1 to s7.1 run world by world on the world's merged inventory,
+        # which s7.1 completes, and each world's results are added to those of the
+        # earlier worlds.
         excluded_in = {
             world: set(ids)
             for world, ids in report.exclusions.groupby('world')['asset_id']
@@ -4005,7 +4006,7 @@ class HazusEQInventoryCompiler:
             started = time.perf_counter()
             merged = sources.merge_world(world)
             report.set_timing(
-                f'{STAGE_S15_OUTPUT}_merge',
+                f'{STAGE_S7_1_OUTPUT}_merge',
                 time.perf_counter() - started,
                 world=world,
             )
@@ -4044,16 +4045,16 @@ class HazusEQInventoryCompiler:
             value_logs.append(value_log)
             del merged
 
-        # s11: the schema's violations and the count of each world's refusals.
+        # s6.1: the schema's violations and the count of each world's refusals.
         logs['schema_check'] = pd.concat(violations, ignore_index=True)
         report.set_schema_check(
             {'dataset': DLML_DATASET}, refused=logs['schema_check']
         )
         # The story counts changed at entry, and the RES1 buildings whose NSI story
-        # count s03 did not use, as its report rows of world 0 name them.
+        # count s2.3 did not use, as its report rows of world 0 name them.
         actions = report.records
         above = actions[
-            (actions['stage'] == 's03_story_counts')
+            (actions['stage'] == 's2.3_rank_story_counts')
             & (actions['world'] == 0)
             & actions['reason'].isin(
                 [_NSI_ABOVE_MAX_HEIGHT_REASON, _NSI_ABOVE_MAX_REASON]
@@ -4070,13 +4071,13 @@ class HazusEQInventoryCompiler:
                 columns=STORY_COUNT_RES1_COLUMNS,
             ),
         )
-        # s12: the source of each area, in every world.
+        # s6.2: the source of each area, in every world.
         logs['gross_area'] = pd.DataFrame(
             area_rows, columns=['asset_id', 'world', 'area_source']
         ).astype({'asset_id': object, 'area_source': 'category'})
-        # s13: the value imputer's log of every world.
+        # s6.3: the value imputer's log of every world.
         logs['value'] = pd.concat(value_logs, ignore_index=True)
-        # s15: the default properties compiled buildings lack.
+        # s7.1: the default properties compiled buildings lack.
         logs[MISSING_DEFAULTS_LOG] = pd.DataFrame(
             lacking, columns=['asset_id', 'world', 'property'], dtype=object
         )
@@ -4097,12 +4098,12 @@ class HazusEQInventoryCompiler:
                     else 'a file that holds them.'
                 )
             )
-        # The stages of s12 to s15, over the worlds.
+        # The stages of s6.2 to s7.1, over the worlds.
         for stage, assembled in (
-            (STAGE_S12_GROSS_AREA, areas),
-            (STAGE_S13_REPLACEMENT_COST, costs),
-            (STAGE_S14_BUILDING_TYPE, building_types),
-            (STAGE_S15_OUTPUT, inventory),
+            (STAGE_S6_2_GROSS_AREA, areas),
+            (STAGE_S6_3_REPLACEMENT_COST, costs),
+            (STAGE_S6_4_BUILDING_TYPE, building_types),
+            (STAGE_S7_1_OUTPUT, inventory),
         ):
             started = time.perf_counter()
             freeze.freeze(stage, assembled)
@@ -4412,7 +4413,7 @@ class HazusEQInventoryCompiler:
         logs: dict[str, pd.DataFrame],
     ) -> CompilerInputs:
         """
-        Join a local inventory read by polygon with the footprints, before s01.
+        Join a local inventory read by polygon with the footprints, before s1.2.
 
         A local inventory read by id is only logged.
 
@@ -4871,8 +4872,8 @@ class HazusEQInventoryCompiler:
         unit_cut = logs['unit_cut']
         nsi = unit_cut[(unit_cut['origin'] == 'nsi') & unit_cut['written']]
         rows = []
-        if STAGE_S01_LOCAL in sources.parts['local']:
-            local = sources.freeze.read(STAGE_S01_LOCAL).inventory
+        if STAGE_S1_2_LOCAL in sources.parts['local']:
+            local = sources.freeze.read(STAGE_S1_2_LOCAL).inventory
             # The local record of each building. A merged footprint whose records
             # were folded takes the record of its head part, where the head holds
             # one.
@@ -5018,7 +5019,7 @@ class HazusEQInventoryCompiler:
         merge_stacked: bool,
     ) -> dict[str, list[list[float]]]:
         """
-        Run s01: freeze the footprints with their block groups and plan areas.
+        Run s1.2: freeze the footprints with their block groups and plan areas.
 
         With ``merge_stacked``, the stacked footprints are merged first, the local
         records of a merged footprint's parts are folded into one, and the rest of
@@ -5030,7 +5031,7 @@ class HazusEQInventoryCompiler:
                 The study area's data.
             sources (_WorldSources):
                 The sources, to which the footprints and a local inventory are added
-                as :data:`STAGE_S01_FOOTPRINTS` and :data:`STAGE_S01_LOCAL`.
+                as :data:`STAGE_S1_2_FOOTPRINTS` and :data:`STAGE_S1_2_LOCAL`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``footprint_ties`` and, as
                 ``story_count_corrections``, the story counts and the parts' floor
@@ -5045,7 +5046,7 @@ class HazusEQInventoryCompiler:
                 The report, whose notices count the merges and the local unit counts
                 that the unit budget does not read.
             stories_inferer (StoriesFromHeightInferer):
-                The inferer of story counts from footprint heights that s03 reads,
+                The inferer of story counts from footprint heights that s2.1 reads,
                 from which a part of a merged footprint without a floor count takes
                 one.
             merge_stacked (bool):
@@ -5108,7 +5109,8 @@ class HazusEQInventoryCompiler:
             fold_rows: list[tuple] = []
             if local is not None:
                 local = self._fold_local_inventory(inputs, merged, logs, fold_rows)
-            # The same inferer as s03's, so a part's height gives s03's story count.
+            # The same inferer as s2.1's, so a part's height gives s2.1's story
+            # count.
             floor_rows = []
             stacked = merged.parts[merged.parts['rule'] == RULE_STACKED]
             for asset_id, rows in stacked.groupby('asset_id', sort=False):
@@ -5263,17 +5265,17 @@ class HazusEQInventoryCompiler:
             columns=['source', 'id', 'feature', 'value', 'count'],
             dtype=object,
         )
-        sources.add_part(SPINE_LABEL, STAGE_S01_FOOTPRINTS, spine)
+        sources.add_part(SPINE_LABEL, STAGE_S1_2_FOOTPRINTS, spine)
         if local is not None:
             for asset_id, asset in local.inventory.items():
                 asset.coordinates = centroids[asset_id]
                 # The local GrossArea also under a name of its own, which the output
-                # keeps where the GrossArea of s12 takes its place.
+                # keeps where the GrossArea of s6.2 takes its place.
                 if not is_missing_value(asset.features.get(GROSS_AREA_KEY)):
                     asset.features[LOCAL_GROSS_AREA_KEY] = asset.features[
                         GROSS_AREA_KEY
                     ]
-            sources.add_part('local', STAGE_S01_LOCAL, local)
+            sources.add_part('local', STAGE_S1_2_LOCAL, local)
             tiers = Counter(
                 _read_local_use_tier(asset.features)
                 for asset in local.inventory.values()
@@ -5305,15 +5307,15 @@ class HazusEQInventoryCompiler:
                 )
         return centroids
 
-    def _read_inputs_before_s01(
+    def _read_inputs_before_s1_2(
         self, inputs: CompilerInputs, report: CompilationReport
     ) -> tuple[CompilerInputs, ACSTableScraper | None]:
         """
         Read the park points and block groups not given; check the Census API key.
 
-        All run before s01, so that a run without a usable key or without the files
-        stops before any step. The census tables left as ``None`` are read after s01,
-        by :meth:`_read_and_cut_census_tables`.
+        All run before s1.2, so that a run without a usable key or without the files
+        stops before any step. The census tables left as ``None`` are read after
+        s1.2, by :meth:`_read_and_cut_census_tables`.
 
         Args:
             inputs (CompilerInputs):
@@ -5322,7 +5324,7 @@ class HazusEQInventoryCompiler:
                 The report, whose settings record the release of each input read and
                 the write of the HIFLD archive, whose notices count the park points
                 and name the states of the block groups, and which times the two
-                reads as ``s01_mh_park_points`` and ``s01_block_groups``.
+                reads as ``s1.2_mh_park_points`` and ``s1.2_block_groups``.
 
         Returns:
             tuple[CompilerInputs, ACSTableScraper | None]:
@@ -5388,7 +5390,7 @@ class HazusEQInventoryCompiler:
                 'written': parks.written,
             }
             report.note(notice)
-            report.set_timing('s01_mh_park_points', time.perf_counter() - started)
+            report.set_timing('s1.2_mh_park_points', time.perf_counter() - started)
 
         if inputs.block_groups is None:
             started = time.perf_counter()
@@ -5410,14 +5412,14 @@ class HazusEQInventoryCompiler:
                 f'{", ".join(sorted(set(block_groups[STATE_NAME_COLUMN])))} for the '
                 "footprints' bounding box."
             )
-            report.set_timing('s01_block_groups', time.perf_counter() - started)
+            report.set_timing('s1.2_block_groups', time.perf_counter() - started)
         return inputs, scraper
 
     def _select_inside_boundary(
         self, inputs: CompilerInputs, freeze: StageFreeze, report: CompilationReport
     ) -> frozenset[str] | None:
         """
-        Find the footprints of ``s01_footprints`` that lie inside the boundary.
+        Find the footprints of ``s1.2_footprints`` that lie inside the boundary.
 
         A footprint is inside by the rule of
         :func:`~brails.utils.region_filter.find_inside`, which
@@ -5427,7 +5429,7 @@ class HazusEQInventoryCompiler:
             inputs (CompilerInputs):
                 The study area's data.
             freeze (StageFreeze):
-                The freeze holding :data:`STAGE_S01_FOOTPRINTS`.
+                The freeze holding :data:`STAGE_S1_2_FOOTPRINTS`.
             report (CompilationReport):
                 The report, which receives the footprints inside the boundary, the
                 boundary among its settings, and a notice of an area narrower than
@@ -5444,7 +5446,7 @@ class HazusEQInventoryCompiler:
         """
         if inputs.boundary is None:
             return None
-        spine = freeze.read(STAGE_S01_FOOTPRINTS).inventory
+        spine = freeze.read(STAGE_S1_2_FOOTPRINTS).inventory
         boundary, _, _ = read_boundary(inputs.boundary)
         inside = frozenset(find_inside(spine, boundary))
         if not inside:
@@ -5500,11 +5502,11 @@ class HazusEQInventoryCompiler:
                 The scraper the tables are read with, holding the checked key, or
                 ``None`` when every table is given, which reads nothing.
             freeze (StageFreeze):
-                The freeze holding :data:`STAGE_S01_FOOTPRINTS`, whose block groups
+                The freeze holding :data:`STAGE_S1_2_FOOTPRINTS`, whose block groups
                 name the counties and the rows of B25034.
             report (CompilationReport):
                 The report, whose notice names the release, the tables and the
-                counties, and which times the reading as ``s01_acs_tables``.
+                counties, and which times the reading as ``s1.2_acs_tables``.
 
         Returns:
             CompilerInputs:
@@ -5522,7 +5524,7 @@ class HazusEQInventoryCompiler:
         started = time.perf_counter()
         block_groups = {
             asset.features[BLOCK_GROUP_KEY]
-            for asset in freeze.read(STAGE_S01_FOOTPRINTS).inventory.values()
+            for asset in freeze.read(STAGE_S1_2_FOOTPRINTS).inventory.values()
         }
         # A county's FIPS code is the first five digits of a GEOID.
         counties = sorted({geoid[:5] for geoid in block_groups})
@@ -5575,7 +5577,7 @@ class HazusEQInventoryCompiler:
                 )
                 raise ValueError(msg)
         report.note(notice)
-        report.set_timing('s01_acs_tables', time.perf_counter() - started)
+        report.set_timing('s1.2_acs_tables', time.perf_counter() - started)
         return inputs
 
     def _join_nsi_to_footprints(  # noqa: C901
@@ -5591,11 +5593,11 @@ class HazusEQInventoryCompiler:
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> dict[str, str]:
         """
-        Run s02: join the NSI points to the frozen footprints, and cut unit counts.
+        Run s2.2: join the NSI points to the frozen footprints, and cut unit counts.
 
         Before the join, each NSI point's story count is read as a whole number of
         one or more, or removed. The points given are not changed. The section
-        "s02_nsi_join" of the README beside this module states what the step passes
+        "s2.2_nsi_join" of the README beside this module states what the step passes
         the join, the occupancy classes it derives from local values and the cuts
         of local values.
 
@@ -5604,13 +5606,13 @@ class HazusEQInventoryCompiler:
                 The study area's data.
             sources (_WorldSources):
                 The sources, to which the join's observed and derived values are
-                added as :data:`STAGE_S02_NSI_JOIN` and :data:`STAGE_S02_DERIVED`,
+                added as :data:`STAGE_S2_2_NSI_JOIN` and :data:`STAGE_S2_2_DERIVED`,
                 with centroids as their coordinates. With a local inventory, the
                 occupancy classes derived from local values are added as
-                :data:`STAGE_S02_COUNT_CLASS` and :data:`STAGE_S02_GROUP_CLASS`, the
-                cut local values as :data:`STAGE_S02_UNIT_CUT`, and the values they
-                replace as the records :data:`STAGE_S02_WITHHELD` and
-                :data:`STAGE_S02_WITHHELD_JOIN`.
+                :data:`STAGE_S2_2_COUNT_CLASS` and :data:`STAGE_S2_2_GROUP_CLASS`,
+                the cut local values as :data:`STAGE_S2_2_UNIT_CUT`, and the values
+                they replace as the records :data:`STAGE_S2_2_WITHHELD` and
+                :data:`STAGE_S2_2_WITHHELD_JOIN`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive the join's links, unlinked points, branch
                 counts, ``unit_cut`` and, with a local inventory, masked records, and
@@ -5649,7 +5651,7 @@ class HazusEQInventoryCompiler:
                 points.inventory[fd_id].features = features
         local_occupancy = local_units = None
         if inputs.local is not None:
-            local = sources.freeze.read(STAGE_S01_LOCAL).inventory
+            local = sources.freeze.read(STAGE_S1_2_LOCAL).inventory
             local_occupancy, local_units = {}, {}
             for asset_id, asset in local.items():
                 value = _read_local_record(asset.features, None, None).join_value
@@ -5667,7 +5669,7 @@ class HazusEQInventoryCompiler:
             projected_crs=self.projected_crs,
             min_unit_area_sqft=self.min_unit_area_sqft,
         ).join(
-            sources.freeze.read(STAGE_S01_FOOTPRINTS),
+            sources.freeze.read(STAGE_S1_2_FOOTPRINTS),
             points,
             local_occupancy=local_occupancy,
             local_units=local_units,
@@ -5693,8 +5695,8 @@ class HazusEQInventoryCompiler:
                     asset.features[NSI_GROSS_AREA_KEY] = asset.features[
                         GROSS_AREA_KEY
                     ]
-        sources.add_part('nsi', STAGE_S02_NSI_JOIN, result.observed)
-        sources.add_part('derived', STAGE_S02_DERIVED, result.derived)
+        sources.add_part('nsi', STAGE_S2_2_NSI_JOIN, result.observed)
+        sources.add_part('derived', STAGE_S2_2_DERIVED, result.derived)
 
         reasons = _write_cut_reasons(self.min_unit_area_sqft)
         cut_rows = []
@@ -5704,7 +5706,7 @@ class HazusEQInventoryCompiler:
         before_cut = {}
         for row in result.cut.itertuples(index=False):
             cut_rows.append(
-                (row.asset_id, None, STAGE_S02_NSI_JOIN, 'nsi', *row[1:])
+                (row.asset_id, None, STAGE_S2_2_NSI_JOIN, 'nsi', *row[1:])
             )
             before_cut[row.asset_id] = row.class_before
             if not row.written:
@@ -5737,9 +5739,9 @@ class HazusEQInventoryCompiler:
         if inputs.local is not None:
             logs['join_masked'] = result.masked
             parts: dict[str, dict[str, dict[str, Any]]] = {
-                STAGE_S02_COUNT_CLASS: {},
-                STAGE_S02_GROUP_CLASS: {},
-                STAGE_S02_UNIT_CUT: {},
+                STAGE_S2_2_COUNT_CLASS: {},
+                STAGE_S2_2_GROUP_CLASS: {},
+                STAGE_S2_2_UNIT_CUT: {},
             }
             withheld: dict[str, dict[str, str]] = {}
             withheld_join: dict[str, dict[str, str]] = {}
@@ -5790,7 +5792,7 @@ class HazusEQInventoryCompiler:
                         occupancy = after
                     elif after != before:
                         changed[OCCUPANCY_KEY] = after
-                    parts[STAGE_S02_UNIT_CUT][asset_id] = changed
+                    parts[STAGE_S2_2_UNIT_CUT][asset_id] = changed
                     items = [
                         (f, v, features[f], 'local') for f, v in changed.items()
                     ]
@@ -5834,8 +5836,8 @@ class HazusEQInventoryCompiler:
                     _build_inventory(sorted(values, key=str), centroids, values),
                 )
             for stage, record in (
-                (STAGE_S02_WITHHELD, withheld),
-                (STAGE_S02_WITHHELD_JOIN, withheld_join),
+                (STAGE_S2_2_WITHHELD, withheld),
+                (STAGE_S2_2_WITHHELD_JOIN, withheld_join),
             ):
                 sources.add_withheld(
                     stage,
@@ -5847,7 +5849,7 @@ class HazusEQInventoryCompiler:
                 report.record_action(
                     asset_id,
                     feature,
-                    stage=STAGE_S02_NSI_JOIN,
+                    stage=STAGE_S2_2_NSI_JOIN,
                     action=action,
                     world=world,
                     old=old,
@@ -5868,7 +5870,7 @@ class HazusEQInventoryCompiler:
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> tuple[tuple, str, int, str] | None:
         """
-        Cut a local record's unit count to the capacity of its footprint, at s02.
+        Cut a local record's unit count to the capacity of its footprint, at s2.2.
 
         Args:
             asset_id (str):
@@ -5906,7 +5908,7 @@ class HazusEQInventoryCompiler:
         row = (
             asset_id,
             None,
-            STAGE_S02_NSI_JOIN,
+            STAGE_S2_2_NSI_JOIN,
             'local',
             before,
             reading.units,
@@ -5924,11 +5926,11 @@ class HazusEQInventoryCompiler:
         inferer: StoriesFromHeightInferer,
     ) -> _StoryCountsBeforeJoin:
         """
-        Run the part of s03 that precedes the NSI join and reads footprint heights.
+        Run s2.1, which precedes the NSI join and reads footprint heights.
 
         Args:
             sources (_WorldSources):
-                The sources of s01, whose merged world 0 the inferers read.
+                The sources of s1.2, whose merged world 0 the inferers read.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``stories``.
             inferer (StoriesFromHeightInferer):
@@ -6011,16 +6013,16 @@ class HazusEQInventoryCompiler:
         before: _StoryCountsBeforeJoin,
     ) -> pd.DataFrame:
         """
-        Run the part of s03 after the NSI join: write the story counts of heights.
+        Run s2.3, after the NSI join: write the story counts of heights.
 
         The section "The run" of the README beside this module states the procedure.
-        A footprint's occupancy class is read as it was before the cuts of s02.
+        A footprint's occupancy class is read as it was before the cuts of s2.2.
 
         Args:
             sources (_WorldSources):
                 The sources after the join, to which the counts are added as the part
-                :data:`STAGE_S03_STORY_COUNTS` and the NSI counts withheld as the
-                record :data:`STAGE_S03_WITHHELD`.
+                :data:`STAGE_S2_3_RANK_STORY_COUNTS` and the NSI counts withheld as
+                the record :data:`STAGE_S2_3_WITHHELD`.
             centroids (Mapping[str, list[list[float]]]):
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
@@ -6031,10 +6033,10 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             before_cut (Mapping[str, str]):
-                The occupancy class before the cut of each footprint that s02 cut.
+                The occupancy class before the cut of each footprint that s2.2 cut.
             before (_StoryCountsBeforeJoin):
                 What :meth:`_infer_story_counts` computed before the join, of which
-                this part reads the height story counts and the local heights.
+                this step reads the height story counts and the local heights.
 
         Returns:
             pandas.DataFrame:
@@ -6103,11 +6105,11 @@ class HazusEQInventoryCompiler:
 
         sources.add_part(
             'derived',
-            STAGE_S03_STORY_COUNTS,
+            STAGE_S2_3_RANK_STORY_COUNTS,
             _build_inventory(sorted(derived, key=str), centroids, derived),
         )
         sources.add_withheld(
-            STAGE_S03_WITHHELD,
+            STAGE_S2_3_WITHHELD,
             _build_inventory(sorted(withheld, key=str), centroids, withheld),
         )
         for world in range(n_computed):
@@ -6115,7 +6117,7 @@ class HazusEQInventoryCompiler:
                 report.record_action(
                     asset_id,
                     STORIES_KEY,
-                    stage='s03_story_counts',
+                    stage='s2.3_rank_story_counts',
                     action='withheld',
                     world=world,
                     old=old,
@@ -6165,7 +6167,7 @@ class HazusEQInventoryCompiler:
         check: Callable[[object, Mapping[str, Any]], bool],
     ) -> tuple[dict[str, list[int | None]], dict[str, list]]:
         """
-        Run s04_story_draw: draw a story count for every footprint without one.
+        Run s3.1_story_draw: draw a story count for every footprint without one.
 
         The section "The run" of the README beside this module states the procedure.
 
@@ -6178,9 +6180,9 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s03. Read and not changed.
+                World 0 merged after s2.3. Read and not changed.
             donors (AssetInventory):
-                The observed donors, those of ``s05_imputation``.
+                The observed donors, those of ``s4.1_imputation``.
             check (Callable[[object, Mapping[str, Any]], bool]):
                 The structure type check. It refuses a drawn story count where a
                 footprint with a local building type and an occupancy class of its
@@ -6300,7 +6302,7 @@ class HazusEQInventoryCompiler:
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> dict[str, dict[str, list]]:
         """
-        Run s04_unit_cut: cut unit counts to the capacity a drawn story count gives.
+        Run s3.2_unit_cut: cut unit counts to the capacity a drawn story count gives.
 
         The section "The run" of the README beside this module states the procedure.
 
@@ -6309,9 +6311,9 @@ class HazusEQInventoryCompiler:
                 The study area's data.
             sources (_WorldSources):
                 The sources, to which the cut values are added as the part
-                :data:`STAGE_S04_UNIT_CUT` and the values they replace as the record
-                :data:`STAGE_S04_UNIT_WITHHELD` and, with a local inventory,
-                :data:`STAGE_S04_UNIT_WITHHELD_JOIN`.
+                :data:`STAGE_S3_2_UNIT_CUT` and the values they replace as the record
+                :data:`STAGE_S3_2_UNIT_WITHHELD` and, with a local inventory,
+                :data:`STAGE_S3_2_UNIT_WITHHELD_JOIN`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, whose ``unit_cut`` receives a row per cut and world.
             centroids (Mapping[str, list[list[float]]]):
@@ -6322,12 +6324,12 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s03. Read and not changed.
+                World 0 merged after s2.3. Read and not changed.
             local_claims (_LocalClaims):
                 The local records as the budget reads them, whose claims are not cut
                 here.
             drawn (Mapping[str, list[int | None]]):
-                The story counts of ``s04_story_draw``, per world.
+                The story counts of ``s3.1_story_draw``, per world.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6386,7 +6388,7 @@ class HazusEQInventoryCompiler:
                     (
                         asset_id,
                         world,
-                        STAGE_S04_UNIT_CUT,
+                        STAGE_S3_2_UNIT_CUT,
                         'local'
                         if SOURCE_LABELS.get(codes[_CODE_POSITION[UNITS_KEY]])
                         == 'local'
@@ -6430,11 +6432,11 @@ class HazusEQInventoryCompiler:
                         )
         sources.add_part(
             'imputed',
-            STAGE_S04_UNIT_CUT,
+            STAGE_S3_2_UNIT_CUT,
             _build_world_inventory(sorted(cut, key=str), centroids, cut, n_computed),
         )
         for stage, record in zip(
-            (STAGE_S04_UNIT_WITHHELD, STAGE_S04_UNIT_WITHHELD_JOIN)[
+            (STAGE_S3_2_UNIT_WITHHELD, STAGE_S3_2_UNIT_WITHHELD_JOIN)[
                 : 1 if inputs.local is None else 2
             ],
             withheld,
@@ -6452,7 +6454,7 @@ class HazusEQInventoryCompiler:
             report.record_action(
                 asset_id,
                 feature,
-                stage=STAGE_S04_UNIT_CUT,
+                stage=STAGE_S3_2_UNIT_CUT,
                 action='withheld',
                 world=world,
                 old=old,
@@ -6471,7 +6473,7 @@ class HazusEQInventoryCompiler:
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> _LocalClaims:
         """
-        Read the local records as ``s04_unit_budget`` passes them to the budget.
+        Read the local records as ``s3.3_unit_budget`` passes them to the budget.
 
         Args:
             inputs (CompilerInputs):
@@ -6479,7 +6481,7 @@ class HazusEQInventoryCompiler:
             sources (_WorldSources):
                 The sources, whose parts of the NSI join hold the join's values.
             merged (AssetInventory):
-                World 0 merged after s03. Read and not changed.
+                World 0 merged after s2.3. Read and not changed.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6499,7 +6501,7 @@ class HazusEQInventoryCompiler:
         # replaces
         replaced: list[tuple[str, str, str, Any, str]] = []
         if inputs.local is not None:
-            local = sources.freeze.read(STAGE_S01_LOCAL).inventory
+            local = sources.freeze.read(STAGE_S1_2_LOCAL).inventory
             # The sources of the NSI join, which hold a unit count of the join that a
             # local unit count hides from the merged inventory.
             joined = {
@@ -6603,7 +6605,7 @@ class HazusEQInventoryCompiler:
         floors: Mapping[str, Sequence[tuple[float, float]]],
     ) -> dict[str, bool]:
         """
-        Run s04_unit_budget: the unit budget, called once per world.
+        Run s3.3_unit_budget: the unit budget, called once per world.
 
         The section "The run" of the README beside this module states the procedure,
         and the section "Local inputs" states which local records the step passes as
@@ -6615,12 +6617,12 @@ class HazusEQInventoryCompiler:
                 the budget reads.
             sources (_WorldSources):
                 The sources, to which the budget's values are added as the part
-                :data:`STAGE_S04_UNIT_BUDGET`, the drawn story counts as the part
-                :data:`STAGE_S04_STORY_DRAW`, the occupancy classes it relabels and
+                :data:`STAGE_S3_3_UNIT_BUDGET`, the drawn story counts as the part
+                :data:`STAGE_S3_1_STORY_DRAW`, the occupancy classes it relabels and
                 the local values its claims replace as the record
-                :data:`STAGE_S04_WITHHELD`, and, with a local inventory, the join's
+                :data:`STAGE_S3_3_WITHHELD`, and, with a local inventory, the join's
                 values its claims replace as the record
-                :data:`STAGE_S04_WITHHELD_JOIN`.
+                :data:`STAGE_S3_3_WITHHELD_JOIN`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``budget``, ``budget_diagnostic``,
                 ``budget_gaps`` and ``budget_nonresidential``, and in ``unit_cut``
@@ -6634,22 +6636,22 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s03, which s05 reads as well. Read and not
+                World 0 merged after s2.3, which s4.1 reads as well. Read and not
                 changed.
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``, as
                 :func:`_read_occupancy_sources` reads it.
             imputer (ObservedDonorImputer):
-                The imputer whose status round the budget takes and which s05 runs.
+                The imputer whose status round the budget takes and which s4.1 runs.
             boundary_assets (frozenset[str] | None):
                 The footprints inside the boundary, whose block groups the notice of
                 the gaps counts, or ``None`` without a boundary.
             local_claims (_LocalClaims):
                 The local records as the budget reads them.
             drawn (Mapping[str, list[int | None]]):
-                The story counts of ``s04_story_draw``, per world.
+                The story counts of ``s3.1_story_draw``, per world.
             cut (Mapping[str, Mapping[str, list]]):
-                The values of ``s04_unit_cut``, per world.
+                The values of ``s3.2_unit_cut``, per world.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6658,7 +6660,7 @@ class HazusEQInventoryCompiler:
 
         Returns:
             dict[str, bool]:
-                The residential status that s05 gives the imputer, false for a
+                The residential status that s4.1 gives the imputer, false for a
                 footprint the budget passes on in any world and true for one it makes
                 a dwelling or a mobile home or takes as a claim in every world.
         """
@@ -6775,11 +6777,11 @@ class HazusEQInventoryCompiler:
             ] = source
         kept = sorted(merged.inventory, key=str)
         for stage, record in (
-            (STAGE_S04_WITHHELD, withheld),
+            (STAGE_S3_3_WITHHELD, withheld),
             *(
                 ()
                 if inputs.local is None
-                else ((STAGE_S04_WITHHELD_JOIN, withheld_join),)
+                else ((STAGE_S3_3_WITHHELD_JOIN, withheld_join),)
             ),
         ):
             sources.add_withheld(
@@ -6790,7 +6792,7 @@ class HazusEQInventoryCompiler:
             )
         sources.add_part(
             'imputed',
-            STAGE_S04_UNIT_BUDGET,
+            STAGE_S3_3_UNIT_BUDGET,
             _build_world_inventory(
                 kept,
                 centroids,
@@ -6800,7 +6802,7 @@ class HazusEQInventoryCompiler:
             ),
         )
         # A drawn story count stays where the footprint holds an occupancy class
-        # after the budget and is not passed on. Elsewhere s05 copies a story count,
+        # after the budget and is not passed on. Elsewhere s4.1 copies a story count,
         # with the occupancy class of the same donor where the footprint holds none.
         story_draw = {}
         for asset_id, counts in drawn.items():
@@ -6820,7 +6822,7 @@ class HazusEQInventoryCompiler:
                 story_draw[asset_id] = {STORIES_KEY: kept_counts}
         sources.add_part(
             'imputed',
-            STAGE_S04_STORY_DRAW,
+            STAGE_S3_1_STORY_DRAW,
             _build_world_inventory(kept, centroids, story_draw, n_computed),
         )
 
@@ -6832,7 +6834,7 @@ class HazusEQInventoryCompiler:
                 report.record_action(
                     asset_id,
                     feature,
-                    stage=STAGE_S04_UNIT_BUDGET,
+                    stage=STAGE_S3_3_UNIT_BUDGET,
                     action='withheld',
                     world=world,
                     old=old,
@@ -6872,13 +6874,13 @@ class HazusEQInventoryCompiler:
             budget (ACSUnitBudget):
                 The unit budget, built with the compiler's settings.
             merged (AssetInventory):
-                World 0 merged after s03. Read and not changed.
+                World 0 merged after s2.3. Read and not changed.
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``.
             drawn (Mapping[str, list[int | None]]):
-                The story counts of ``s04_story_draw``, per world.
+                The story counts of ``s3.1_story_draw``, per world.
             cut (Mapping[str, Mapping[str, list]]):
-                The values of ``s04_unit_cut``, by asset id and feature, per world.
+                The values of ``s3.2_unit_cut``, by asset id and feature, per world.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6905,7 +6907,7 @@ class HazusEQInventoryCompiler:
         local = (
             {}
             if inputs.local is None
-            else sources.freeze.read(STAGE_S01_LOCAL).inventory
+            else sources.freeze.read(STAGE_S1_2_LOCAL).inventory
         )
         claim_cuts = []
         read_class = {
@@ -6915,7 +6917,7 @@ class HazusEQInventoryCompiler:
         allocations: list[UnitBudgetResult] = []
         for world in range(n_computed):
             # The world's working inventory: world 0 with its drawn story counts and
-            # the values of s04_unit_cut.
+            # the values of s3.2_unit_cut.
             working = _select_assets(merged, merged.inventory)
             for asset_id in drawn.keys() | cut.keys():
                 asset = merged.inventory[asset_id]
@@ -6997,7 +6999,7 @@ class HazusEQInventoryCompiler:
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``.
             merged (AssetInventory):
-                World 0 merged after s03. Read and not changed.
+                World 0 merged after s2.3. Read and not changed.
             read_class (Collection[str]):
                 The claims whose occupancy class the reading of the local records
                 already replaces.
@@ -7039,7 +7041,7 @@ class HazusEQInventoryCompiler:
                 (
                     asset_id,
                     world,
-                    STAGE_S04_UNIT_BUDGET,
+                    STAGE_S3_3_UNIT_BUDGET,
                     'local',
                     own,
                     units if flagged else None,
@@ -7083,7 +7085,7 @@ class HazusEQInventoryCompiler:
         Returns:
             tuple[set[tuple[str, int]], dict[str, bool], dict[str, dict]]:
                 Each footprint passed on, with the world; the residential status
-                that s05 gives the imputer; and the budget's values of each
+                that s4.1 gives the imputer; and the budget's values of each
                 footprint, per feature and world.
 
         Raises:
@@ -7136,7 +7138,7 @@ class HazusEQInventoryCompiler:
             gaps (pandas.DataFrame):
                 The budget's log ``budget_gaps``, with the column ``world``.
             merged (AssetInventory):
-                World 0 merged after s03, which gives the block group of each
+                World 0 merged after s2.3, which gives the block group of each
                 footprint inside the boundary. Read and not changed.
             boundary_assets (frozenset[str] | None):
                 The footprints inside the boundary, whose block groups the notice of
@@ -7258,10 +7260,10 @@ class HazusEQInventoryCompiler:
         check: Callable[[object, Mapping[str, Any]], bool],
     ) -> _ImputationOutcome:
         """
-        Run s05: fill what is still missing from observed donors.
+        Run s4.1: fill what is still missing from observed donors.
 
         The targets hold, in each world, their features in that world's merged
-        inventory after ``s04_unit_budget``, and for a target whose residential
+        inventory after ``s3.3_unit_budget``, and for a target whose residential
         status the budget decided, the imputer takes that status in place of its own
         status round. The section "The run" of the README beside this module states
         the procedure.
@@ -7269,9 +7271,9 @@ class HazusEQInventoryCompiler:
         Args:
             sources (_WorldSources):
                 The sources, to which the imputed values are added as the part
-                :data:`STAGE_S05_IMPUTATION`, and the occupancy classes of the
+                :data:`STAGE_S4_1_IMPUTATION`, and the occupancy classes of the
                 targets that the fill lowers as the record
-                :data:`STAGE_S05_WITHHELD`.
+                :data:`STAGE_S4_1_WITHHELD`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``imputer``.
             centroids (Mapping[str, list[list[float]]]):
@@ -7280,21 +7282,21 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s03, as ``s04_unit_budget`` read it. Read and
+                World 0 merged after s2.3, as ``s3.3_unit_budget`` read it. Read and
                 not changed.
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``, as
-                ``s04_unit_budget`` read it.
+                ``s3.3_unit_budget`` read it.
             imputer (ObservedDonorImputer):
                 The imputer the unit budget was given.
             donors (AssetInventory):
-                The observed donors, those of ``s04_story_draw``. A claim whose
-                occupancy class ``s04_unit_budget`` replaces or the cut before it
+                The observed donors, those of ``s3.1_story_draw``. A claim whose
+                occupancy class ``s3.3_unit_budget`` replaces or the cut before it
                 lowers is not one.
             status (Mapping[str, bool]):
-                The residential status ``s04_unit_budget`` gives targets.
+                The residential status ``s3.3_unit_budget`` gives targets.
             local_claims (_LocalClaims):
-                The local records as ``s04_unit_budget`` read them. A target that a
+                The local records as ``s3.3_unit_budget`` read them. A target that a
                 local record names ``NONRESIDENTIAL`` draws from the donors of the
                 nonresidential tier alone.
             report (CompilationReport):
@@ -7521,7 +7523,7 @@ class HazusEQInventoryCompiler:
         kept = sorted(merged.inventory, key=str)
         sources.add_part(
             'imputed',
-            STAGE_S05_IMPUTATION,
+            STAGE_S4_1_IMPUTATION,
             _build_inventory(
                 kept,
                 centroids,
@@ -7531,7 +7533,7 @@ class HazusEQInventoryCompiler:
             ),
         )
         sources.add_withheld(
-            STAGE_S05_WITHHELD,
+            STAGE_S4_1_WITHHELD,
             _build_world_inventory(
                 sorted(withheld, key=str), centroids, withheld, n_computed
             ),
@@ -7542,7 +7544,7 @@ class HazusEQInventoryCompiler:
             report.record_action(
                 asset_id,
                 feature,
-                stage=STAGE_S05_IMPUTATION,
+                stage=STAGE_S4_1_IMPUTATION,
                 action='derived',
                 world=world,
                 old=old,
@@ -7562,7 +7564,7 @@ class HazusEQInventoryCompiler:
         n_computed: int,
     ) -> None:
         """
-        Run s06 in every world: the year built of residential buildings.
+        Run s4.2 in every world: the year built of residential buildings.
 
         The section "The run" of the README beside this module states the procedure.
 
@@ -7571,7 +7573,7 @@ class HazusEQInventoryCompiler:
                 The study area's data, whose census tables the year sampler reads.
             sources (_WorldSources):
                 The sources, to which the years are added as the part
-                :data:`STAGE_S06_RESIDENTIAL_YEAR`.
+                :data:`STAGE_S4_2_RESIDENTIAL_YEAR`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``year_fit``, with a ``world`` column.
             centroids (Mapping[str, list[list[float]]]):
@@ -7582,7 +7584,7 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
         """
-        view = sources.freeze.read(STAGE_S05_VIEW)
+        view = sources.freeze.read(STAGE_S4_1_VIEW)
         kept = list(view.inventory)
         assembled = AssetInventory()
         fits = []
@@ -7609,7 +7611,7 @@ class HazusEQInventoryCompiler:
                 report.record_exclusion(
                     row.Index,
                     world=world,
-                    stage='s06_residential_year',
+                    stage='s4.2_residential_year',
                     category=_DIAGNOSIS_CATEGORY[row.diagnosis],
                     diagnosis=row.diagnosis,
                     detail=row.detail,
@@ -7630,14 +7632,14 @@ class HazusEQInventoryCompiler:
             )
             del frozen
             report.set_timing(
-                's06_residential_year', time.perf_counter() - started, world=world
+                's4.2_residential_year', time.perf_counter() - started, world=world
             )
 
         logs['year_fit'] = pd.concat(fits, ignore_index=True)
         started = time.perf_counter()
-        sources.add_part('drawn', STAGE_S06_RESIDENTIAL_YEAR, assembled)
+        sources.add_part('drawn', STAGE_S4_2_RESIDENTIAL_YEAR, assembled)
         report.set_timing(
-            's06_residential_year_freeze', time.perf_counter() - started
+            's4.2_residential_year_freeze', time.perf_counter() - started
         )
 
     def _redraw_implausible_pairs(
@@ -7652,19 +7654,19 @@ class HazusEQInventoryCompiler:
         check: Callable[[object, Mapping[str, Any]], bool],
     ) -> None:
         """
-        Run s07 in every world: re-draw implausible pairs of class and stories.
+        Run s4.3 in every world: re-draw implausible pairs of class and stories.
 
-        Each world's re-draw reads that world merged after s06, and its donors are
+        Each world's re-draw reads that world merged after s4.2, and its donors are
         the observed donors of the world's realization of the view
-        :data:`STAGE_S05_VIEW`. The section "The run" of the README beside this
+        :data:`STAGE_S4_1_VIEW`. The section "The run" of the README beside this
         module states the procedure.
 
         Args:
             sources (_WorldSources):
                 The sources, to which the re-drawn values are added as the part
-                :data:`STAGE_S07_PAIR_REDRAW`, the height counts that replace NSI's
-                as the part :data:`STAGE_S07_DERIVED`, and the values they replace as
-                the record :data:`STAGE_S07_WITHHELD`.
+                :data:`STAGE_S4_3_PAIR_REDRAW`, the height counts that replace NSI's
+                as the part :data:`STAGE_S4_3_DERIVED`, and the values they replace
+                as the record :data:`STAGE_S4_3_WITHHELD`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``pair_redraw``, with a ``world`` column.
             centroids (Mapping[str, list[list[float]]]):
@@ -7675,7 +7677,7 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             imputer (ObservedDonorImputer):
-                The imputer of s05, whose draw the pair re-draw takes.
+                The imputer of s4.1, whose draw the pair re-draw takes.
             stories (StoriesFromHeightInferer):
                 The inferer of story counts from footprint heights.
             check (Callable[[object, Mapping[str, Any]], bool]):
@@ -7687,9 +7689,9 @@ class HazusEQInventoryCompiler:
                 If an asset's source string is not one
                 :func:`~brails.types.asset_inventory.read_source_string` reads.
         """
-        view = sources.freeze.read(STAGE_S05_VIEW)
+        view = sources.freeze.read(STAGE_S4_1_VIEW)
         kept = list(view.inventory)
-        stages = (STAGE_S07_WITHHELD, STAGE_S07_PAIR_REDRAW, STAGE_S07_DERIVED)
+        stages = (STAGE_S4_3_WITHHELD, STAGE_S4_3_PAIR_REDRAW, STAGE_S4_3_DERIVED)
         assembled = {stage: AssetInventory() for stage in stages}
         redraws = []
         for world in range(n_computed):
@@ -7708,9 +7710,9 @@ class HazusEQInventoryCompiler:
             ).redraw(merged_world)
             redraws.append(redraw.log)
             for row in redraw.withheld.itertuples(index=False):
-                new[STAGE_S07_WITHHELD].setdefault(row.asset_id, {})[row.feature] = (
-                    row.source
-                )
+                new[STAGE_S4_3_WITHHELD].setdefault(row.asset_id, {})[
+                    row.feature
+                ] = row.source
                 replaced = {
                     **redraw.updates.get(row.asset_id, {}),
                     **redraw.derived.get(row.asset_id, {}),
@@ -7718,7 +7720,7 @@ class HazusEQInventoryCompiler:
                 report.record_action(
                     row.asset_id,
                     row.feature,
-                    stage='s07_pair_redraw',
+                    stage='s4.3_pair_redraw',
                     action='withheld',
                     world=world,
                     old=row.value,
@@ -7732,14 +7734,14 @@ class HazusEQInventoryCompiler:
             for label, stage, action, reason, values_of in (
                 (
                     'imputed',
-                    STAGE_S07_PAIR_REDRAW,
+                    STAGE_S4_3_PAIR_REDRAW,
                     'redrawn',
                     "a donor's value for a member of an implausible pair",
                     redraw.updates,
                 ),
                 (
                     'derived',
-                    STAGE_S07_DERIVED,
+                    STAGE_S4_3_DERIVED,
                     'derived',
                     "the footprint height's count for an uncorroborated NSI count",
                     redraw.derived,
@@ -7750,7 +7752,7 @@ class HazusEQInventoryCompiler:
                         report.record_action(
                             asset_id,
                             feature,
-                            stage='s07_pair_redraw',
+                            stage='s4.3_pair_redraw',
                             action=action,
                             world=world,
                             old=merged_world.inventory[asset_id].features.get(
@@ -7774,17 +7776,19 @@ class HazusEQInventoryCompiler:
                 )
             del frozen, merged_world
             report.set_timing(
-                's07_pair_redraw', time.perf_counter() - started, world=world
+                's4.3_pair_redraw', time.perf_counter() - started, world=world
             )
 
         logs['pair_redraw'] = pd.concat(redraws, ignore_index=True)
         started = time.perf_counter()
-        sources.add_withheld(STAGE_S07_WITHHELD, assembled[STAGE_S07_WITHHELD])
+        sources.add_withheld(STAGE_S4_3_WITHHELD, assembled[STAGE_S4_3_WITHHELD])
         sources.add_part(
-            'imputed', STAGE_S07_PAIR_REDRAW, assembled[STAGE_S07_PAIR_REDRAW]
+            'imputed', STAGE_S4_3_PAIR_REDRAW, assembled[STAGE_S4_3_PAIR_REDRAW]
         )
-        sources.add_part('derived', STAGE_S07_DERIVED, assembled[STAGE_S07_DERIVED])
-        report.set_timing('s07_pair_redraw_freeze', time.perf_counter() - started)
+        sources.add_part(
+            'derived', STAGE_S4_3_DERIVED, assembled[STAGE_S4_3_DERIVED]
+        )
+        report.set_timing('s4.3_pair_redraw_freeze', time.perf_counter() - started)
 
     def _assign_structure_in_each_world(
         self,
@@ -7801,9 +7805,9 @@ class HazusEQInventoryCompiler:
         Give each building its design level, structure type and height class.
 
         This runs in every world and also applies the W1 carve-out. Each world's
-        draws read that world merged after s07. A building excluded from the world by
-        an earlier step, which can only be s06, takes none. The section "The run" of
-        the README beside this module states the procedure.
+        draws read that world merged after s4.3. A building excluded from the world
+        by an earlier step, which can only be s4.2, takes none. The section "The run"
+        of the README beside this module states the procedure.
 
         Args:
             sources (_WorldSources):
@@ -7830,9 +7834,9 @@ class HazusEQInventoryCompiler:
                 as :meth:`ResolutionLoop.resolve` raises, a building type has no
                 source.
         """
-        kept = list(sources.freeze.read(STAGE_S05_VIEW).inventory)
+        kept = list(sources.freeze.read(STAGE_S4_1_VIEW).inventory)
         exclusions = report.exclusions
-        stages = (STAGE_S08_STRUCTURE, STAGE_S08_DERIVED)
+        stages = (STAGE_S5_1_STRUCTURE, STAGE_S5_1_DERIVED)
         assembled = {stage: AssetInventory() for stage in stages}
         resolutions = []
         for world in range(n_computed):
@@ -7852,8 +7856,8 @@ class HazusEQInventoryCompiler:
                         merged_world,
                         kept,
                         excluded,
-                        new[STAGE_S08_DERIVED],
-                        new[STAGE_S08_STRUCTURE],
+                        new[STAGE_S5_1_DERIVED],
+                        new[STAGE_S5_1_STRUCTURE],
                         state=state,
                         seismic_zone=seismic_zone,
                     ),
@@ -7865,16 +7869,18 @@ class HazusEQInventoryCompiler:
                 )
             del merged_world
             report.set_timing(
-                's08_structure', time.perf_counter() - started, world=world
+                's5.1_structure', time.perf_counter() - started, world=world
             )
 
         logs['resolution'] = pd.DataFrame(resolutions)
         started = time.perf_counter()
         sources.add_part(
-            'drawn', STAGE_S08_STRUCTURE, assembled[STAGE_S08_STRUCTURE]
+            'drawn', STAGE_S5_1_STRUCTURE, assembled[STAGE_S5_1_STRUCTURE]
         )
-        sources.add_part('derived', STAGE_S08_DERIVED, assembled[STAGE_S08_DERIVED])
-        report.set_timing('s08_structure_freeze', time.perf_counter() - started)
+        sources.add_part(
+            'derived', STAGE_S5_1_DERIVED, assembled[STAGE_S5_1_DERIVED]
+        )
+        report.set_timing('s5.1_structure_freeze', time.perf_counter() - started)
 
     def _assign_structure(  # noqa: C901
         self,
@@ -7889,7 +7895,7 @@ class HazusEQInventoryCompiler:
         *,
         state: str,
         seismic_zone: str,
-        step: str = 's08',
+        step: str = 's5.1',
     ) -> dict[str, int]:
         """
         Give assets their design levels, structure types and height classes.
@@ -7929,8 +7935,8 @@ class HazusEQInventoryCompiler:
                 The 1997 UBC seismic zone the compilation applies.
             step (str, optional):
                 The label of the step the report files the rows under, the prefix of
-                each report stage: ``'s08'`` for the buildings with a year before
-                s09, ``'s10'`` for those s09 gives one. Defaults to ``'s08'``.
+                each report stage: ``'s5.1'`` for the buildings with a year before
+                s5.2, ``'s5.3'`` for those s5.2 gives one. Defaults to ``'s5.1'``.
 
         Returns:
             dict[str, int]:
@@ -8142,9 +8148,9 @@ class HazusEQInventoryCompiler:
         seismic_zone: str,
     ) -> None:
         """
-        Run s09 and s10: years built, then structure, for buildings without a year.
+        Run s5.2 and s5.3: years built, then structure, for buildings without a year.
 
-        s09 draws a year built for each building without one, and s10 gives those
+        s5.2 draws a year built for each building without one, and s5.3 gives those
         buildings their design levels, structure types and height classes. Each step
         is timed in each world, and the freeze of its parts once, under its own
         label.
@@ -8154,9 +8160,9 @@ class HazusEQInventoryCompiler:
         Args:
             sources (_WorldSources):
                 The sources, to which the parts are added as
-                :data:`STAGE_S09_NONRESIDENTIAL_YEAR`,
-                :data:`STAGE_S10_NONRESIDENTIAL_STRUCTURE` and
-                :data:`STAGE_S10_DERIVED`.
+                :data:`STAGE_S5_2_NONRESIDENTIAL_YEAR`,
+                :data:`STAGE_S5_3_NONRESIDENTIAL_STRUCTURE` and
+                :data:`STAGE_S5_3_DERIVED`.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``neighbor_year`` and
                 ``nonresidential_resolution``, each with a ``world`` column.
@@ -8169,7 +8175,7 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             imputer (ObservedDonorImputer):
-                The imputer of s05, whose ``k`` and ``cap_m`` the sampler takes.
+                The imputer of s4.1, whose ``k`` and ``cap_m`` the sampler takes.
             state (str):
                 The full state name the compilation applies.
             seismic_zone (str):
@@ -8182,13 +8188,13 @@ class HazusEQInventoryCompiler:
                 as :meth:`ResolutionLoop.resolve` raises, a building type has no
                 source.
         """
-        view = sources.freeze.read(STAGE_S08_VIEW)
+        view = sources.freeze.read(STAGE_S5_1_VIEW)
         kept = list(view.inventory)
         exclusions = report.exclusions
         stages = (
-            STAGE_S09_NONRESIDENTIAL_YEAR,
-            STAGE_S10_NONRESIDENTIAL_STRUCTURE,
-            STAGE_S10_DERIVED,
+            STAGE_S5_2_NONRESIDENTIAL_YEAR,
+            STAGE_S5_3_NONRESIDENTIAL_STRUCTURE,
+            STAGE_S5_3_DERIVED,
         )
         assembled = {stage: AssetInventory() for stage in stages}
         picks, resolutions = [], []
@@ -8205,7 +8211,7 @@ class HazusEQInventoryCompiler:
                 world=world,
                 k=imputer.k,
                 cap_m=imputer.cap_m,
-            ).select_donors(sources.freeze, STAGE_S08_VIEW)
+            ).select_donors(sources.freeze, STAGE_S5_1_VIEW)
             targets = [
                 a
                 for a, asset in frozen.inventory.items()
@@ -8219,7 +8225,7 @@ class HazusEQInventoryCompiler:
                 report.record_exclusion(
                     row.Index,
                     world=world,
-                    stage='s09_nonresidential_year',
+                    stage='s5.2_nonresidential_year',
                     category=_DIAGNOSIS_CATEGORY[row.diagnosis],
                     diagnosis=row.diagnosis,
                     detail=row.detail,
@@ -8231,7 +8237,7 @@ class HazusEQInventoryCompiler:
                 picked.rename_axis('asset_id').reset_index().assign(world=world)
             )
             for asset_id, year in picked[YEAR_BUILT_KEY].items():
-                new[STAGE_S09_NONRESIDENTIAL_YEAR][asset_id] = {
+                new[STAGE_S5_2_NONRESIDENTIAL_YEAR][asset_id] = {
                     YEAR_BUILT_KEY: int(year)
                 }
                 _write_coded_values(
@@ -8240,16 +8246,16 @@ class HazusEQInventoryCompiler:
                     {YEAR_BUILT_KEY: int(year)},
                     'imputed',
                 )
-            assembled[STAGE_S09_NONRESIDENTIAL_YEAR].add_world(
+            assembled[STAGE_S5_2_NONRESIDENTIAL_YEAR].add_world(
                 _build_inventory(
                     kept,
                     centroids,
-                    new[STAGE_S09_NONRESIDENTIAL_YEAR],
+                    new[STAGE_S5_2_NONRESIDENTIAL_YEAR],
                     vector_features=(),
                 )
             )
             report.set_timing(
-                STAGE_S09_NONRESIDENTIAL_YEAR,
+                STAGE_S5_2_NONRESIDENTIAL_YEAR,
                 time.perf_counter() - started,
                 world=world,
             )
@@ -8264,11 +8270,11 @@ class HazusEQInventoryCompiler:
                         merged_world,
                         passing,
                         excluded,
-                        new[STAGE_S10_DERIVED],
-                        new[STAGE_S10_NONRESIDENTIAL_STRUCTURE],
+                        new[STAGE_S5_3_DERIVED],
+                        new[STAGE_S5_3_NONRESIDENTIAL_STRUCTURE],
                         state=state,
                         seismic_zone=seismic_zone,
-                        step='s10',
+                        step='s5.3',
                     ),
                 }
             )
@@ -8278,7 +8284,7 @@ class HazusEQInventoryCompiler:
                 )
             del frozen, merged_world
             report.set_timing(
-                STAGE_S10_NONRESIDENTIAL_STRUCTURE,
+                STAGE_S5_3_NONRESIDENTIAL_STRUCTURE,
                 time.perf_counter() - started,
                 world=world,
             )
@@ -8288,21 +8294,23 @@ class HazusEQInventoryCompiler:
         started = time.perf_counter()
         sources.add_part(
             'imputed',
-            STAGE_S09_NONRESIDENTIAL_YEAR,
-            assembled[STAGE_S09_NONRESIDENTIAL_YEAR],
+            STAGE_S5_2_NONRESIDENTIAL_YEAR,
+            assembled[STAGE_S5_2_NONRESIDENTIAL_YEAR],
         )
         report.set_timing(
-            f'{STAGE_S09_NONRESIDENTIAL_YEAR}_freeze', time.perf_counter() - started
+            f'{STAGE_S5_2_NONRESIDENTIAL_YEAR}_freeze', time.perf_counter() - started
         )
         started = time.perf_counter()
         sources.add_part(
             'drawn',
-            STAGE_S10_NONRESIDENTIAL_STRUCTURE,
-            assembled[STAGE_S10_NONRESIDENTIAL_STRUCTURE],
+            STAGE_S5_3_NONRESIDENTIAL_STRUCTURE,
+            assembled[STAGE_S5_3_NONRESIDENTIAL_STRUCTURE],
         )
-        sources.add_part('derived', STAGE_S10_DERIVED, assembled[STAGE_S10_DERIVED])
+        sources.add_part(
+            'derived', STAGE_S5_3_DERIVED, assembled[STAGE_S5_3_DERIVED]
+        )
         report.set_timing(
-            f'{STAGE_S10_NONRESIDENTIAL_STRUCTURE}_freeze',
+            f'{STAGE_S5_3_NONRESIDENTIAL_STRUCTURE}_freeze',
             time.perf_counter() - started,
         )
 
@@ -8350,12 +8358,12 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> AssetInventory:
         """
-        Run s12 in one world: the gross area of every building.
+        Run s6.2 in one world: the gross area of every building.
 
         The area is computed from the footprint in the world's realization of the
-        view :data:`STAGE_S08_VIEW`, whose story counts are final, for every building
-        of the view, excluded ones included, so that a building the schema check
-        excludes keeps its row in the log ``gross_area``. The area of a merged
+        view :data:`STAGE_S5_1_VIEW`, whose story counts are final, for every
+        building of the view, excluded ones included, so that a building the schema
+        check excludes keeps its row in the log ``gross_area``. The area of a merged
         footprint with rows in ``floors`` and a positive story count is
         :func:`~brails.utils.unit_count_rules.gross_area` over its rows, which adds
         each floor of its parts once and never exceeds its plan area times its story
@@ -8386,7 +8394,7 @@ class HazusEQInventoryCompiler:
             AssetInventory:
                 One asset per building of the view, holding its gross area in the
                 world where the footprint gives one. The run freezes the areas of
-                every world as :data:`STAGE_S12_GROSS_AREA`, which no merge takes.
+                every world as :data:`STAGE_S6_2_GROSS_AREA`, which no merge takes.
 
         Raises:
             ValueError:
@@ -8394,7 +8402,7 @@ class HazusEQInventoryCompiler:
                 readable footprint.
         """
         started = time.perf_counter()
-        view = sources.freeze.read(STAGE_S08_VIEW)
+        view = sources.freeze.read(STAGE_S5_1_VIEW)
         values = {}
         for asset_id, asset in view.get_world_realization(world).inventory.items():
             area, area_source = footprint_gross_area(asset_id, asset)
@@ -8407,7 +8415,7 @@ class HazusEQInventoryCompiler:
             if area is not None:
                 values[asset_id] = {GROSS_AREA_KEY: area}
         report.set_timing(
-            STAGE_S12_GROSS_AREA, time.perf_counter() - started, world=world
+            STAGE_S6_2_GROSS_AREA, time.perf_counter() - started, world=world
         )
         return _build_inventory(
             list(view.inventory), centroids, values, vector_features=()
@@ -8417,20 +8425,20 @@ class HazusEQInventoryCompiler:
         self, sources: _WorldSources, centroids: Mapping[str, list[list[float]]]
     ) -> None:
         """
-        Withhold from every later merge the values that s12, s13 and s14 replace.
+        Withhold from every later merge the values that s6.2, s6.3 and s6.4 replace.
 
         Each record is named by the step whose value takes the place of the values it
         withholds, and each names, per building, the source a value is withheld from:
-        :data:`STAGE_S12_WITHHELD_LOCAL` the local ``GrossArea``,
-        :data:`STAGE_S12_WITHHELD_JOIN` NSI's ``GrossArea``,
-        :data:`STAGE_S12_WITHHELD_FOOTPRINT` a ``GrossArea`` the footprints carry,
-        :data:`STAGE_S13_WITHHELD` the join's ``ReplacementCost`` where no local
-        value outranks it, :data:`STAGE_S14_WITHHELD` NSI's ``BuildingType`` and
-        :data:`STAGE_S14_WITHHELD_FOOTPRINT` a ``BuildingType`` the footprints carry.
-        One building's ``GrossArea`` of two sources needs two records, since a record
-        withholds a feature from one source. The run calls this after the view
-        :data:`STAGE_S08_VIEW` is frozen and before the first merge of s11, so that
-        the unit budget, the structure type draw and the rates of s13 read these
+        :data:`STAGE_S6_2_WITHHELD_LOCAL` the local ``GrossArea``,
+        :data:`STAGE_S6_2_WITHHELD_JOIN` NSI's ``GrossArea``,
+        :data:`STAGE_S6_2_WITHHELD_FOOTPRINT` a ``GrossArea`` the footprints carry,
+        :data:`STAGE_S6_3_WITHHELD` the join's ``ReplacementCost`` where no local
+        value outranks it, :data:`STAGE_S6_4_WITHHELD` NSI's ``BuildingType`` and
+        :data:`STAGE_S6_4_WITHHELD_FOOTPRINT` a ``BuildingType`` the footprints
+        carry. One building's ``GrossArea`` of two sources needs two records, since a
+        record withholds a feature from one source. The run calls this after the view
+        :data:`STAGE_S5_1_VIEW` is frozen and before the first merge of s6.1, so that
+        the unit budget, the structure type draw and the rates of s6.3 read these
         values.
 
         Args:
@@ -8445,53 +8453,53 @@ class HazusEQInventoryCompiler:
             for stage in sources.parts['local']
             for asset_id, asset in sources.freeze.read(stage).inventory.items()
         ]
-        kept = sources.freeze.read(STAGE_S08_VIEW).inventory.keys() - {
+        kept = sources.freeze.read(STAGE_S5_1_VIEW).inventory.keys() - {
             asset_id
             for asset_id, features in local
             if not is_missing_value(features.get(REPLACEMENT_COST_KEY))
         }
         records: dict[str, dict[str, dict[str, str]]] = {
-            STAGE_S12_WITHHELD_LOCAL: {
+            STAGE_S6_2_WITHHELD_LOCAL: {
                 asset_id: {GROSS_AREA_KEY: 'local'}
                 for asset_id, features in local
                 if not is_missing_value(features.get(GROSS_AREA_KEY))
             },
-            STAGE_S12_WITHHELD_JOIN: {},
-            STAGE_S12_WITHHELD_FOOTPRINT: {},
-            STAGE_S13_WITHHELD: {},
-            STAGE_S14_WITHHELD: {},
-            STAGE_S14_WITHHELD_FOOTPRINT: {},
+            STAGE_S6_2_WITHHELD_JOIN: {},
+            STAGE_S6_2_WITHHELD_FOOTPRINT: {},
+            STAGE_S6_3_WITHHELD: {},
+            STAGE_S6_4_WITHHELD: {},
+            STAGE_S6_4_WITHHELD_FOOTPRINT: {},
         }
         # Footprints from BRAILS's scrapers carry neither feature, but a caller's
         # footprints may.
         for stage in sources.parts[SPINE_LABEL]:
             for asset_id, asset in sources.freeze.read(stage).inventory.items():
                 for key, record in (
-                    (GROSS_AREA_KEY, STAGE_S12_WITHHELD_FOOTPRINT),
-                    (BUILDING_TYPE_KEY, STAGE_S14_WITHHELD_FOOTPRINT),
+                    (GROSS_AREA_KEY, STAGE_S6_2_WITHHELD_FOOTPRINT),
+                    (BUILDING_TYPE_KEY, STAGE_S6_4_WITHHELD_FOOTPRINT),
                 ):
                     if not is_missing_value(asset.features.get(key)):
                         records[record][asset_id] = {key: SPINE_LABEL}
         for label, stage in (
-            ('nsi', STAGE_S02_NSI_JOIN),
-            ('derived', STAGE_S02_DERIVED),
+            ('nsi', STAGE_S2_2_NSI_JOIN),
+            ('derived', STAGE_S2_2_DERIVED),
         ):
             for asset_id, asset in sources.freeze.read(stage).inventory.items():
                 features = asset.features
                 if not is_missing_value(features.get(GROSS_AREA_KEY)):
-                    records[STAGE_S12_WITHHELD_JOIN][asset_id] = {
+                    records[STAGE_S6_2_WITHHELD_JOIN][asset_id] = {
                         GROSS_AREA_KEY: label
                     }
                 if asset_id in kept and not is_missing_value(
                     features.get(REPLACEMENT_COST_KEY)
                 ):
-                    records[STAGE_S13_WITHHELD][asset_id] = {
+                    records[STAGE_S6_3_WITHHELD][asset_id] = {
                         REPLACEMENT_COST_KEY: label
                     }
                 # The join puts a BuildingType in its observed part only; the derived
                 # part is read in case a join ever puts one there.
                 if not is_missing_value(features.get(BUILDING_TYPE_KEY)):
-                    records[STAGE_S14_WITHHELD][asset_id] = {
+                    records[STAGE_S6_4_WITHHELD][asset_id] = {
                         BUILDING_TYPE_KEY: label
                     }
         for stage, withheld in records.items():
@@ -8507,10 +8515,10 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> pd.DataFrame:
         """
-        Run s11 in a world: check buildings not excluded against the schema.
+        Run s6.1 in a world: check buildings not excluded against the schema.
 
         The schema reads none of ``GrossArea``, ``ReplacementCost`` and
-        ``BuildingType``, which s12 to s14 give after the check.
+        ``BuildingType``, which s6.2 to s6.4 give after the check.
 
         Args:
             world (int):
@@ -8538,14 +8546,14 @@ class HazusEQInventoryCompiler:
             report.record_exclusion(
                 asset_id,
                 world=world,
-                stage='s11_schema_check',
+                stage='s6.1_schema_check',
                 category=FAILS_SCHEMA_CATEGORY,
                 diagnosis=DIAGNOSIS_INVALID,
                 detail='; '.join(messages),
             )
             excluded.add(asset_id)
         report.set_timing(
-            's11_schema_check', time.perf_counter() - started, world=world
+            's6.1_schema_check', time.perf_counter() - started, world=world
         )
         return verdict.to_dataframe().drop(columns='world_index').assign(world=world)
 
@@ -8560,11 +8568,11 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> tuple[AssetInventory, pd.DataFrame]:
         """
-        Run s13 in one world: the value of every building.
+        Run s6.3 in one world: the value of every building.
 
-        Every building of the view :data:`STAGE_S08_VIEW` is valued, excluded ones
-        included, at its gross area of s12 in the world. The section "The run" of the
-        README beside this module states the procedure.
+        Every building of the view :data:`STAGE_S5_1_VIEW` is valued, excluded ones
+        included, at its gross area of s6.2 in the world. The section "The run" of
+        the README beside this module states the procedure.
 
         Args:
             world (int):
@@ -8575,13 +8583,13 @@ class HazusEQInventoryCompiler:
                 Each footprint's centroid, which the assets built here take as their
                 coordinates.
             imputer (ObservedDonorImputer):
-                The imputer of s05, whose ``k``, ``cap_m`` and distance weights the
+                The imputer of s4.1, whose ``k``, ``cap_m`` and distance weights the
                 value imputer takes.
             excluded (set[str]):
                 The buildings excluded from the world, to which those left without a
                 value are added.
             areas (AssetInventory):
-                The gross areas of s12 in the world.
+                The gross areas of s6.2 in the world.
             report (CompilationReport):
                 The report, which receives an exclusion for each building left
                 without a value that is not yet excluded, and the step's time in the
@@ -8611,8 +8619,8 @@ class HazusEQInventoryCompiler:
         )
         result = valuer.impute_stage(
             sources.freeze,
-            STAGE_S08_VIEW,
-            STAGE_S05_DONORS,
+            STAGE_S5_1_VIEW,
+            STAGE_S4_1_DONORS,
             world=world,
             target_area_key=GROSS_AREA_KEY,
             areas=areas,
@@ -8643,7 +8651,7 @@ class HazusEQInventoryCompiler:
                 report.record_exclusion(
                     asset_id,
                     world=world,
-                    stage='s13_replacement_cost',
+                    stage='s6.3_replacement_cost',
                     category=category,
                     diagnosis=diagnosis,
                     detail=f'the value step gives no {REPLACEMENT_COST_KEY}: '
@@ -8658,9 +8666,9 @@ class HazusEQInventoryCompiler:
                     ],
                     _VALUE_SOURCE_KEY: SOURCE_LABELS[code],
                 }
-        kept = list(sources.freeze.read(STAGE_S08_VIEW).inventory)
+        kept = list(sources.freeze.read(STAGE_S5_1_VIEW).inventory)
         report.set_timing(
-            STAGE_S13_REPLACEMENT_COST, time.perf_counter() - started, world=world
+            STAGE_S6_3_REPLACEMENT_COST, time.perf_counter() - started, world=world
         )
         return (
             _build_inventory(kept, centroids, values, vector_features=()),
@@ -8677,7 +8685,7 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> AssetInventory:
         """
-        Run s14 in one world: the building type of each building's structure type.
+        Run s6.4 in one world: the building type of each building's structure type.
 
         Every building without a local ``BuildingType`` takes the building type of
         its structure type in the world, excluded ones included, by the pairing of
@@ -8731,19 +8739,19 @@ class HazusEQInventoryCompiler:
                 report.record_exclusion(
                     asset_id,
                     world=world,
-                    stage='s14_building_type',
+                    stage='s6.4_building_type',
                     category=CONFLICT_CATEGORY,
                     diagnosis=DIAGNOSIS_INFEASIBLE,
                     detail=f'the local {BUILDING_TYPE_KEY} '
                     f'{asset.features[BUILDING_TYPE_KEY]!r} is not the building '
                     f'type {building_type!r} of the {STRUCTURE_TYPE_KEY} '
                     f'{structure_type!r}',
-                    # Without it, s14 writes the structure type's building type.
+                    # Without it, s6.4 writes the structure type's building type.
                     resolvable_by=(BUILDING_TYPE_KEY,),
                 )
                 excluded.add(asset_id)
         report.set_timing(
-            STAGE_S14_BUILDING_TYPE, time.perf_counter() - started, world=world
+            STAGE_S6_4_BUILDING_TYPE, time.perf_counter() - started, world=world
         )
         return _build_inventory(
             list(merged.inventory), centroids, building_types, vector_features=()
@@ -8760,12 +8768,12 @@ class HazusEQInventoryCompiler:
         report: CompilationReport,
     ) -> list[tuple[str, int, str]]:
         """
-        Run s15 in one world: write Excluded and the results of s12 to s14.
+        Run s7.1 in one world: write Excluded and the results of s6.2 to s6.4.
 
-        Every building receives ``Excluded`` and the building type of s14. A building
-        not excluded from the world also receives its value of s13, coded by its
-        source label, and its gross area of s12 as ``GrossArea``, and is checked for
-        the properties of :data:`DEFAULT_PROPERTIES` that apply to it.
+        Every building receives ``Excluded`` and the building type of s6.4. A
+        building not excluded from the world also receives its value of s6.3, coded
+        by its source label, and its gross area of s6.2 as ``GrossArea``, and is
+        checked for the properties of :data:`DEFAULT_PROPERTIES` that apply to it.
 
         Args:
             world (int):
@@ -8775,11 +8783,11 @@ class HazusEQInventoryCompiler:
             excluded (set[str]):
                 The buildings excluded from the world.
             areas (AssetInventory):
-                The gross areas of s12 in the world.
+                The gross areas of s6.2 in the world.
             costs (AssetInventory):
-                The values of s13 in the world.
+                The values of s6.3 in the world.
             building_types (AssetInventory):
-                The building types of s14 in the world.
+                The building types of s6.4 in the world.
             report (CompilationReport):
                 The report, which receives the step's time in the world.
 
@@ -8826,6 +8834,6 @@ class HazusEQInventoryCompiler:
                 )
             )
         report.set_timing(
-            STAGE_S15_OUTPUT, time.perf_counter() - started, world=world
+            STAGE_S7_1_OUTPUT, time.perf_counter() - started, world=world
         )
         return lacking

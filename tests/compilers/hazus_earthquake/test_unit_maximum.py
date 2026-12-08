@@ -234,14 +234,14 @@ def test_stages_in_order() -> None:
         if entry['world'] is None
     ]
     order = [
-        's01_footprints',
-        's03_story_counts',
-        's02_nsi_join',
-        's03_nsi_story_counts',
-        's04_story_draw',
-        's04_unit_cut',
-        's04_unit_budget',
-        's05_imputation',
+        's1.2_footprints',
+        's2.1_infer_story_counts',
+        's2.2_nsi_join',
+        's2.3_rank_story_counts',
+        's3.1_story_draw',
+        's3.2_unit_cut',
+        's3.3_unit_budget',
+        's4.1_imputation',
     ]
     assert [stage for stage in timed if stage in order] == order
 
@@ -283,7 +283,7 @@ def test_every_footprint_draws_a_story_count() -> None:
 def test_dwelling_keeps_its_drawn_story_count() -> None:
     """A dwelling keeps its drawn story count, and one passed on copies another."""
     result = compiled()
-    draw = result.freeze.read('s04_story_draw')
+    draw = result.freeze.read('s3.1_story_draw')
     log = result.logs['budget']
     log = log[log['asset_id'] == 'd01'].set_index('world')['outcome']
     imputer = result.logs['imputer']
@@ -311,7 +311,7 @@ def test_own_class_passed_on_keeps_no_drawn_story_count() -> None:
     inputs = build_inputs()
     inputs.footprints.inventory['u04'].features[OCCUPANCY_KEY] = 'RES1'
     result = compile_area(inputs)
-    draw = result.freeze.read('s04_story_draw')
+    draw = result.freeze.read('s3.1_story_draw')
     log = result.logs['budget']
     outcomes = log[log['asset_id'] == 'u04'].set_index('world')['outcome']
     assert set(outcomes) == {'nonresidential', 'dwelling'}
@@ -354,7 +354,7 @@ def test_budget_per_world() -> None:
     ):
         result = compile_area(build_inputs())
     assert [kwargs['world'] for kwargs, _ in calls] == list(range(N_WORLDS))
-    part = result.freeze.read('s04_unit_budget')
+    part = result.freeze.read('s3.3_unit_budget')
     budget = result.logs['budget']
     for world, (kwargs, allocation) in enumerate(calls):
         assert 'n_worlds' not in kwargs
@@ -487,9 +487,9 @@ def test_limit_reaches_the_budget() -> None:
 def test_value_from_the_donor_of_the_story_count() -> None:
     """A building keeping a drawn story count takes a rate of its donor's tier."""
     result = compiled()
-    draw = result.freeze.read('s04_story_draw')
-    named = result.freeze.read('s05_donors')
-    view = result.freeze.read('s05_view')
+    draw = result.freeze.read('s3.1_story_draw')
+    named = result.freeze.read('s4.1_donors')
+    view = result.freeze.read('s4.1_view')
     log = result.logs['story_draw']
     values = result.logs['value'].set_index(['asset_id', 'world'])
     other_tier = 0
@@ -544,14 +544,14 @@ def test_join_cuts_nsi_units() -> None:
     (row,) = result.logs['unit_cut'].itertuples(index=False)
     assert (row.asset_id, row.stage, row.origin, row.units_after, row.written) == (
         'p01',
-        's02_nsi_join',
+        's2.2_nsi_join',
         'nsi',
         held,
         True,
     )
     assert result.logs['unit_cut']['world'].isna().all()
     rows = result.report.records
-    rows = rows[(rows['asset_id'] == 'p01') & (rows['stage'] == 's02_nsi_join')]
+    rows = rows[(rows['asset_id'] == 'p01') & (rows['stage'] == 's2.2_nsi_join')]
     assert list(rows['world']) == list(range(N_WORLDS))
     assert all('cut to the units its gross area holds' in r for r in rows['reason'])
     frames = set_unit_maximum.call_args.kwargs
@@ -713,14 +713,14 @@ def test_local_cuts() -> None:
     assert log['world'].isna().all()
     assert set(log['origin']) == {'local'}
     # u11's occupancy class is the band of its cut unit count, in one part.
-    part = result.freeze.read('s02_unit_cut').inventory
+    part = result.freeze.read('s2.2_unit_cut').inventory
     assert part['u11'].features == {UNITS_KEY: 7}
-    assert result.freeze.read('s02_withheld_join').inventory['n01'].features == {
+    assert result.freeze.read('s2.2_withheld_join').inventory['n01'].features == {
         UNITS_KEY: 'nsi'
     }
     rows = result.report.records
     rows = rows[rows['reason'].str.contains('gross area holds')]
-    # n05 copies u11's 7 units in world 1, which s05 cuts to the 5 n05 holds.
+    # n05 copies u11's 7 units in world 1, which s4.1 cuts to the 5 n05 holds.
     assert set(zip(rows['asset_id'], rows['source'])) == {
         ('n01', 'local'),
         ('n01', 'nsi'),
@@ -773,10 +773,10 @@ def test_cuts_before_the_budget() -> None:
         # The budget of the world reads the cut unit count.
         assert reached[world] == features[UNITS_KEY]
         cut_worlds.extend([world] * cut_here)
-    cut = log[log['stage'] == 's04_unit_cut']
+    cut = log[log['stage'] == 's3.2_unit_cut']
     assert set(cut['asset_id']) == {'n02'}
     assert list(cut['world']) == cut_worlds != []
-    claims = log[log['stage'] == 's04_unit_budget']
+    claims = log[log['stage'] == 's3.3_unit_budget']
     assert set(zip(claims['asset_id'], claims['class_after'])) == {
         ('u04', 'RES3C'),
         ('d01', 'RES1'),
@@ -784,8 +784,8 @@ def test_cuts_before_the_budget() -> None:
     rows = result.report.records
     rows = rows[rows['reason'].str.contains('gross area holds')]
     assert set(zip(rows['asset_id'], rows['stage'], rows['feature'])) == {
-        ('n02', 's04_unit_cut', UNITS_KEY),
-        ('u04', 's04_unit_budget', OCCUPANCY_KEY),
+        ('n02', 's3.2_unit_cut', UNITS_KEY),
+        ('u04', 's3.3_unit_budget', OCCUPANCY_KEY),
     }
     counts = result.report.summary()['unit_maximum']['local_cut']
     for world in range(N_WORLDS):
@@ -826,7 +826,7 @@ def test_nsi_count_cut_on_a_drawn_story_count() -> None:
     add_point(inputs, 202, 'n02', 'RES3D', 15)
     result = compile_area(inputs)
     log = result.logs['unit_cut']
-    cut = log[log['stage'] == 's04_unit_cut'].set_index('world')
+    cut = log[log['stage'] == 's3.2_unit_cut'].set_index('world')
     assert set(cut['origin']) == {'nsi'}
     removed = result.report.summary()['unit_maximum']['nsi_cut']
     for world in range(N_WORLDS):
@@ -846,7 +846,7 @@ def test_origin_of_a_cut_is_that_of_the_unit_count() -> None:
     add_point(inputs, 202, 'n02', 'RES3C', 8)
     result = compile_area(inputs)
     log = result.logs['unit_cut']
-    cut = log[log['stage'] == 's04_unit_cut']
+    cut = log[log['stage'] == 's3.2_unit_cut']
     assert set(cut['asset_id']) == {'n02'}
     assert set(cut['origin']) == {'nsi'}
 
@@ -858,8 +858,8 @@ def test_local_count_over_nsi_cut_on_a_drawn_story_count() -> None:
     )
     add_point(inputs, 201, 'n02', 'RES3C', 8)
     result = compile_area(inputs)
-    withheld = result.freeze.read('s04_unit_withheld')
-    withheld_join = result.freeze.read('s04_unit_withheld_join')
+    withheld = result.freeze.read('s3.2_unit_withheld')
+    withheld_join = result.freeze.read('s3.2_unit_withheld_join')
     cut_worlds = []
     for world in range(N_WORLDS):
         features = values(result, 'n02', world)
@@ -881,7 +881,7 @@ def test_no_dwelling_above_its_gross_area(local: str) -> None:
         'with': lambda: compile_area(build_inputs()),
         'cut': lambda: compile_area(build_cut_inputs()),
     }[local]()
-    areas = result.freeze.read('s12_gross_area')
+    areas = result.freeze.read('s6.2_gross_area')
     checked = 0
     for world in range(N_WORLDS):
         held = result.inventory.get_world_realization(world).inventory
@@ -914,11 +914,11 @@ def test_midpoint_cut_to_the_capacity() -> None:
         assert features[UNITS_KEY] == capacity(features) < 20
         assert features[OCCUPANCY_KEY] == count_band(features[UNITS_KEY])
     rows = result.report.records
-    rows = rows[(rows['asset_id'] == 'n04') & (rows['stage'] == 's05_imputation')]
+    rows = rows[(rows['asset_id'] == 'n04') & (rows['stage'] == 's4.1_imputation')]
     assert set(rows['feature']) == {UNITS_KEY, OCCUPANCY_KEY}
     assert all('gross area' in reason for reason in rows['reason'])
     # The footprints' occupancy class gives way to the lowered one.
-    assert 'n04' in result.freeze.read('s05_withheld').inventory
+    assert 'n04' in result.freeze.read('s4.1_withheld').inventory
 
 
 def test_counts_of_the_nsi_cut() -> None:

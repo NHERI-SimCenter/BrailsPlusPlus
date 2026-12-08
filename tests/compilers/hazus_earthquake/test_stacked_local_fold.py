@@ -485,16 +485,16 @@ class TestCompileWithLocal:
             'tower-1',
         ]
         assert records.loc['school-1', 'asset_id'] == 'school-1'
-        local = podium.freeze.read('s01_local').inventory
+        local = podium.freeze.read('s1.2_local').inventory
         assert set(local) == {merged, 'school-1'}
         assert local[merged].features == {
             UNITS_KEY: 3,
             STORIES_KEY: 5,
             YEAR_BUILT_KEY: 1990,
         }
-        spine = podium.freeze.read('s01_footprints').inventory
+        spine = podium.freeze.read('s1.2_footprints').inventory
         assert spine[merged].features[LOCAL_ASSET_ID_KEY] == 'podium-1;tower-1'
-        count_class = podium.freeze.read('s02_count_class').inventory
+        count_class = podium.freeze.read('s2.2_count_class').inventory
         assert count_class[merged].features[OCCUPANCY_KEY] == 'RES3B'
         output = podium.inventory.get_world_realization(0).inventory[merged]
         assert output.features[UNITS_KEY] == 3
@@ -553,10 +553,10 @@ class TestCompileWithLocal:
         assert max(floors.loc[floors['asset_id'] == merged, 'floors']) == stories
         output = result.inventory.get_world_realization(0).inventory[merged]
         assert output.features[STORIES_KEY] == 5
-        # s12 counts four floors over the outline, the fifth over the towers and none
-        # above the local story count.
+        # s6.2 counts four floors over the outline, the fifth over the towers and
+        # none above the local story count.
         whole, towers, _ = floors.loc[floors['asset_id'] == merged, 'area_sqft']
-        areas = result.freeze.read(hc.STAGE_S12_GROSS_AREA).get_world_realization(0)
+        areas = result.freeze.read(hc.STAGE_S6_2_GROSS_AREA).get_world_realization(0)
         area = areas.inventory[merged].features[GROSS_AREA_KEY]
         assert math.isclose(area, 4 * whole + towers)
 
@@ -578,9 +578,9 @@ class TestCompileWithLocal:
             ('lower_tier', OCCUPANCY_GROUP_KEY)
         ]
         merged = fold['asset_id'].iloc[0]
-        local = result.freeze.read('s01_local').inventory[merged].features
+        local = result.freeze.read('s1.2_local').inventory[merged].features
         assert local == use('RES3A', 2, **{BUILDING_TYPE_KEY: 'C'})
-        assert result.freeze.read('s01_footprints').inventory.keys() >= {merged}
+        assert result.freeze.read('s1.2_footprints').inventory.keys() >= {merged}
         (notice,) = [
             n
             for n in result.report.summary()['notices']
@@ -620,7 +620,7 @@ class TestCompileWithLocal:
             }
         )
         result = compile_merged(inputs)
-        spine = result.freeze.read('s01_footprints').inventory
+        spine = result.freeze.read('s1.2_footprints').inventory
         remainders = {
             a
             for a, asset in spine.items()
@@ -679,10 +679,10 @@ class TestCompileById:
         records = result.logs['local_records'].set_index('local_id')
         assert records.loc['c01b', 'asset_id'] == 'c01'
         assert (records.drop('c01b')['asset_id'] == records.drop('c01b').index).all()
-        local = result.freeze.read('s01_local').inventory
+        local = result.freeze.read('s1.2_local').inventory
         assert set(local) == set(LOCAL)
         assert local['c01'].features == {**LOCAL['c01'], YEAR_BUILT_KEY: 1971}
         assert LOCAL_ASSET_ID_KEY not in (
-            result.freeze.read('s01_footprints').inventory['c01'].features
+            result.freeze.read('s1.2_footprints').inventory['c01'].features
         )
         assert result.logs['stacked_local_fold'].empty

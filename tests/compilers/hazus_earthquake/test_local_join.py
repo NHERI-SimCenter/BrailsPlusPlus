@@ -149,17 +149,17 @@ def give_p01_an_overture_id(inputs: CompilerInputs) -> CompilerInputs:
 
 def spine_of(result: CompilationResult) -> dict[str, dict[str, Any]]:
     """
-    Return the features of each footprint of s01_footprints, by asset id.
+    Return the features of each footprint of s1.2_footprints, by asset id.
 
     Args:
         result (CompilationResult):
-            The compilation whose s01_footprints stage is read.
+            The compilation whose s1.2_footprints stage is read.
 
     Returns:
         dict[str, dict[str, Any]]:
-            The features of the joined footprints as s01 froze them.
+            The features of the joined footprints as s1.2 froze them.
     """
-    spine = result.freeze.read('s01_footprints').inventory
+    spine = result.freeze.read('s1.2_footprints').inventory
     return {asset_id: asset.features for asset_id, asset in spine.items()}
 
 
@@ -231,7 +231,7 @@ def test_uncovered_piece_returns() -> None:
     result = COMPILER.compile(give_p01_an_overture_id(with_polygons(pieces)))
     # The pieces reach past p01's edges north and south. The strip from 30 to 35 m
     # returns; the one from 20 to 21.5 m is too small.
-    spine = result.freeze.read('s01_footprints').inventory
+    spine = result.freeze.read('s1.2_footprints').inventory
     (remainder,) = (
         set(spine) - set(build_inputs().footprints.inventory) - set(pieces)
     )
@@ -266,7 +266,7 @@ def test_piece_inside_its_outline() -> None:
     assert math.isclose(
         row['uncovered_sqft'], 600 / UNIT_TO_METER['ft'] ** 2, rel_tol=1e-2
     )
-    spine = result.freeze.read('s01_footprints').inventory
+    spine = result.freeze.read('s1.2_footprints').inventory
     assert set(spine) - set(build_inputs().footprints.inventory) == {'k01'}
     assert any(
         '1 such part(s) of 450 sq ft or more surround a local polygon' in notice
@@ -382,7 +382,7 @@ def test_local_height_kept_apart() -> None:
         {NUM_FLOORS_KEY: 1, 'min_height': 0.0}
     )
     result = COMPILER.compile(inputs)
-    local = result.freeze.read('s01_local').inventory['h01'].features
+    local = result.freeze.read('s1.2_local').inventory['h01'].features
     assert local[LOCAL_HEIGHT_KEY] == 7.0
     assert local[LOCAL_HEIGHT_SOURCE_KEY] == 'sbfo_1.1_roof_mean'
     assert HEIGHT_KEY not in local
@@ -497,4 +497,4 @@ def test_without_local_inventory() -> None:
     assert 'local_overlap_share' not in result.report.summary()['settings']
     summary = COMPILER.compile(build_inputs()).report.summary()
     assert summary['settings']['local_overlap_share'] == 0.5
-    assert 's01_local_join' in {entry['stage'] for entry in summary['timings']}
+    assert 's1.1_local_join' in {entry['stage'] for entry in summary['timings']}

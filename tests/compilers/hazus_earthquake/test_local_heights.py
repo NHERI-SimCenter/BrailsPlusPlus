@@ -32,7 +32,7 @@
 # BRAILS++. If not, see <http://www.opensource.org/licenses/>.
 
 
-"""Tests of the story counts that s03 derives from local heights."""
+"""Tests of the story counts that s2.3 derives from local heights."""
 
 from __future__ import annotations
 
@@ -181,11 +181,11 @@ def test_log_local_heights(heights: CompilationResult) -> None:
 
 def test_nsi_story_count_replaced(heights: CompilationResult) -> None:
     """A local height replaces NSI's story count on a RES1, also one above four."""
-    withheld = heights.freeze.read('s03_withheld').inventory
+    withheld = heights.freeze.read('s2.3_withheld').inventory
     assert {'h05', 'h04'} <= set(withheld)
     rows = heights.report.records
     rows = rows[
-        (rows['stage'] == 's03_story_counts') & (rows['action'] == 'withheld')
+        (rows['stage'] == 's2.3_rank_story_counts') & (rows['action'] == 'withheld')
     ]
     by_asset = rows.set_index('asset_id')
     for asset_id, old in (('h05', 1), ('h04', 6)):

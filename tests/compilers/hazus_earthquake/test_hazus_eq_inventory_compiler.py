@@ -168,85 +168,85 @@ YEAR_CODE = HAZUS_EQ_SOURCE_FEATURES.index(YEAR_BUILT_KEY)
 # The footprints no NSI point is joined to.
 UNREACHED = set(FOOTPRINTS) - {record[0] for record in NSI_RECORDS.values()}
 FREEZE_ORDER = (
-    's01_footprints',
-    's01_local',
-    's02_nsi_join',
-    's02_derived',
-    's02_count_class',
-    's02_group_class',
-    's02_unit_cut',
-    's02_withheld',
-    's02_withheld_join',
-    's03_story_counts',
-    's03_withheld',
-    's04_unit_cut',
-    's04_unit_withheld',
-    's04_unit_withheld_join',
-    's04_withheld',
-    's04_withheld_join',
-    's04_unit_budget',
-    's04_story_draw',
-    's05_imputation',
-    's05_withheld',
-    's05_view',
-    's05_donors',
-    's06_residential_year',
-    's07_withheld',
-    's07_pair_redraw',
-    's07_derived',
-    's08_structure',
-    's08_derived',
-    's08_view',
-    's09_nonresidential_year',
-    's10_nonresidential_structure',
-    's10_derived',
-    's12_withheld_local',
-    's12_withheld_join',
-    's12_withheld_footprint',
-    's13_withheld',
-    's14_withheld',
-    's14_withheld_footprint',
-    's12_gross_area',
-    's13_replacement_cost',
-    's14_building_type',
-    's15_output',
+    's1.2_footprints',
+    's1.2_local',
+    's2.2_nsi_join',
+    's2.2_derived',
+    's2.2_count_class',
+    's2.2_group_class',
+    's2.2_unit_cut',
+    's2.2_withheld',
+    's2.2_withheld_join',
+    's2.3_rank_story_counts',
+    's2.3_withheld',
+    's3.2_unit_cut',
+    's3.2_unit_withheld',
+    's3.2_unit_withheld_join',
+    's3.3_withheld',
+    's3.3_withheld_join',
+    's3.3_unit_budget',
+    's3.1_story_draw',
+    's4.1_imputation',
+    's4.1_withheld',
+    's4.1_view',
+    's4.1_donors',
+    's4.2_residential_year',
+    's4.3_withheld',
+    's4.3_pair_redraw',
+    's4.3_derived',
+    's5.1_structure',
+    's5.1_derived',
+    's5.1_view',
+    's5.2_nonresidential_year',
+    's5.3_nonresidential_structure',
+    's5.3_derived',
+    's6.2_withheld_local',
+    's6.2_withheld_join',
+    's6.2_withheld_footprint',
+    's6.3_withheld',
+    's6.4_withheld',
+    's6.4_withheld_footprint',
+    's6.2_gross_area',
+    's6.3_replacement_cost',
+    's6.4_building_type',
+    's7.1_output',
 )
 # The timed units of a run, once and per world.
 TIMED_ONCE = (
-    's01_footprints',
-    's02_nsi_join',
-    's03_story_counts',
-    's03_nsi_story_counts',
-    's04_story_draw',
-    's04_unit_cut',
-    's04_unit_budget',
-    's05_imputation',
-    's05_view_freeze',
-    's06_residential_year_freeze',
-    's07_pair_redraw_freeze',
-    's08_view_freeze',
-    's09_nonresidential_year_freeze',
-    's10_nonresidential_structure_freeze',
-    's12_gross_area_freeze',
-    's13_replacement_cost_freeze',
-    's14_building_type_freeze',
-    's15_output_freeze',
+    's1.2_footprints',
+    's2.1_infer_story_counts',
+    's2.2_nsi_join',
+    's2.3_rank_story_counts',
+    's3.1_story_draw',
+    's3.2_unit_cut',
+    's3.3_unit_budget',
+    's4.1_imputation',
+    's4.1_view_freeze',
+    's4.2_residential_year_freeze',
+    's4.3_pair_redraw_freeze',
+    's5.1_view_freeze',
+    's5.2_nonresidential_year_freeze',
+    's5.3_nonresidential_structure_freeze',
+    's6.2_gross_area_freeze',
+    's6.3_replacement_cost_freeze',
+    's6.4_building_type_freeze',
+    's7.1_output_freeze',
     'manifest',
 )
 TIMED_PER_WORLD = (
-    's05_view_merge',
-    's06_residential_year',
-    's07_pair_redraw',
-    's08_structure',
-    's08_view_merge',
-    's09_nonresidential_year',
-    's10_nonresidential_structure',
-    's15_output_merge',
-    's11_schema_check',
-    's12_gross_area',
-    's13_replacement_cost',
-    's14_building_type',
-    's15_output',
+    's4.1_view_merge',
+    's4.2_residential_year',
+    's4.3_pair_redraw',
+    's5.1_structure',
+    's5.1_view_merge',
+    's5.2_nonresidential_year',
+    's5.3_nonresidential_structure',
+    's7.1_output_merge',
+    's6.1_schema_check',
+    's6.2_gross_area',
+    's6.3_replacement_cost',
+    's6.4_building_type',
+    's7.1_output',
 )
 
 
@@ -494,7 +494,7 @@ class TestCompileArguments:
 
 
 class TestFootprintsAndJoin:
-    """Steps s01 and s02: the footprints stage, its features and the join's parts."""
+    """Steps s1.2 and s2.2: the footprints stage, its features, the join's parts."""
 
     def test_footprint_source_and_source_string(self, compiled: object) -> None:
         """Every footprint names its source and carries a source string."""
@@ -563,7 +563,7 @@ class TestFootprintsAndJoin:
             )
         )
 
-        spine = result.freeze.read('s01_footprints').inventory
+        spine = result.freeze.read('s1.2_footprints').inventory
         merge = StackedFootprintMerge(length_unit=height_unit)
         assert set(spine) == set(merge.merge(footprints).inventory.inventory)
         assert len(spine) == len(FOOTPRINTS) + 2 - merged
@@ -597,21 +597,21 @@ class TestFootprintsAndJoin:
         assert notice in summary['notices']
 
     def test_join_parts(self, compiled: object) -> None:
-        """The footprints stage holds every footprint with its outline, and the other parts of s01 and s02 place each asset at its centroid."""
+        """The footprints stage holds every footprint with its outline, and the other parts of s1.2 and s2.2 place each asset at its centroid."""
         result = compiled(n_worlds=3)
         read = result.freeze.read
         assert result.freeze.order == FREEZE_ORDER
         assert [e['stage'] for e in result.manifest['stages']] == list(FREEZE_ORDER)
-        assert set(read('s01_footprints').inventory) == set(FOOTPRINTS)
+        assert set(read('s1.2_footprints').inventory) == set(FOOTPRINTS)
         assert all(
             len(asset.coordinates) > 1
-            for asset in read('s01_footprints').inventory.values()
+            for asset in read('s1.2_footprints').inventory.values()
         )
-        assert set(read('s01_local').inventory) == set(LOCAL)
-        for stage in ('s01_local', 's02_nsi_join', 's02_derived'):
+        assert set(read('s1.2_local').inventory) == set(LOCAL)
+        for stage in ('s1.2_local', 's2.2_nsi_join', 's2.2_derived'):
             for asset in read(stage).inventory.values():
                 assert len(asset.coordinates) == 1, stage
-        assert read('s15_output') is result.inventory
+        assert read('s7.1_output') is result.inventory
 
     def test_changed_part_raises_at_the_manifest(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
@@ -636,15 +636,15 @@ class TestFootprintsAndJoin:
             Returns:
                 AssetInventory:
                     The composed source, with h01's story count set to 9 where
-                    ``parts`` holds ``'s02_nsi_join'``.
+                    ``parts`` holds ``'s2.2_nsi_join'``.
             """
             composed = real(freeze, parts, **kwargs)
-            if 's02_nsi_join' in parts:
+            if 's2.2_nsi_join' in parts:
                 composed.inventory['h01'].features[STORIES_KEY] = 9
             return composed
 
         monkeypatch.setattr(hc, 'compose_source_parts', changing)
-        with pytest.raises(RuntimeError, match='s02_nsi_join'):
+        with pytest.raises(RuntimeError, match='s2.2_nsi_join'):
             HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(study_area)
@@ -654,7 +654,7 @@ class TestOutput:
     """The last steps' output and what `write` makes of it."""
 
     def test_output_holds_the_excluded_values(self, study_area: object) -> None:
-        """An exclusion recorded before s11 sets Excluded in its world."""
+        """An exclusion recorded before s6.1 sets Excluded in its world."""
         real = hc.CompilationReport.set_world_count
 
         def counted(report: CompilationReport, count: int) -> None:
@@ -672,7 +672,7 @@ class TestOutput:
                 report.record_exclusion(
                     asset_id,
                     world=1,
-                    stage='s08_resolution',
+                    stage='s5.1_resolution',
                     category='conflict',
                     detail='x',
                 )
@@ -691,7 +691,7 @@ class TestOutput:
                 EXCLUDED_KEY
             ]
             assert excluded_values == [False, True, False]
-        # An excluded building takes no value from s13 in that world.
+        # An excluded building takes no value from s6.3 in that world.
         values = result.inventory.inventory['u02'].features[REPLACEMENT_COST_KEY]
         assert values[1] is None
         assert values[0] is not None
@@ -707,7 +707,7 @@ class TestOutput:
         report.record_exclusion(
             'h01',
             world=1,
-            stage='s06_residential_year',
+            stage='s4.2_residential_year',
             category='missing_input',
             detail='x',
         )
@@ -715,7 +715,7 @@ class TestOutput:
             report.record_exclusion(
                 'h02',
                 world=world,
-                stage='s08_resolution',
+                stage='s5.1_resolution',
                 category='conflict',
                 detail='x',
             )
@@ -987,7 +987,7 @@ class TestWrittenFile:
             Args:
                 inventory (AssetInventory):
                     The buildings checked, which share their asset objects with the
-                    merged inventory s11 to s15 work on.
+                    merged inventory s6.1 to s7.1 work on.
 
             Returns:
                 object:
@@ -1037,7 +1037,7 @@ class TestWrittenFile:
             Args:
                 inventory (AssetInventory):
                     The buildings checked, which share their asset objects with the
-                    merged inventory s11 to s15 work on.
+                    merged inventory s6.1 to s7.1 work on.
 
             Returns:
                 object:
@@ -1100,7 +1100,7 @@ class TestWrittenFile:
         building: str,
         key: str,
     ) -> None:
-        """A value s15 cannot write is logged as missing."""
+        """A value s7.1 cannot write is logged as missing."""
         monkeypatch.setattr(hc, name, replacement)
         result = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
@@ -1111,7 +1111,7 @@ class TestWrittenFile:
         assert (building, 0, key) in lacking
 
     def test_schema_reads_no_value_written_after_it(self) -> None:
-        """The input schema reads none of the values s15 writes after it."""
+        """The input schema reads none of the values s7.1 writes after it."""
         schema = json.dumps(SchemaValidator(hc.DLML_DATASET)._schema, default=str)
         for key in (REPLACEMENT_COST_KEY, GROSS_AREA_KEY, BUILDING_TYPE_KEY):
             assert f'"{key}"' not in schema
@@ -1207,8 +1207,8 @@ class TestRandomness:
 class TestReport:
     """The report times the run and records its settings."""
 
-    def test_s09_and_s10_are_timed_apart(self, study_area: object) -> None:
-        """In a world, s09's time and s10's are each counted under its own key."""
+    def test_s5_2_and_s5_3_are_timed_apart(self, study_area: object) -> None:
+        """In a world, s5.2's time and s5.3's are each counted under its own key."""
         pause = 0.2
         # The compiler reads this clock, which only the two pauses advance, so
         # the times do not depend on the speed of the machine.
@@ -1220,7 +1220,7 @@ class TestReport:
             compiler: object, *args: object, **kwargs: object
         ) -> object:
             """
-            Run the structure operations, after a pause when s10 runs them.
+            Run the structure operations, after a pause when s5.3 runs them.
 
             Args:
                 compiler (object):
@@ -1235,13 +1235,13 @@ class TestReport:
                     What the method returns.
             """
             nonlocal now
-            if kwargs.get('step') == 's10':
+            if kwargs.get('step') == 's5.3':
                 now += pause
             return structure(compiler, *args, **kwargs)
 
         def slow_draw(sampler: object, *args: object) -> object:
             """
-            Draw s09's years after a pause.
+            Draw s5.2's years after a pause.
 
             Args:
                 sampler (object):
@@ -1280,7 +1280,7 @@ class TestReport:
             for entry in result.report.summary()['timings']
             if entry['world'] == 0
         }
-        for key in ('s09_nonresidential_year', 's10_nonresidential_structure'):
+        for key in ('s5.2_nonresidential_year', 's5.3_nonresidential_structure'):
             assert seconds[key] == pytest.approx(pause), key
 
     @pytest.mark.parametrize('n_worlds', [3, 10])
@@ -1322,7 +1322,7 @@ def test_discovered_and_exported() -> None:
 
 
 class TestStoriesUnitsAndImputation:
-    """Steps s03 to s05: story counts, the unit budget and the imputation."""
+    """Steps s2.1, s2.3 and s3.1 to s4.1: story counts, budget and imputation."""
 
     def test_components_receive_settings(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
@@ -1355,7 +1355,7 @@ class TestStoriesUnitsAndImputation:
         result = compiled(n_worlds=1)
         features = features_in(result.inventory, 0)
         records = result.report.records
-        stories = records[records['stage'] == 's03_story_counts']
+        stories = records[records['stage'] == 's2.3_rank_story_counts']
         # RES3C with NSI's 3 stories and a 52 ft height: the height's 4.
         assert features['p01'][STORIES_KEY] == 4
         assert features['p01'][SOURCE_STRING_KEY][STORIES_CODE] == 'R'
@@ -1382,7 +1382,7 @@ class TestStoriesUnitsAndImputation:
         # RES1 without an NSI count and a 13 ft height: the height's 1.
         assert features['w02'][STORIES_KEY] == 1
         assert features['w02'][SOURCE_STRING_KEY][STORIES_CODE] == 'R'
-        withheld = result.freeze.read('s03_withheld').inventory
+        withheld = result.freeze.read('s2.3_withheld').inventory
         assert withheld['p01'].features == {STORIES_KEY: 'nsi'}
         assert 'h02' not in withheld
         assert 'l02' not in withheld
@@ -1402,12 +1402,12 @@ class TestStoriesUnitsAndImputation:
         result = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=2, projected_crs=METRIC_CRS
         ).compile(inputs._replace(local=None))
-        withheld = result.freeze.read('s03_withheld').inventory
+        withheld = result.freeze.read('s2.3_withheld').inventory
         assert {'h02', 'h04'} <= set(withheld)
         assert not {'h01', 'h05'} & set(withheld)
         records = result.report.records
         rows = records[
-            (records['stage'] == 's03_story_counts')
+            (records['stage'] == 's2.3_rank_story_counts')
             & records['asset_id'].isin(['h02', 'h04'])
         ]
         assert len(rows) == 4
@@ -1437,7 +1437,7 @@ class TestStoriesUnitsAndImputation:
     def test_story_counts_before_the_join(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """s03 reads the heights before the join as it would read them after it."""
+        """s2.3 reads the heights before the join as it would read them after it."""
         inputs = build_inputs()
         # RES1 points above four stories: h02's height gives 2, and h04 has none.
         for fd_id in (2, 4):
@@ -1477,7 +1477,7 @@ class TestStoriesUnitsAndImputation:
         pd.testing.assert_frame_equal(
             result.logs['stories'], seen['logs']['stories']
         )
-        assert {'h02', 'h04'} <= set(result.freeze.read('s03_withheld').inventory)
+        assert {'h02', 'h04'} <= set(result.freeze.read('s2.3_withheld').inventory)
         # p01's height gives 4 before the join adds NSI's 3.
         assert before.story_counts_for_join['p01'] == 4
         assert before.story_counts_for_join['h02'] == 2
@@ -1588,7 +1588,7 @@ class TestStoriesUnitsAndImputation:
             occupancy = features_in(result.inventory, world)['d01'][OCCUPANCY_KEY]
             assert (occupancy in UNIT_COUNT_CLASSES) == (world == 1)
         rows = result.report.exclusions
-        assert 's04_unit_budget' not in set(rows['stage'])
+        assert 's3.3_unit_budget' not in set(rows['stage'])
         assert 'dropped' not in set(rows['category'])
 
     def test_local_values_unchanged(self, compiled: object) -> None:
@@ -1597,7 +1597,7 @@ class TestStoriesUnitsAndImputation:
         assert math.dist(MH_PARK, FOOTPRINTS['l01'][:2]) < 300.0
         records = result.report.records
         assert 'r05' in set(
-            records.loc[records['stage'] == 's04_unit_budget', 'asset_id']
+            records.loc[records['stage'] == 's3.3_unit_budget', 'asset_id']
         )
         for world in range(3):
             features = features_in(result.inventory, world)
@@ -1625,31 +1625,31 @@ class TestStoriesUnitsAndImputation:
         for column in ('stage', 'category', 'detail'):
             assert exclusions[column].map(bool).all()
 
-    def test_parts_of_s03_to_s05(self, compiled: object) -> None:
-        """Each part and record of steps s03 to s05 holds only what its kind says."""
+    def test_parts_of_s2_3_to_s4_1(self, compiled: object) -> None:
+        """Each part and record of s2.3 to s4.1 holds only what its kind says."""
         result = compiled(n_worlds=3)
         read = result.freeze.read
         kept = set(result.inventory.inventory)
         assert {
             (key, value)
-            for asset in read('s03_withheld').inventory.values()
+            for asset in read('s2.3_withheld').inventory.values()
             for key, value in asset.features.items()
         } == {(STORIES_KEY, 'nsi')}
         # The mobile-home rule's relabel of an occupancy class the join derived.
-        assert read('s04_withheld').inventory['r05'].features == {
+        assert read('s3.3_withheld').inventory['r05'].features == {
             OCCUPANCY_KEY: 'derived'
         }
         assert {
             (key, value)
-            for asset in read('s04_withheld').inventory.values()
+            for asset in read('s3.3_withheld').inventory.values()
             for key, value in asset.features.items()
         } == {(OCCUPANCY_KEY, 'derived')}
         assert {
             key
-            for a in read('s03_story_counts').inventory.values()
+            for a in read('s2.3_rank_story_counts').inventory.values()
             for key in a.features
         } == {STORIES_FROM_HEIGHT_KEY, STORIES_KEY}
-        for stage in ('s04_unit_budget', 's05_imputation'):
+        for stage in ('s3.3_unit_budget', 's4.1_imputation'):
             imputed = read(stage)
             assert imputed.n_pw == 3
             assert set(imputed.inventory) == kept
@@ -1660,9 +1660,9 @@ class TestStoriesUnitsAndImputation:
             }
         # The budget gives no story count, the draw only story counts, and no two
         # parts hold a value of one feature in one world.
-        budget = read('s04_unit_budget').inventory
+        budget = read('s3.3_unit_budget').inventory
         assert all(STORIES_KEY not in a.features for a in budget.values())
-        draw = read('s04_story_draw')
+        draw = read('s3.1_story_draw')
         assert draw.n_pw == 3
         assert {k for a in draw.inventory.values() for k in a.features} == {
             STORIES_KEY
@@ -1670,7 +1670,11 @@ class TestStoriesUnitsAndImputation:
         for world in range(3):
             held = [
                 features_in(read(stage), world)
-                for stage in ('s04_unit_budget', 's04_story_draw', 's05_imputation')
+                for stage in (
+                    's3.3_unit_budget',
+                    's3.1_story_draw',
+                    's4.1_imputation',
+                )
             ]
             for asset_id in kept:
                 keys = [
@@ -1681,15 +1685,15 @@ class TestStoriesUnitsAndImputation:
                 assert not keys[1] & keys[2]
                 assert not keys[0] & keys[2]
         for stage in (
-            's03_story_counts',
-            's03_withheld',
-            's04_withheld',
-            's04_unit_budget',
-            's05_imputation',
+            's2.3_rank_story_counts',
+            's2.3_withheld',
+            's3.3_withheld',
+            's3.3_unit_budget',
+            's4.1_imputation',
         ):
             for asset in read(stage).inventory.values():
                 assert len(asset.coordinates) == 1, stage
-        assert set(read('s05_view').inventory) == kept
+        assert set(read('s4.1_view').inventory) == kept
 
 
 class TestStoryCountsAtEntry:
@@ -1808,7 +1812,7 @@ class TestStoryCountsAtEntry:
             result = HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(inputs)
-        joined = result.freeze.read('s02_nsi_join').inventory['l02'].features
+        joined = result.freeze.read('s2.2_nsi_join').inventory['l02'].features
         assert joined['NSIGoverningRecord'] == 23
         assert set(
             result.logs['story_count_corrections'].itertuples(index=False, name=None)
@@ -1903,7 +1907,7 @@ class TestWorlds:
             )
         if seed == SEED + 1:
             # u04 is a dwelling in worlds 0 and 1 and passed on in a later world, so
-            # its status for s05 is true in the run of two and false in that of ten.
+            # its status for s4.1 is true in the run of two and false in that of ten.
             assert (statuses[0]['u04'], statuses[1]['u04']) == (True, False)
         for world in (0, 1):
             assert features_in(two.inventory, world) == features_in(
@@ -1978,7 +1982,7 @@ class TestWorlds:
 
 
 class TestYearsAndTypes:
-    """Steps s06 to s08: years, pairs, design levels, types and height classes."""
+    """Steps s4.2 to s5.1: years, pairs, design levels, types and height classes."""
 
     def test_components_receive_worlds(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
@@ -2013,7 +2017,7 @@ class TestYearsAndTypes:
     def test_frozen_inputs_cross_the_boundary(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """In each world, the year fit and the re-draw's donors read that world's realization of s05_view."""
+        """In each world, the year fit and the re-draw's donors read that world's realization of s4.1_view."""
         # The mocks record the inventories they are called with, not copies, so the
         # comparison after the run also sees a change made to them after the call.
         compiler = HazusEQInventoryCompiler(
@@ -2026,7 +2030,7 @@ class TestYearsAndTypes:
             hc.ACSYearBuiltSampler, 'fit', autospec=True, side_effect=real
         ) as fit:
             result = compiler.compile(study_area)
-        step4 = result.freeze.read('s05_view')
+        step4 = result.freeze.read('s4.1_view')
         occupancy = HAZUS_EQ_SOURCE_FEATURES.index(OCCUPANCY_KEY)
         for world in range(3):
             frozen = features_in(step4, world)
@@ -2043,12 +2047,12 @@ class TestYearsAndTypes:
     def test_changed_view_raises_at_the_manifest(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A component that changes s05_view after reading it stops the run."""
+        """A component that changes s4.1_view after reading it stops the run."""
         real = hc.StageFreeze.read
 
         def changing(self: object, stage: str) -> AssetInventory:
             """
-            Return a frozen stage, changing s05_view.
+            Return a frozen stage, changing s4.1_view.
 
             Args:
                 self (object):
@@ -2059,30 +2063,30 @@ class TestYearsAndTypes:
             Returns:
                 AssetInventory:
                     The frozen stage, with h01's story count set to 9 where ``stage``
-                    is ``'s05_view'``.
+                    is ``'s4.1_view'``.
             """
             held = real(self, stage)
-            if stage == 's05_view':
+            if stage == 's4.1_view':
                 held.inventory['h01'].features[STORIES_KEY] = 9
             return held
 
         monkeypatch.setattr(hc.StageFreeze, 'read', changing)
-        with pytest.raises(RuntimeError, match='s05_view'):
+        with pytest.raises(RuntimeError, match='s4.1_view'):
             HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
             ).compile(study_area)
 
-    def test_parts_of_s06_to_s08(self, compiled: object) -> None:
-        """Each per-world part and record of steps s06 to s08 holds every footprint the run kept."""
+    def test_parts_of_s4_2_to_s5_1(self, compiled: object) -> None:
+        """Each per-world part and record of steps s4.2 to s5.1 holds every footprint the run kept."""
         result = compiled(n_worlds=3)
         kept = set(result.inventory.inventory)
         for stage in (
-            's06_residential_year',
-            's07_withheld',
-            's07_pair_redraw',
-            's07_derived',
-            's08_structure',
-            's08_derived',
+            's4.2_residential_year',
+            's4.3_withheld',
+            's4.3_pair_redraw',
+            's4.3_derived',
+            's5.1_structure',
+            's5.1_derived',
         ):
             part = result.freeze.read(stage)
             assert part.n_pw == 3
@@ -2090,8 +2094,8 @@ class TestYearsAndTypes:
             for asset in part.inventory.values():
                 assert len(asset.coordinates) == 1, stage
         for stage, features in (
-            ('s06_residential_year', {YEAR_BUILT_KEY}),
-            ('s08_structure', {STRUCTURE_TYPE_KEY}),
+            ('s4.2_residential_year', {YEAR_BUILT_KEY}),
+            ('s5.1_structure', {STRUCTURE_TYPE_KEY}),
         ):
             assert {
                 key
@@ -2099,9 +2103,9 @@ class TestYearsAndTypes:
                 for key in asset.features
             } == features
         for stage, features in (
-            ('s07_pair_redraw', {OCCUPANCY_KEY, STORIES_KEY}),
-            ('s07_derived', {STORIES_KEY}),
-            ('s08_derived', {DESIGN_LEVEL_KEY, HEIGHT_CLASS_KEY}),
+            ('s4.3_pair_redraw', {OCCUPANCY_KEY, STORIES_KEY}),
+            ('s4.3_derived', {STORIES_KEY}),
+            ('s5.1_derived', {DESIGN_LEVEL_KEY, HEIGHT_CLASS_KEY}),
         ):
             assert {
                 key
@@ -2112,7 +2116,7 @@ class TestYearsAndTypes:
     def test_the_pair_redraw_reads_the_years(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """In each world, the pair re-draw reads the world merged with s06's years, coded drawn."""
+        """In each world, the pair re-draw reads the world merged with s4.2's years, coded drawn."""
         compiler = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
         )
@@ -2126,7 +2130,7 @@ class TestYearsAndTypes:
             ),
         )
         result = compiler.compile(study_area)
-        years = result.freeze.read('s06_residential_year')
+        years = result.freeze.read('s4.2_residential_year')
         calls = hc.PairRedraw.redraw.call_args_list
         assert len(calls) == 3
         drawn_somewhere = False
@@ -2143,12 +2147,12 @@ class TestYearsAndTypes:
     def test_the_structure_draws_read_the_redraw(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """In each world, the structure draws read the world merged with s07's re-drawn values, coded imputed."""
+        """In each world, the structure draws read the world merged with s4.3's re-drawn values, coded imputed."""
         compiler = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
         )
         # The draws are watched through _assign_structure, which receives the world's
-        # merged inventory; its first calls in a run are s08's.
+        # merged inventory; its first calls in a run are s5.1's.
         monkeypatch.setattr(
             hc.HazusEQInventoryCompiler,
             '_assign_structure',
@@ -2158,7 +2162,7 @@ class TestYearsAndTypes:
             ),
         )
         result = compiler.compile(study_area)
-        redrawn = result.freeze.read('s07_pair_redraw')
+        redrawn = result.freeze.read('s4.3_pair_redraw')
         calls = hc.HazusEQInventoryCompiler._assign_structure.call_args_list[:3]
         seen = False
         for world, call in enumerate(calls):
@@ -2176,7 +2180,7 @@ class TestYearsAndTypes:
         result = compiled(n_worlds=3)
         records = result.report.records
         rows = records[
-            (records['asset_id'] == 'p01') & (records['stage'] == 's08_resolution')
+            (records['asset_id'] == 'p01') & (records['stage'] == 's5.1_resolution')
         ]
         assert sorted(rows['world']) == [0, 1, 2]
         assert set(rows['feature']) == {BUILDING_TYPE_KEY}
@@ -2221,7 +2225,7 @@ class TestYearsAndTypes:
         )
         assert derived & UNREACHED
         rows = result.report.exclusions
-        conflicts = rows[rows['stage'] == 's14_building_type']
+        conflicts = rows[rows['stage'] == 's6.4_building_type']
         assert set(zip(conflicts['asset_id'], conflicts['world'])) == {
             ('q03', world) for world in range(3)
         }
@@ -2237,7 +2241,7 @@ class TestYearsAndTypes:
             assert q03[EXCLUDED_KEY] is True
             assert REPLACEMENT_COST_KEY not in q03
             assert GROSS_AREA_KEY not in q03
-        # q03 remains a donor of s05.
+        # q03 remains a donor of s4.1.
         assert 'q03' in set(result.logs['imputer']['donor_id'])
         assert not any(
             BUILDING_TYPE_KEY in notice
@@ -2280,7 +2284,7 @@ class TestYearsAndTypes:
             report.record_exclusion(
                 'u06',
                 world=1,
-                stage='s08_resolution',
+                stage='s5.1_resolution',
                 category='conflict',
                 detail='x',
             )
@@ -2295,7 +2299,7 @@ class TestYearsAndTypes:
                 seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
             ).compile(study_area._replace(local=local))
         rows = result.report.exclusions
-        conflicts = rows[rows['stage'] == 's14_building_type']
+        conflicts = rows[rows['stage'] == 's6.4_building_type']
         assert set(zip(conflicts['asset_id'], conflicts['world'])) == {
             ('q03', 0),
             ('q03', 1),
@@ -2326,11 +2330,11 @@ class TestYearsAndTypes:
         result = compiled(n_worlds=3)
         records = result.report.records
         rows = records[
-            (records['asset_id'] == 'c03') & (records['stage'] == 's07_pair_redraw')
+            (records['asset_id'] == 'c03') & (records['stage'] == 's4.3_pair_redraw')
         ]
         assert set(rows['action']) == {'withheld', 'redrawn'}
         assert set(rows.loc[rows['action'] == 'withheld', 'source']) == {'nsi'}
-        record = result.freeze.read('s07_withheld').get_world_realization(0)
+        record = result.freeze.read('s4.3_withheld').get_world_realization(0)
         assert set(record.inventory['c03'].features.values()) == {'nsi'}
         for world in range(3):
             features = features_in(result.inventory, world)['c03']
@@ -2343,7 +2347,7 @@ class TestYearsAndTypes:
         """A drawn Pre-Code W1 leaves as Moderate-Code in California alone."""
         result = compiled(n_worlds=3)
         records = result.report.records
-        rows = records[records['stage'] == 's08_carve_out']
+        rows = records[records['stage'] == 's5.1_carve_out']
         assert not rows.empty
         for row in rows.itertuples():
             features = features_in(result.inventory, row.world)[row.asset_id]
@@ -2357,7 +2361,7 @@ class TestYearsAndTypes:
             state='Oregon',
             projected_crs=METRIC_CRS,
         ).compile(in_state(study_area, '41'))
-        assert 's08_carve_out' not in set(oregon.report.records['stage'])
+        assert 's5.1_carve_out' not in set(oregon.report.records['stage'])
         levels = [
             (features[STRUCTURE_TYPE_KEY], features[DESIGN_LEVEL_KEY])
             for world in range(3)
@@ -2413,7 +2417,7 @@ class TestYearsAndTypes:
             assert labels['h01'] == 'nsi'
 
     def test_status_drawn_per_world(self, compiled: object) -> None:
-        """A status drawn per world takes its year from s06 or from s09."""
+        """A status drawn per world takes its year from s4.2 or from s5.2."""
         result = compiled(n_worlds=3)
         year = HAZUS_EQ_SOURCE_FEATURES.index(YEAR_BUILT_KEY)
         mixed = [
@@ -2446,7 +2450,7 @@ class TestYearsAndTypes:
             )
         )
         rows = result.report.exclusions
-        rows = rows[rows['stage'] == 's06_residential_year']
+        rows = rows[rows['stage'] == 's4.2_residential_year']
         assert set(rows['category']) == {'missing_input'}
         assert set(rows['world']) == {0, 1}
         assert 'h01' in set(rows['asset_id'])
@@ -2468,8 +2472,8 @@ class TestYearsAndTypes:
         ).compile(study_area._replace(local=local))
         rows = result.report.exclusions.set_index(['asset_id', 'world'])
         for asset_id, stage in (
-            ('h05', 's08_design_level'),
-            ('h07', 's08_height_class'),
+            ('h05', 's5.1_design_level'),
+            ('h07', 's5.1_height_class'),
         ):
             for world in range(2):
                 row = rows.loc[(asset_id, world)]
@@ -2488,8 +2492,8 @@ class TestYearsAndTypes:
 
 # Local building types the tables give no weight, and two they do, by footprint.
 # Each footprint but c05 holds an NSI RES1 house of one unit, and c05 is the
-# nonresidential building s09 gives a year. s08 also names h04, whose local building
-# type W is part of the base fixture.
+# nonresidential building s5.2 gives a year. s5.1 also names h04, whose local
+# building type W is part of the base fixture.
 BUILDING_TYPE_LOCAL = {
     'r01': {
         OCCUPANCY_KEY: 'RES1',
@@ -2604,7 +2608,7 @@ class TestTrustedBuildingTypeFallback:
         rows = records[records['asset_id'] == 'h01']
         assert (
             list(zip(rows['stage'], rows['action']))
-            == [('s08_resolution', 'withheld')] * 3
+            == [('s5.1_resolution', 'withheld')] * 3
         )
         for world in range(3):
             values = features_in(result.inventory, world)['h01']
@@ -2616,7 +2620,7 @@ class TestTrustedBuildingTypeFallback:
         """NSI's C on a RES1 is not withheld and draws C2 in every era."""
         result, _ = trusted_compile
         records = result.report.records
-        resolved = records[records['stage'] == 's08_resolution']
+        resolved = records[records['stage'] == 's5.1_resolution']
         assert not set(NSI_CONCRETE_HOUSES) & set(resolved['asset_id'])
         for world in range(3):
             features = features_in(result.inventory, world)
@@ -2650,7 +2654,7 @@ class TestTrustedBuildingTypeFallback:
     def test_both_steps_name_the_local_building_types(
         self, trusted_compile: tuple
     ) -> None:
-        """s08 and s10 each name their assets with a local building type."""
+        """s5.1 and s5.3 each name their assets with a local building type."""
         result, built = trusted_compile
         # The constructor's check of the state and the structure type check build
         # the first two, which name no asset.
@@ -2674,7 +2678,7 @@ class TestTrustedBuildingTypeFallback:
         exclusions = result.report.exclusions
         rows = exclusions[exclusions['asset_id'] == 'h07']
         assert list(zip(rows['world'], rows['stage'], rows['category'])) == [
-            (world, 's08_structure_type', 'conflict') for world in range(3)
+            (world, 's5.1_structure_type', 'conflict') for world in range(3)
         ]
 
     def test_no_local_inventory_draws_as_without_the_fallback(
@@ -2712,12 +2716,12 @@ class TestTrustedBuildingTypeFallback:
 
 
 class TestYearAndValueOfTheRest:
-    """Steps s09 and s13: the year of a non-residential building, and every replacement cost."""
+    """Steps s5.2 and s6.3: the year of a non-residential building, and every replacement cost."""
 
     def test_components_receive_worlds(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Both draw per world with the imputer's k and cap, s13 its weights too."""
+        """Both draw per world with the imputer's k and cap, s6.3 its weights too."""
         compiler = HazusEQInventoryCompiler(
             seismic_zone='4',
             seed=SEED,
@@ -2745,7 +2749,7 @@ class TestYearAndValueOfTheRest:
                 (c.kwargs['k'], c.kwargs['cap_m']) for c in spy.call_args_list
             } == {(DEFAULT_IMPUTER_OPTIONS['k'], 1500.0)}
         assert {c.args[2:4] for c in impute.call_args_list} == {
-            ('s08_view', 's05_donors')
+            ('s5.1_view', 's4.1_donors')
         }
         options = imputer.call_args.kwargs
         assert (
@@ -2759,7 +2763,7 @@ class TestYearAndValueOfTheRest:
         )
 
     def test_targets_from_the_frozen_stage(self, study_area: object) -> None:
-        """In each world, s09's targets come from that world's realization of s08_view."""
+        """In each world, s5.2's targets come from that world's realization of s5.1_view."""
         real = hc.ResidentialNeighborYearSampler.check
         with mock.patch.object(
             hc.ResidentialNeighborYearSampler,
@@ -2770,7 +2774,7 @@ class TestYearAndValueOfTheRest:
             result = HazusEQInventoryCompiler(
                 seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
             ).compile(study_area)
-        step6 = result.freeze.read('s08_view')
+        step6 = result.freeze.read('s5.1_view')
         for world in range(3):
             frozen = features_in(step6, world)
             targets = features_in(check.call_args_list[world].args[1], 0)
@@ -2789,7 +2793,7 @@ class TestYearAndValueOfTheRest:
             assert features[row.asset_id][YEAR_BUILT_KEY] == row.YearBuilt
             assert features[row.donor_id][YEAR_BUILT_KEY] == row.YearBuilt
             assert features[row.asset_id][SOURCE_STRING_KEY][year] == 'I'
-        # The donors are those of s08_view, years drawn in s06 among them.
+        # The donors are those of s5.1_view, years drawn in s4.2 among them.
         drawn = {
             features_in(result.inventory, row.world)[row.donor_id][
                 SOURCE_STRING_KEY
@@ -2809,7 +2813,7 @@ class TestYearAndValueOfTheRest:
         rows = result.report.exclusions
         rows = rows[rows['asset_id'] == 'f01']
         assert sorted(rows['world']) == [0, 1, 2]
-        assert set(rows['stage']) == {'s09_nonresidential_year'}
+        assert set(rows['stage']) == {'s5.2_nonresidential_year'}
         assert set(rows['category']) == {'missing_input'}
         assert OCCUPANCY_KEY not in features_in(result.inventory, 0)['f01']
 
@@ -2827,7 +2831,7 @@ class TestYearAndValueOfTheRest:
         rows = result.report.exclusions
         rows = rows[rows['asset_id'] == 'f01']
         assert list(zip(rows['world'], rows['stage'])) == [
-            (world, 's09_nonresidential_year') for world in range(2)
+            (world, 's5.2_nonresidential_year') for world in range(2)
         ]
         assert set(rows['category']) == {'no_plausible_value'}
         assert set(rows['diagnosis']) == {'no_donor'}
@@ -2838,7 +2842,7 @@ class TestYearAndValueOfTheRest:
         result = compiled(n_worlds=3)
         value = HAZUS_EQ_SOURCE_FEATURES.index(REPLACEMENT_COST_KEY)
         log = result.logs['value']
-        donors = result.freeze.read('s05_donors')
+        donors = result.freeze.read('s4.1_donors')
         seen = set()
         for row in log.itertuples():
             features = features_in(result.inventory, row.world)[row.asset_id]
@@ -2880,7 +2884,7 @@ class TestYearAndValueOfTheRest:
         own = log[log['asset_id'] == 'c02']
         assert set(own['outcome']) == {OUTCOME_LOCAL_VALUE}
         assert set(own['rate']) == {5.0e6 / 40000.0}
-        # The buildings that named c02 as their s05 donor take c02's rate.
+        # The buildings that named c02 as their s4.1 donor take c02's rate.
         served = log[log['donor_id'] == 'c02']
         assert set(zip(served['asset_id'], served['world'])) == {
             ('u04', 0),
@@ -2932,7 +2936,7 @@ class TestYearAndValueOfTheRest:
         assert set(served['rate']) == {350000.0 / 1400.0}
 
     def test_no_class_fails_the_schema_first(self, study_area: object) -> None:
-        """A footprint without an occupancy class fails the schema, and s13 files no exclusion for it."""
+        """A footprint without an occupancy class fails the schema, and s6.3 files no exclusion for it."""
         local = build_inputs().local
         x, y, side = FOOTPRINTS['f01'][:3]
         local.add_asset(
@@ -2949,7 +2953,7 @@ class TestYearAndValueOfTheRest:
         rows = result.report.exclusions
         rows = rows[rows['asset_id'] == 'f01']
         assert list(zip(rows['stage'], rows['category'])) == [
-            ('s11_schema_check', 'fails_schema')
+            ('s6.1_schema_check', 'fails_schema')
         ]
         assert OCCUPANCY_KEY in rows['detail'].iloc[0]
         log = result.logs['value']
@@ -2967,7 +2971,7 @@ class TestYearAndValueOfTheRest:
             features = features_in(result.inventory, row.world)[row.asset_id]
             assert features[EXCLUDED_KEY] is True
             assert REPLACEMENT_COST_KEY not in features
-        valued = rows[rows['stage'] == 's13_replacement_cost']
+        valued = rows[rows['stage'] == 's6.3_replacement_cost']
         assert set(valued.index) <= set(zip(without['asset_id'], without['world']))
         outcomes = without.set_index(['asset_id', 'world'])['outcome']
         expected = [
@@ -3013,7 +3017,7 @@ class TestYearAndValueOfTheRest:
             seismic_zone='4', seed=SEED, n_worlds=1, projected_crs=METRIC_CRS
         ).compile(study_area)
         rows = result.report.exclusions
-        rows = rows[rows['stage'] == 's13_replacement_cost']
+        rows = rows[rows['stage'] == 's6.3_replacement_cost']
         assert len(rows)
         assert set(zip(rows['category'], rows['diagnosis'])) == {
             ('no_plausible_value', 'infeasible')
@@ -3027,7 +3031,7 @@ class TestYearAndValueOfTheRest:
         assert set(rows.loc[rows['asset_id'] == 'u08', 'category']) == {
             'fails_schema'
         }
-        refused = rows[rows['stage'] == 's11_schema_check']
+        refused = rows[rows['stage'] == 's6.1_schema_check']
         assert set(refused['diagnosis']) == {'invalid'}
         log = result.logs['value']
         assert set(log.loc[log['asset_id'] == 'u08', 'world']) == {0, 1, 2}
@@ -3036,40 +3040,40 @@ class TestYearAndValueOfTheRest:
             # u08 has no NSI point, and l02 the join's sum over two.
             assert REPLACEMENT_COST_KEY not in features['u08']
             assert REPLACEMENT_COST_KEY not in features['l02']
-        withheld = result.freeze.read('s13_withheld').inventory
+        withheld = result.freeze.read('s6.3_withheld').inventory
         assert withheld['l02'].features == {REPLACEMENT_COST_KEY: 'derived'}
         assert withheld['h01'].features == {REPLACEMENT_COST_KEY: 'nsi'}
         assert 'c02' not in withheld
 
 
 class TestStructureStages:
-    """s08 and s10 file their rows under report stages of their own."""
+    """s5.1 and s5.3 file their rows under report stages of their own."""
 
-    def test_s10_files_under_its_own_stages(self) -> None:
-        """A building s09 gives a year is filed under s10, every other under s08."""
+    def test_s5_3_files_under_its_own_stages(self) -> None:
+        """Buildings s5.2 gives a year are filed under s5.3, the rest under s5.1."""
         # c05 is non-residential and has no year. NSI's MH, which no COM1 structure
-        # type has, makes s10's loop withhold the building type.
+        # type has, makes s5.3's loop withhold the building type.
         inputs = build_inputs()
         inputs.nsi_points.inventory[28].features[BUILDING_TYPE_KEY] = 'MH'
         result = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=3, projected_crs=METRIC_CRS
         ).compile(inputs)
         picks = result.logs['neighbor_year']
-        dated_by_s09 = set(zip(picks['asset_id'], picks['world']))
+        dated_by_s5_2 = set(zip(picks['asset_id'], picks['world']))
         seen = set()
         for frame in (result.report.records, result.report.exclusions):
             for row in frame.itertuples():
-                prefix = row.stage[:4]
-                if prefix not in ('s08_', 's10_'):
+                prefix = row.stage[:5]
+                if prefix not in ('s5.1_', 's5.3_'):
                     continue
                 seen.add(prefix)
-                in_s10 = (row.asset_id, row.world) in dated_by_s09
-                assert prefix == ('s10_' if in_s10 else 's08_'), row
-        assert seen == {'s08_', 's10_'}
+                in_s5_3 = (row.asset_id, row.world) in dated_by_s5_2
+                assert prefix == ('s5.3_' if in_s5_3 else 's5.1_'), row
+        assert seen == {'s5.1_', 's5.3_'}
         records = result.report.records
         rows = records[records['asset_id'] == 'c05']
         assert list(zip(rows['world'], rows['stage'], rows['action'])) == [
-            (world, 's10_resolution', 'withheld') for world in range(3)
+            (world, 's5.3_resolution', 'withheld') for world in range(3)
         ]
 
 
@@ -3077,7 +3081,7 @@ class TestLastSteps:
     """The schema check, gross area, value, building type and output."""
 
     def test_order_in_each_world(self, study_area: object) -> None:
-        """In each world the schema check runs first, then s12, s13 and s14."""
+        """In each world the schema check runs first, then s6.2, s6.3 and s6.4."""
         methods = (
             '_check_schema',
             '_compute_gross_areas',
@@ -3108,14 +3112,14 @@ class TestLastSteps:
         ]
 
     def test_gross_area(self, compiled: object) -> None:
-        """The area of s12 is the footprint's in each world and the output's."""
+        """The area of s6.2 is the footprint's in each world and the output's."""
         result = compiled(n_worlds=3)
-        view = result.freeze.read(hc.STAGE_S08_VIEW)
-        areas = result.freeze.read(hc.STAGE_S12_GROSS_AREA)
+        view = result.freeze.read(hc.STAGE_S5_1_VIEW)
+        areas = result.freeze.read(hc.STAGE_S6_2_GROSS_AREA)
         log = result.logs['gross_area'].set_index(['asset_id', 'world'])
         assert len(log) == 3 * len(view.inventory)
         # A building the schema check excludes in a world keeps its row.
-        refused = result.report.exclusions.query("stage == 's11_schema_check'")
+        refused = result.report.exclusions.query("stage == 's6.1_schema_check'")
         assert len(refused)
         assert all(key in log.index for key in zip(refused.asset_id, refused.world))
         for world in range(3):
@@ -3151,14 +3155,14 @@ class TestLastSteps:
         ],
     )
     def test_gross_area_of_local_values(self, key: str, value: object) -> None:
-        """A local PlanArea or a NumPy float story count keeps the area of s12."""
+        """A local PlanArea or a NumPy float story count keeps the area of s6.2."""
         inputs = build_inputs()
         inputs.local.inventory['l02'].features[key] = value
         result = HazusEQInventoryCompiler(
             seismic_zone='4', seed=SEED, n_worlds=2, projected_crs=METRIC_CRS
         ).compile(inputs)
-        view = result.freeze.read(hc.STAGE_S08_VIEW)
-        areas = result.freeze.read(hc.STAGE_S12_GROSS_AREA)
+        view = result.freeze.read(hc.STAGE_S5_1_VIEW)
+        areas = result.freeze.read(hc.STAGE_S6_2_GROSS_AREA)
         for world in range(2):
             asset = view.get_world_realization(world).inventory['l02']
             assert asset.features[key] == value
@@ -3318,14 +3322,14 @@ class TestLastSteps:
             )
 
     def test_value_inputs(self, compiled: object) -> None:
-        """Step s13 reads ``STAGE_S08_VIEW``, the donors and the areas of s12."""
+        """Step s6.3 reads ``STAGE_S5_1_VIEW``, the donors and the areas of s6.2."""
         result = compiled(n_worlds=3)
         log = result.logs['value']
         from_footprints = ReplacementCostImputer(
             seed=SEED,
             **dict(DEFAULT_IMPUTER_OPTIONS),
             gross_area_key=NSI_GROSS_AREA_KEY,
-        ).impute_stage(result.freeze, hc.STAGE_S08_VIEW, hc.STAGE_S05_DONORS)
+        ).impute_stage(result.freeze, hc.STAGE_S5_1_VIEW, hc.STAGE_S4_1_DONORS)
         columns = [c for c in log.columns if c != 'area_source']
         pd.testing.assert_frame_equal(log[columns], from_footprints.log[columns])
         has_area = log['footprint_gross_area_sqft'].notna()
@@ -3333,9 +3337,9 @@ class TestLastSteps:
         assert set(log.loc[~has_area, 'outcome']) == {OUTCOME_LOCAL_VALUE}
         # The value of a building the schema refuses is computed and kept in the
         # stage, and the view still holds what the rates read.
-        costs = result.freeze.read(hc.STAGE_S13_REPLACEMENT_COST)
+        costs = result.freeze.read(hc.STAGE_S6_3_REPLACEMENT_COST)
         assert costs.inventory['u08'].features[REPLACEMENT_COST_KEY] is not None
-        view = features_in(result.freeze.read(hc.STAGE_S08_VIEW), 0)
+        view = features_in(result.freeze.read(hc.STAGE_S5_1_VIEW), 0)
         assert view['l01'][GROSS_AREA_KEY] == 777.0
         assert view['h01'][REPLACEMENT_COST_KEY] == 350000.0
         assert view['h01'][NSI_GROSS_AREA_KEY] == 1400.0
@@ -3395,7 +3399,7 @@ class TestLastSteps:
         rows = rows[rows['asset_id'] == 'u10']
         assert sorted(rows['world']) == [0, 1, 2]
         assert set(zip(rows['stage'], rows['category'])) == {
-            ('s11_schema_check', 'fails_schema')
+            ('s6.1_schema_check', 'fails_schema')
         }
         schema_check = result.report.summary()['schema_check']['excluded_by_world']
         assert {int(w): n for w, n in schema_check.items()} == {0: 3, 1: 3, 2: 3}
@@ -3417,22 +3421,22 @@ class TestLastSteps:
         assert {
             asset_id: asset.features
             for asset_id, asset in read(
-                hc.STAGE_S12_WITHHELD_LOCAL
+                hc.STAGE_S6_2_WITHHELD_LOCAL
             ).inventory.items()
         } == {'l01': {GROSS_AREA_KEY: 'local'}}
-        joined = read(hc.STAGE_S12_WITHHELD_JOIN).inventory
+        joined = read(hc.STAGE_S6_2_WITHHELD_JOIN).inventory
         holders = {
             asset_id
-            for stage in (hc.STAGE_S02_NSI_JOIN, hc.STAGE_S02_DERIVED)
+            for stage in (hc.STAGE_S2_2_NSI_JOIN, hc.STAGE_S2_2_DERIVED)
             for asset_id, asset in read(stage).inventory.items()
             if GROSS_AREA_KEY in asset.features
         }
         assert set(joined) == holders
         assert joined['l02'].features == {GROSS_AREA_KEY: 'derived'}
-        withheld_types = read(hc.STAGE_S14_WITHHELD).inventory
+        withheld_types = read(hc.STAGE_S6_4_WITHHELD).inventory
         assert set(withheld_types) == {
             asset_id
-            for asset_id, asset in read(hc.STAGE_S02_NSI_JOIN).inventory.items()
+            for asset_id, asset in read(hc.STAGE_S2_2_NSI_JOIN).inventory.items()
             if BUILDING_TYPE_KEY in asset.features
         }
 
@@ -3441,7 +3445,7 @@ class TestLastSteps:
         self,
         carried: bool,  # noqa: FBT001
     ) -> None:
-        """The world's merged inventory holds no value that s12 to s14 replace."""
+        """The world's merged inventory holds no value that s6.2 to s6.4 replace."""
         inputs = build_inputs()
         if carried:
             # Footprints that carry an area and a building type of their own.
@@ -3518,7 +3522,7 @@ class TestLastSteps:
     def test_the_value_guard_files_a_building_without_a_class(
         self, study_area: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A building without a class that s11 lets through is missing_input."""
+        """A building without a class that s6.1 lets through is missing_input."""
         local = build_inputs().local
         x, y, side = FOOTPRINTS['f01'][:3]
         local.add_asset(
@@ -3544,7 +3548,7 @@ class TestLastSteps:
         rows = result.report.exclusions
         rows = rows[rows['asset_id'] == 'f01']
         assert list(zip(rows['stage'], rows['category'])) == [
-            ('s13_replacement_cost', 'missing_input')
+            ('s6.3_replacement_cost', 'missing_input')
         ]
         assert list(rows['diagnosis']) == ['invalid']
         assert 'no_class' in rows['detail'].iloc[0]
@@ -3632,7 +3636,7 @@ def test_footprint_class_takes_a_unit_count(study_area: CompilerInputs) -> None:
         features = features_in(result.inventory, world)['f01']
         assert (features[OCCUPANCY_KEY], features[UNITS_KEY]) == ('RES1', 1)
     rows = result.report.records
-    rows = rows[(rows['stage'] == 's05_imputation') & (rows['asset_id'] == 'f01')]
+    rows = rows[(rows['stage'] == 's4.1_imputation') & (rows['asset_id'] == 'f01')]
     assert list(rows['world']) == [0, 1, 2]
     assert all('without a unit count' in reason for reason in rows['reason'])
 
@@ -3661,7 +3665,7 @@ def test_footprint_class_replaces_a_copied_count(study_area: CompilerInputs) -> 
             min(7, capacity),
         )
     rows = result.report.records
-    rows = rows[(rows['stage'] == 's05_imputation') & (rows['asset_id'] == 'n04')]
+    rows = rows[(rows['stage'] == 's4.1_imputation') & (rows['asset_id'] == 'n04')]
     assert list(rows['world']) == [0, 1, 2]
     for reason in rows['reason']:
         assert 'copied' in reason

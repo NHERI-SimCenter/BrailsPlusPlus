@@ -185,8 +185,8 @@ def test_early_draw_refuses_a_count_without_a_structure_type() -> None:
     assert set(checked) <= {1, 2, 3}
 
 
-def test_s05_and_s07_take_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The s05 copy and the s07 re-draw are refused where the check refuses."""
+def test_s4_1_and_s4_3_take_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The s4.1 copy and the s4.3 re-draw are refused where the check refuses."""
     redraw = mock.Mock(wraps=hc.PairRedraw)
     monkeypatch.setattr(hc, 'PairRedraw', redraw)
     real = hc.ObservedDonorImputer.impute_stage
@@ -194,7 +194,7 @@ def test_s05_and_s07_take_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
         hc.ObservedDonorImputer, 'impute_stage', autospec=True, side_effect=real
     ) as impute:
         compile_records({**LOCAL, 'u04': MH_ON_INDUSTRY}, checked=True)
-    # The last call of the imputer is s05's.
+    # The last call of the imputer is s4.1's.
     validate = impute.call_args.kwargs['validate']
     for check in (
         lambda features: validate('u04', 0, features),

@@ -290,7 +290,7 @@ class TestInside:
         assert shape(summary['settings']['boundary']).equals(place_polygon(PLACE))
         assert summary['settings']['buffer_m'] == BUFFER_M
         assert summary['settings']['boundary_record'] == {'provider': 'polygon'}
-        spine = len(place.freeze.read('s01_footprints').inventory)
+        spine = len(place.freeze.read('s1.2_footprints').inventory)
         inside = len(place.boundary_assets)
         assert summary['boundary'] == {
             'footprints': spine,
@@ -377,10 +377,10 @@ class TestInside:
 class TestRefusalsAndNotices:
     """A boundary that holds no footprint is refused, and a narrow area noted."""
 
-    def test_no_footprint_inside_refused_before_s02(
+    def test_no_footprint_inside_refused_before_s2_2(
         self, around_place: CompilerInputs
     ) -> None:
-        """A boundary without a footprint inside stops the run right after s01."""
+        """A boundary without a footprint inside stops the run right after s1.2."""
         empty = around_place._replace(
             boundary=place_polygon(((1000, 0), (1100, 0), (1100, 100), (1000, 100)))
         )

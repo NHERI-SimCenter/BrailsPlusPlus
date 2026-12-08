@@ -794,17 +794,17 @@ def test_report_stages_rename_what_the_loop_files() -> None:
         TYPE_SEED, stages=REPORT_STAGES, exclusion_categories=EXCLUSION_CATEGORIES
     )
     stages = {
-        STAGE_DESIGN_LEVEL: 's10_design_level',
-        STAGE_STRUCTURE_TYPE: 's10_structure_type',
-        STAGE_RESOLUTION: 's10_resolution',
+        STAGE_DESIGN_LEVEL: 's5.3_design_level',
+        STAGE_STRUCTURE_TYPE: 's5.3_structure_type',
+        STAGE_RESOLUTION: 's5.3_resolution',
     }
     ResolutionLoop(_screen(), report_stages=stages).resolve(
         inventory, report, building_type_sources={'a': 'nsi', 'b': 'local'}
     )
-    assert set(report.records['stage']) == {'s10_resolution'}
+    assert set(report.records['stage']) == {'s5.3_resolution'}
     assert set(report.exclusions['stage']) <= {
-        's10_structure_type',
-        's10_resolution',
+        's5.3_structure_type',
+        's5.3_resolution',
     }
     assert not report.exclusions.empty
 
@@ -812,6 +812,6 @@ def test_report_stages_rename_what_the_loop_files() -> None:
 def test_report_stages_refuse_unknown_keys_and_values_that_are_not_strings() -> None:
     """The loop refuses a key it has no stage for and a value that is no string."""
     with pytest.raises(ValueError, match='not stages of the loop'):
-        ResolutionLoop(_screen(), report_stages={'year': 's10_year'})
+        ResolutionLoop(_screen(), report_stages={'year': 's5.3_year'})
     with pytest.raises(TypeError, match='values that are not strings'):
         ResolutionLoop(_screen(), report_stages={STAGE_RESOLUTION: 10})

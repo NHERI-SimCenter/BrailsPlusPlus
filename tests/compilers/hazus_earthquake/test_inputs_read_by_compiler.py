@@ -87,7 +87,7 @@ CENSUS_API_KEY = 'notarealcensuskey0123456789abcdef'
 # A value the Census Bureau writes for an estimate it does not publish.
 CODED_ESTIMATE = -666666666.0
 
-# The request the compiler sends to check the key before s01.
+# The request the compiler sends to check the key before s1.2.
 KEY_CHECK = {'get': 'NAME', 'for': 'state:01'}
 
 
@@ -341,14 +341,14 @@ class TestCensusTables:
         ]
         assert_same_compilation(result, compiled(1))
 
-    def test_no_key_stops_before_s01(
+    def test_no_key_stops_before_s1_2(
         self,
         study_area: CompilerInputs,
         census_api: Callable[..., list[dict]],
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        """A table given as None and no key in any store stop the run before s01."""
+        """A table given as None and no key in any store stop the run before s1.2."""
         calls = census_api(study_area)
         # No key in the environment, in a Colab secret or in the home folder.
         monkeypatch.setenv('HOME', str(tmp_path))
@@ -384,12 +384,12 @@ class TestCensusTables:
             ).compile(study_area._replace(b25127_tracts=None))
         assert calls == []
 
-    def test_refused_key_stops_before_s01(
+    def test_refused_key_stops_before_s1_2(
         self,
         study_area: CompilerInputs,
         census_api: Callable[..., list[dict]],
     ) -> None:
-        """A refused key stops the run before s01 and is named by its store only."""
+        """A refused key stops the run before s1.2 and is named by its store only."""
         calls = census_api(study_area, refuse=True)
         with (
             mock.patch.object(
@@ -616,14 +616,14 @@ class TestBlockGroups:
         )
 
     @pytest.mark.usefixtures('read')
-    def test_state_of_block_groups_read_checked_before_s01(
+    def test_state_of_block_groups_read_checked_before_s1_2(
         self, study_area: CompilerInputs
     ) -> None:
         """The state of the block groups read is checked as soon as they are read."""
         with (
             mock.patch.object(
                 HazusEQInventoryCompiler, '_prepare_footprints'
-            ) as s01,
+            ) as s1_2,
             pytest.raises(
                 ValueError, match='built for Oregon and the study area is in'
             ),
@@ -631,7 +631,7 @@ class TestBlockGroups:
             HazusEQInventoryCompiler(
                 seismic_zone='4', state='Oregon', seed=SEED
             ).compile(study_area._replace(block_groups=None))
-        s01.assert_not_called()
+        s1_2.assert_not_called()
 
     def test_given_block_groups_record_no_release(
         self, compiled: Callable[[int], CompilationResult]
@@ -639,10 +639,10 @@ class TestBlockGroups:
         """A run given its block groups records no TIGER/Line release."""
         assert 'block_group_vintage' not in compiled(1).report.summary()['settings']
 
-    def test_failed_download_names_the_input_before_s01(
+    def test_failed_download_names_the_input_before_s1_2(
         self, study_area: CompilerInputs, read: mock.MagicMock
     ) -> None:
-        """A failed download stops the run before s01, naming the field to give."""
+        """A failed download stops the run before s1.2, naming the field to give."""
         read.side_effect = requests.ConnectionError('no route')
         with (
             mock.patch.object(
@@ -795,10 +795,10 @@ class TestParkPoints:
         ]
         assert all(abs(gap - radius) < 1.0 for gap in gaps)
 
-    def test_failed_read_names_the_input_before_s01(
+    def test_failed_read_names_the_input_before_s1_2(
         self, study_area: CompilerInputs
     ) -> None:
-        """A failed park read stops the run before s01, naming the field."""
+        """A failed park read stops the run before s1.2, naming the field."""
         with (
             mock.patch.object(
                 hc.MobileHomeParkScraper,
@@ -873,11 +873,11 @@ class TestStateAndMerge:
         with (
             mock.patch.object(
                 HazusEQInventoryCompiler, '_prepare_footprints'
-            ) as s01,
+            ) as s1_2,
             pytest.raises(ValueError, match=match),
         ):
             HazusEQInventoryCompiler(seed=SEED, seismic_zone='4').compile(inputs)
-        s01.assert_not_called()
+        s1_2.assert_not_called()
 
     @pytest.mark.parametrize(
         ('arguments', 'state', 'located', 'match'),
@@ -913,13 +913,13 @@ class TestStateAndMerge:
         with (
             mock.patch.object(
                 HazusEQInventoryCompiler, '_prepare_footprints'
-            ) as s01,
+            ) as s1_2,
             pytest.raises(ValueError, match=match),
         ):
             HazusEQInventoryCompiler(
                 **{'seed': SEED, 'seismic_zone': '4', **arguments}
             ).compile(in_state(study_area, code)._replace(state=state))
-        s01.assert_not_called()
+        s1_2.assert_not_called()
 
     def test_state_not_a_full_name_refused(self, study_area: CompilerInputs) -> None:
         """Inputs that name a state by its code are asked for its full name."""

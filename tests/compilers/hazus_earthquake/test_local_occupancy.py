@@ -41,10 +41,10 @@ from typing import Any
 import pytest
 
 from brails.compilers.hazus_earthquake.hazus_eq_inventory_compiler import (
-    STAGE_S02_COUNT_CLASS,
-    STAGE_S02_NSI_JOIN,
-    STAGE_S04_UNIT_BUDGET,
-    STAGE_S05_IMPUTATION,
+    STAGE_S2_2_COUNT_CLASS,
+    STAGE_S2_2_NSI_JOIN,
+    STAGE_S3_3_UNIT_BUDGET,
+    STAGE_S4_1_IMPUTATION,
     CompilationResult,
     HazusEQInventoryCompiler,
     _read_local_record,
@@ -338,7 +338,9 @@ def test_claim_of_several_nsi_records(compiled: CompilationResult) -> None:
 def test_bare_res3(compiled: CompilationResult) -> None:
     """A bare RES3 takes a RES3 subclass, the band of its unit count if any."""
     assert {
-        row for row in withheld(compiled, STAGE_S02_NSI_JOIN) if OCCUPANCY_KEY in row
+        row
+        for row in withheld(compiled, STAGE_S2_2_NSI_JOIN)
+        if OCCUPANCY_KEY in row
     } == {
         (
             asset_id,
@@ -351,7 +353,7 @@ def test_bare_res3(compiled: CompilationResult) -> None:
     assert {
         asset_id
         for asset_id, feature, source, reason in withheld(
-            compiled, STAGE_S04_UNIT_BUDGET
+            compiled, STAGE_S3_3_UNIT_BUDGET
         )
         if 'bare RES3' in reason and (feature, source) == (OCCUPANCY_KEY, 'local')
     } == {'n01', 'u08', 'u09'}
@@ -363,7 +365,7 @@ def test_bare_res3(compiled: CompilationResult) -> None:
 
 def test_flagged_counts(compiled: CompilationResult) -> None:
     """A unit count flagged as a minimum is withheld, with the join's unit count."""
-    rows = withheld(compiled, STAGE_S04_UNIT_BUDGET)
+    rows = withheld(compiled, STAGE_S3_3_UNIT_BUDGET)
     assert {
         (asset_id, source)
         for asset_id, feature, source, reason in rows
@@ -523,13 +525,13 @@ def test_classes_that_hold_a_minimum(
 def test_own_unit_count_of_a_bare_res3() -> None:
     """A bare RES3 takes the band of its own unit count over the one NSI states."""
     reading = _read_local_record({OCCUPANCY_KEY: 'RES3', UNITS_KEY: 6}, None, 12)
-    assert reading.derived == (STAGE_S02_COUNT_CLASS, 'RES3C')
+    assert reading.derived == (STAGE_S2_2_COUNT_CLASS, 'RES3C')
 
 
 def test_no_dwelling_without_units(compiled: CompilationResult) -> None:
     """A dwelling without a unit count takes the midpoint of its occupancy class."""
     rows = compiled.report.records
-    rows = rows[rows['stage'] == STAGE_S05_IMPUTATION]
+    rows = rows[rows['stage'] == STAGE_S4_1_IMPUTATION]
     # The targets whose donor is a claim, which donates no unit count.
     log = compiled.logs['budget']
     claims = set(log.loc[log['outcome'] == OUTCOME_CLAIM, 'asset_id'])

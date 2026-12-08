@@ -82,8 +82,8 @@ if TYPE_CHECKING:
 # The stages of the composed screen, in the order it runs them. Each name is also the
 # stage of the compilation report that the loop records under, unless the loop's
 # report_stages maps it to another.
-STAGE_DESIGN_LEVEL = 's08_design_level'
-STAGE_STRUCTURE_TYPE = 's08_structure_type'
+STAGE_DESIGN_LEVEL = 's5.1_design_level'
+STAGE_STRUCTURE_TYPE = 's5.1_structure_type'
 SCREEN_STAGES = (STAGE_DESIGN_LEVEL, STAGE_STRUCTURE_TYPE)
 
 # The asset id the screen files one asset's features under. A diagnosis is a function
@@ -96,7 +96,7 @@ SCREEN_COORDINATES = ((0.0, 0.0),)
 
 # The stage of the compilation report the loop records its own rows under, unless the
 # loop's report_stages maps it to another.
-STAGE_RESOLUTION = 's08_resolution'
+STAGE_RESOLUTION = 's5.1_resolution'
 
 # The source whose general building type the loop withholds.
 WITHHELD_SOURCE = 'nsi'
