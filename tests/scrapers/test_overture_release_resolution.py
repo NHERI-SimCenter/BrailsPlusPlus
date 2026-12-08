@@ -35,6 +35,8 @@
 
 from __future__ import annotations
 
+import io
+import json
 from typing import TYPE_CHECKING
 
 import pyarrow.fs as pafs
@@ -154,6 +156,77 @@ def _fail_listing(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
         raise error
 
     monkeypatch.setattr(overture_maps_scraper.fs, 'S3FileSystem', _raise)
+
+
+def _serve_catalog(monkeypatch: pytest.MonkeyPatch, catalog: dict) -> None:
+    """
+    Make the catalog fetch return a fixed catalog.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch):
+            Fixture used to replace ``urllib.request.urlopen``.
+        catalog (dict):
+            The catalog the fetch returns, as its parsed JSON.
+    """
+    body = json.dumps(catalog).encode('utf-8')
+    monkeypatch.setattr(
+        overture_maps_scraper.urllib.request,
+        'urlopen',
+        lambda _url: io.BytesIO(body),
+    )
+
+
+# Links of the release catalog other than its releases.
+CATALOG_OTHER_LINKS = [
+    {'rel': 'root', 'title': 'Overture Releases'},
+    {'rel': 'self'},
+    {'rel': 'alternate', 'title': 'DuckDB views over the latest release'},
+]
+
+
+def test_published_list_reads_the_catalog_children_newest_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Child links give the release names, newest first; other links are ignored."""
+    _serve_catalog(
+        monkeypatch,
+        {
+            'links': [
+                *CATALOG_OTHER_LINKS,
+                {'rel': 'child', 'title': '2026-06-17.0 Overture Release'},
+                {'rel': 'child', 'title': '2026-07-22.0 Overture Release'},
+            ],
+        },
+    )
+
+    assert OvertureMapsScraper.fetch_release_names() == [
+        '2026-07-22.0',
+        '2026-06-17.0',
+    ]
+
+
+def test_published_list_puts_the_release_of_the_latest_key_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The release the catalog's latest key names comes first."""
+    _serve_catalog(
+        monkeypatch,
+        {
+            'latest': '2026-06-17.0',
+            'links': [
+                *CATALOG_OTHER_LINKS,
+                {'rel': 'child', 'title': '2026-05-20.0 Overture Release'},
+                {'rel': 'child', 'title': '2026-06-17.0 Overture Release'},
+                {'rel': 'child', 'title': '2026-07-22.0 Overture Release'},
+            ],
+        },
+    )
+
+    assert OvertureMapsScraper.fetch_release_names() == [
+        '2026-06-17.0',
+        '2026-07-22.0',
+        '2026-05-20.0',
+    ]
 
 
 def test_available_releases_are_sorted_newest_first(
@@ -302,16 +375,10 @@ def test_live_default_release_is_readable() -> None:
 
 
 @pytest.mark.live
-def test_live_published_list_is_not_a_safe_default() -> None:
-    """The published list still disagrees with the bucket.
-
-    Recorded because this disagreement is the defect the resolution logic
-    exists for: the published list named retired releases and trailed the
-    bucket by months. If this ever passes, Overture fixed the release YAML and
-    the fallback path matters less.
-    """
-    available = set(OvertureMapsScraper.fetch_available_releases(refresh=True))
+def test_live_latest_published_release_is_in_the_bucket() -> None:
+    """The latest release of the published list is one the bucket holds."""
+    available = OvertureMapsScraper.fetch_available_releases(refresh=True)
     published = OvertureMapsScraper.fetch_release_names()
 
     assert published
-    assert published[0] not in available
+    assert published[0] in available

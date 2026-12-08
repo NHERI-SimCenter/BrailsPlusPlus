@@ -32,7 +32,8 @@ Releases
 
 A scraper reads one release, ``overture_release``. The release list Overture
 publishes, at ``OVERTURE_RELEASES_URL``, and the bucket need not agree, so a
-release is checked against the bucket.
+release is checked against the bucket. The list is a SpatioTemporal Asset Catalog
+(STAC), which ``fetch_release_names`` returns latest release first.
 
 Without ``'local_path'``, the release is resolved by ``resolve_release``:
 

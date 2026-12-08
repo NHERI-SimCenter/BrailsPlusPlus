@@ -124,8 +124,9 @@ class OvertureMapsScraper(ABC):
         """
         Fetch the release names from Overture's published release list.
 
-        The list need not match the releases the S3 bucket holds, which
-        :meth:`fetch_available_releases` gives.
+        The list is Overture's SpatioTemporal Asset Catalog (STAC) at
+        ``OVERTURE_RELEASES_URL``. The list need not match the releases the S3 bucket
+        holds, which :meth:`fetch_available_releases` gives.
 
         Args:
             print_releases (bool, optional):
@@ -133,11 +134,16 @@ class OvertureMapsScraper(ABC):
 
         Returns:
             List[str]:
-                A list of release version strings.
+                A list of release version strings, latest release first. The release
+                that the list's ``latest`` key names comes first where the list holds
+                it, and the others follow in reverse order of their names, which is
+                newest first for date-named releases.
 
         Raises:
             OSError:
                 If the list cannot be fetched, as ``urllib.error.URLError``.
+            ValueError:
+                If the list is not JSON.
         """
         with urllib.request.urlopen(OVERTURE_RELEASES_URL) as resp:
             catalog = json.loads(resp.read().decode("utf-8"))
@@ -218,7 +224,8 @@ class OvertureMapsScraper(ABC):
         Raises:
             ValueError:
                 If the bucket holds no release named ``requested``, or if the bucket
-                cannot be listed or lists no release and the published list is empty.
+                cannot be listed or lists no release and the published list is empty
+                or is not JSON.
             OSError:
                 If the bucket cannot be listed or lists no release, ``requested`` is
                 omitted and the published list cannot be fetched.
@@ -250,8 +257,7 @@ class OvertureMapsScraper(ABC):
         # Fall back to the published list.
         print(
             f"WARNING: could not list s3://{S3_BASE_PATH} ({listing_error}). "
-            "Falling back to the published release list, which may name "
-            "releases that are no longer readable."
+            "Falling back to the published release list."
         )
         if requested:
             return requested

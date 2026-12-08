@@ -397,8 +397,7 @@ compiler runs. The README beside each module describes that module in full.
   estimated from the polygons. Before, a `buffer_dist` of 10 m reached 7.91 m in San
   Francisco. Candidates are ranked before they are taken, so matching does not depend
   on order.
-- **Overture releases resolve against the S3 bucket** instead of the published list,
-  because that list names releases the bucket no longer holds.
+- **Overture releases resolve against the S3 bucket** instead of the published list.
 - **`OvertureMapsFootprintScraper.get_footprints` returns an empty inventory** for a
   region without buildings. It previously raised `KeyError`.
 - **NSI merge coordinates.** Before the fix, every matched building recorded the

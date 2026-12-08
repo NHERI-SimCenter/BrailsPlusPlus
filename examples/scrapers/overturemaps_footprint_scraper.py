@@ -5,8 +5,8 @@ This example shows how to:
 
 - Initialize the brails Importer.
 - Define a spatial region boundary for a location (Berkeley, CA).
-- List available Overture Maps releases.
-- Retrieve building footprints from the specified Overture Maps release.
+- List the published Overture Maps releases.
+- Retrieve building footprints from the default Overture Maps release.
 - Save the retrieved footprints to a GeoJSON file.
 
 Contributors:
@@ -31,9 +31,9 @@ region_boundary_object = region_boundary_class(region_data)
 scraper_class = importer.get_class("OvertureMapsFootprintScraper")
 _ = scraper_class.fetch_release_names(print_releases=True)
 
-# Get building inventory data using the '2024-07-22.0' release of Overture
-# Maps:
-scraper_object = scraper_class(input_dict={"overtureRelease": "2024-07-22.0"})
+# Get building inventory data using the default release of Overture Maps, the
+# newest release its S3 bucket holds:
+scraper_object = scraper_class()
 inventory = scraper_object.get_footprints(region_boundary_object)
 
 # Write the obtained inventory to a GeoJSON file:
