@@ -1043,7 +1043,7 @@ def get_hazus_occ_type_mapping() -> tuple[dict, dict]:
         'COM9': {
             'low_rise': [0, 5, 20, 13, 12, 2, 16, 7, 2, 0, 3, 3, 3, 2, 12, 0],
             # "mid_rise": [0,0,0,0,0,0,0,0,0,0,0],
-            'mid_rise': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            'mid_rise': [],
             'high_rise': [],
         },
         'COM10': {

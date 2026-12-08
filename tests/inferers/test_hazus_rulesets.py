@@ -108,6 +108,17 @@ def test_weight_vectors_align_with_their_type_lists() -> None:
                 )
 
 
+def test_a_row_printed_without_values_is_held_empty() -> None:
+    """Every weight vector that is not empty carries weight."""
+    _, type_weights = get_hazus_occ_type_mapping()
+    for region, occupancies in type_weights.items():
+        for occupancy, entry in occupancies.items():
+            for band, vector in _walk_vectors(entry, None):
+                assert not vector or sum(vector) > 0, (region, occupancy, band)
+    for region in ('Mid-West', 'East Coast'):
+        assert type_weights[region]['COM9']['mid_rise'] == []
+
+
 # ---------------------------------------------------------------------
 # get_hazus_sampling_height_bands
 
