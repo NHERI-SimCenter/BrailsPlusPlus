@@ -46,7 +46,7 @@ Base class for reading Overture Maps data.
 """
 
 from abc import ABC
-import re
+import json
 import urllib.request
 from typing import Optional, List, Sequence, Tuple, Union
 from tqdm import tqdm
@@ -68,8 +68,7 @@ from brails.constants import PROVIDER_ID_FEATURES
 
 # Global constants for base paths, URLs, and type-theme mapping:
 S3_BASE_PATH = 'overturemaps-us-west-2/release'
-OVERTURE_RELEASES_URL = ('https://raw.githubusercontent.com/OvertureMaps/data/'
-                         'main/overture_releases.yaml')
+OVERTURE_RELEASES_URL = 'https://stac.overturemaps.org/catalog.json'
 
 TYPE_THEME_MAP = {
     "address": "addresses",
@@ -141,8 +140,17 @@ class OvertureMapsScraper(ABC):
                 If the list cannot be fetched, as ``urllib.error.URLError``.
         """
         with urllib.request.urlopen(OVERTURE_RELEASES_URL) as resp:
-            text = resp.read().decode("utf-8")
-            releases = re.findall(r'release:\s*"([^"]+)"', text)
+            catalog = json.loads(resp.read().decode("utf-8"))
+
+        releases = sorted(
+            (link["title"].split()[0] for link in catalog.get("links", [])
+             if link.get("rel") == "child" and link.get("title")),
+            reverse=True,
+        )
+        latest = catalog.get("latest")
+        if latest in releases:
+            releases.remove(latest)
+            releases.insert(0, latest)
 
         if print_releases:
             print("Available releases:")
