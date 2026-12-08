@@ -148,11 +148,13 @@ they run: ``s3.2_unit_cut`` is the second step of the group ``s3``.
 ==================================  ========================================
 Step                                What it gives the buildings
 ==================================  ========================================
+``s1`` Footprints
 ``s1.1_local_join``                 local polygons in place of the
                                     footprints they cover, where a local
                                     inventory is read by polygon
 ``s1.2_footprints``                 block group, plan area and footprint
                                     provenance
+``s2`` Observed values
 ``s2.1_infer_story_counts``         story counts from the footprint height
                                     or the local height, not yet written
 ``s2.2_nsi_join``                   the values of the NSI records joined to
@@ -160,27 +162,32 @@ Step                                What it gives the buildings
                                     gross area holds
 ``s2.3_rank_story_counts``          those story counts, written and ranked
                                     against NSI's
+``s3`` Housing units
 ``s3.1_story_draw``                 story counts of the footprints still
                                     without one, from observed donors
 ``s3.2_unit_cut``                   unit counts cut to the capacity that a
                                     drawn story count gives
 ``s3.3_unit_budget``                occupancy classes and unit counts from
                                     the census counts of housing units
+``s4`` Completion
 ``s4.1_imputation``                 what is still missing, from observed
                                     donors
 ``s4.2_residential_year``           construction years of the residential
                                     buildings
 ``s4.3_pair_redraw``                new values for implausible pairs of
                                     occupancy class and story count
+``s5`` Structure
 ``s5.1_structure``                  design level, structure type and height
                                     class
 ``s5.2_nonresidential_year``        construction years of the other
                                     buildings
 ``s5.3_nonresidential_structure``   what ``s5.1`` gives, for those buildings
+``s6`` Derived values
 ``s6.1_schema_check``               the check against the Hazus input schema
 ``s6.2_gross_area``                 gross area
 ``s6.3_replacement_cost``           replacement cost
 ``s6.4_building_type``              general building type
+``s7`` Output
 ``s7.1_output``                     the compiled inventory
 ==================================  ========================================
 
@@ -227,8 +234,18 @@ The run
 Each subsection below states what the step reads, what it does, what it
 freezes, and which exclusions it files under which report stage.
 
+``s1`` Footprints
+~~~~~~~~~~~~~~~~~
+
+``s1.1_local_join``
+^^^^^^^^^^^^^^^^^^^
+
+With ``local_polygons``, the step joins the local polygons with the footprints, as
+the section "Local inputs" states. A local inventory read by id is only logged, in
+``local_records``, and without a local inventory the step does not run.
+
 ``s1.2_footprints``
-~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^
 
 The step gives each footprint its census block group and its plan area.
 ``CensusTractScraper`` gives each footprint the GEOID of the census block group
@@ -333,8 +350,27 @@ archive names no release, and a later write replaces its points. The settings
 therefore record the write that was read, and a run repeats exactly only with the
 points given in ``CompilerInputs``.
 
+``s2`` Observed values
+~~~~~~~~~~~~~~~~~~~~~~
+
+``s2.1_infer_story_counts``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+After ``s1.2_footprints``, before NSI's points are joined, the step computes the
+story count that each footprint's height gives, and ``s2.3_rank_story_counts`` writes
+these story counts after the join. The story counts of the heights depend only on
+what the join does not change: each footprint's height, provider and sources, and a
+local polygon's own height and its source. The step reads world 0's merged inventory
+as the sources stand then. These sources hold one world, so the step gives the same
+counts in every world. ``StoriesFromHeightInferer`` checks each footprint's height,
+in the length unit the caller gives, and its verdicts are the log ``stories``. For
+each footprint it accepts, it converts the height to a story count. The verdicts on
+local heights and their story counts pass to ``s2.3_rank_story_counts``, which
+completes them as the log ``local_heights``. The step freezes nothing and files no
+row in the report.
+
 ``s2.2_nsi_join``
-~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^
 
 The step joins the NSI records to the footprints with ``NSIFootprintJoin``, which
 takes the compiler's ``join_cap_m`` as its cap and measures distances in its
@@ -439,62 +475,57 @@ however large the footprint is and whatever other records it holds. A large
 footprint of this kind can be a mixed building whose housing units NSI records as
 one, or a building of another use.
 
-``s2.1_infer_story_counts`` and ``s2.3_rank_story_counts``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``s2.3_rank_story_counts``
+^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The story counts of the heights take two steps. After ``s1.2_footprints``, before
-NSI's points are joined, ``s2.1_infer_story_counts`` computes the story count that
-each footprint's height gives. Right after the join, ``s2.3_rank_story_counts``
-writes these story counts where no source holds one and, as the next paragraph
-states, in place of NSI's story counts except on a single-family house of four
-stories or fewer and, from a local height, on every occupancy class. The story counts
-of the heights depend only on what the join does not change: each footprint's height,
-provider and sources, and a local polygon's own height and its source. The source
-part ``s2.3_rank_story_counts``, its report rows and the record ``s2.3_withheld`` are
-written by ``s2.3_rank_story_counts``, which reads each footprint's occupancy class
-as it was before the cuts of ``s2.2_nsi_join``, so that a building the cut makes
-``RES1`` keeps the story count it would have kept uncut.
+Right after the join, the step writes the story counts of ``s2.1_infer_story_counts``
+and ranks them against NSI's, deciding which of the two each footprint keeps. It
+writes them where no source holds one and, as the next paragraph states, in place of
+NSI's story counts except on a single-family house of four stories or fewer and, from
+a local height, on every occupancy class. The step reads each footprint's occupancy
+class as it was before the cuts of ``s2.2_nsi_join``, so that a building the cut
+makes ``RES1`` keeps the story count it would have kept uncut.
 
-Both steps read world 0's merged inventory as the sources stand then. These sources
-hold one world, so the steps give the same counts in every world.
-``StoriesFromHeightInferer`` checks each footprint's height, in the length
-unit the caller gives, and its verdicts are the log ``stories`` and, for a local
-height, ``local_heights``. For each footprint it accepts, it converts the height to a
-story count, kept as ``StoriesFromHeight``. That count becomes the footprint's
-``NumberOfStories`` where no source holds one. The count of a footprint height also
-replaces a story count from NSI, except on a footprint of the occupancy class
-``NSI_STORIES_CLASS``, the single-family house, whose NSI story count is kept up to
-``NSI_STORIES_MAX``, four stories. On such a footprint NSI's story count above
-four is not used: the footprint takes the story count of its height where it has
-one, and otherwise it leaves these steps without a story count and takes one as a
-building without a story count does, at the early draw, ``s3.1_story_draw``. A notice
-counts these footprints. A local story count is never replaced. The counts are frozen
-as ``s2.3_rank_story_counts``, a part of the ``derived`` source, and the NSI counts
-replaced or not used as the record ``s2.3_withheld``. The report holds a
-``withheld`` row under ``s2.3_rank_story_counts`` for each of these NSI counts, in
-every world. Neither step excludes a building.
+Like ``s2.1_infer_story_counts``, the step reads world 0's merged inventory and gives
+the same counts in every world. Each story count of a height is kept as
+``StoriesFromHeight``. That count becomes the footprint's ``NumberOfStories`` where
+no source holds one. The count of a footprint height also replaces a story count from
+NSI, except on a footprint of the occupancy class ``NSI_STORIES_CLASS``, the
+single-family house, whose NSI story count is kept up to ``NSI_STORIES_MAX``, four
+stories. On such a footprint NSI's story count above four is not used: the footprint
+takes the story count of its height where it has one, and otherwise it leaves this
+step without a story count and takes one as a building without a story count does, at
+the early draw, ``s3.1_story_draw``. A notice counts these footprints. A local story
+count is never replaced. The counts are frozen as ``s2.3_rank_story_counts``, a part
+of the ``derived`` source, and the NSI counts replaced or not used as the record
+``s2.3_withheld``. The report holds a ``withheld`` row under
+``s2.3_rank_story_counts`` for each of these NSI counts, in every world. The step
+excludes no building.
 
 A local polygon that gives a height of its own, ``LocalHeight`` in meters, takes its
 story count from that height where the local record states no story count. Its
 ``height_source`` names the scale, one of those packaged with
 ``StoriesFromHeightInferer``. ``s2.1_infer_story_counts`` computes the story count,
-and ``s2.3_rank_story_counts`` writes it as ``StoriesFromHeight`` and
-``NumberOfStories``, coded ``R``. It replaces NSI's story count on every occupancy
-class, ``RES1`` included, while a story count from a footprint height leaves NSI's
-story count of four or fewer on ``RES1`` in place: a ``RES1`` with NSI's 1 story and
-a local height of 6.0 m on the scale ``sbfo_1.1_roof_mean`` takes 2 stories. The NSI
-story count so replaced is withheld with the others, its report rows giving the
-reason that the local height gives the story count, and it is not counted among those
-above four. A height whose story count exceeds the most its scale trusts, or whose
-``height_source`` names no packaged scale, gives no story count. The log
-``local_heights``, written with any local inventory, lists every local height: the
-``asset_id``, the height as ``local_height_m``, its ``height_source``, the inferer's
-``diagnosis`` and ``detail``, the story count it gives as ``stories``, ``written``,
-whether that story count became ``NumberOfStories``, and ``replaced``, ``nsi`` where
-it replaced NSI's story count. A notice counts them.
+and this step writes it as ``StoriesFromHeight`` and ``NumberOfStories``, coded
+``R``. It replaces NSI's story count on every occupancy class, ``RES1`` included,
+while a story count from a footprint height leaves NSI's story count of four or fewer
+on ``RES1`` in place: a ``RES1`` with NSI's 1 story and a local height of 6.0 m on
+the scale ``sbfo_1.1_roof_mean`` takes 2 stories. The NSI story count so replaced is
+withheld with the others, its report rows giving the reason that the local height
+gives the story count, and it is not counted among those above four. A height whose
+story count exceeds the most its scale trusts, or whose ``height_source`` names no
+packaged scale, gives no story count. The log ``local_heights``, written with any
+local inventory, lists every local height: the ``asset_id``, the height as
+``local_height_m``, its ``height_source``, the inferer's ``diagnosis`` and
+``detail``, the story count it gives as ``stories``, ``written``, whether that story
+count became ``NumberOfStories``, and ``replaced``, ``nsi`` where it replaced NSI's
+story count. A notice counts them.
+
+``s3`` Housing units
+~~~~~~~~~~~~~~~~~~~~
 
 ``s3.1_story_draw``
-~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^
 
 The step gives every footprint that still holds no story count one, in each world,
 before the unit budget runs, so that every building reaches the budget with a story
@@ -543,7 +574,7 @@ plan area at one story, and a notice counts these footprints. The step excludes 
 building.
 
 ``s3.2_unit_cut``
-~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^
 
 The step cuts, in each world, the unit counts and occupancy classes of buildings
 whose story count was drawn, as ``s2.2_nsi_join`` cuts the others, on the capacity
@@ -558,7 +589,7 @@ local one, ``s3.2_unit_withheld_join``. The report holds a ``withheld`` row unde
 of ``s3.3_unit_budget`` is not cut here. The step excludes no building.
 
 ``s3.3_unit_budget``
-~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^
 
 The step reads world 0's merged inventory after ``s2.3``, with each world's story
 counts of ``s3.1_story_draw`` and values of ``s3.2_unit_cut``, and the source of each
@@ -639,8 +670,11 @@ gives how many local records do, how many such units they take and in how many b
 groups, and ``budget_gaps`` records them under ``units_beyond_census``. Each count in
 these notices is its largest value in any one world.
 
+``s4`` Completion
+~~~~~~~~~~~~~~~~~
+
 ``s4.1_imputation``
-~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^
 
 The step fills the occupancy class, the unit count and the story count that are still
 missing. The observed donors are the footprints that have an observed occupancy class
@@ -709,7 +743,7 @@ count from a donor of another tier or of none, and otherwise the donor whose val
 ``s4.1`` copied to it.
 
 ``s4.2_residential_year``
-~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The step runs world by world on the world's realization of ``s4.1_view``.
 ``ACSYearBuiltSampler`` is fitted on that realization from tables B25034 and
@@ -726,7 +760,7 @@ excluded from the world under ``s4.2_residential_year``, as
 ``missing_input``.
 
 ``s4.3_pair_redraw``
-~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^
 
 The step runs world by world on the world's merged inventory after ``s4.2``,
 excluded buildings included. In each implausible pair of occupancy class and
@@ -743,8 +777,11 @@ replaced and a ``redrawn`` or ``derived`` row for each new value. The re-draw's 
 and outcomes are the log ``pair_redraw``. The step excludes no building. After it, no
 step changes a story count.
 
+``s5`` Structure
+~~~~~~~~~~~~~~~~
+
 ``s5.1_structure``
-~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^
 
 The step runs world by world on the world's merged inventory after ``s4.3``,
 and it skips the buildings already excluded from the world. The design
@@ -821,7 +858,7 @@ loop's counts per world are the log ``resolution``. The run then freezes the
 view ``s5.1_view``.
 
 ``s5.2_nonresidential_year``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Steps ``s5.2`` and ``s5.3`` run together, world by world, on the world's
 realization of ``s5.1_view``. ``s5.2`` gives a construction year to each
@@ -842,7 +879,7 @@ class, and as ``no_plausible_value``, with the sampler's diagnosis
 ``no_donor``, where it has no such neighbor.
 
 ``s5.3_nonresidential_structure``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The step runs the five operations of ``s5.1`` for the buildings that ``s5.2``
 gave a year, on the same realization with those years written in. It files
@@ -858,8 +895,11 @@ part of the ``derived`` source. The loop's counts per world are the log
 ``nonresidential_resolution``. The step runs inside the loop of ``s5.2`` over
 the worlds, and the report times it in each world under its own label.
 
-``s6.1_schema_check``
+``s6`` Derived values
 ~~~~~~~~~~~~~~~~~~~~~
+
+``s6.1_schema_check``
+^^^^^^^^^^^^^^^^^^^^^
 
 Steps ``s6.1`` to ``s7.1`` run world by world on one merged inventory of the
 world's sources, which ``s7.1`` completes. Before the first of these merged
@@ -895,7 +935,7 @@ none of ``GrossArea``, ``ReplacementCost`` and ``BuildingType``, which the next
 steps give, so the check does not depend on them.
 
 ``s6.2_gross_area``
-~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^
 
 The step computes, in each world after the check, the gross area of every
 building of ``s5.1_view``, excluded buildings included, from the world's
@@ -919,7 +959,7 @@ the parts (``parts``) or from the plan area alone (``plan_area``). A building th
 ``s6.1`` excludes from a world keeps its row there. The step excludes no building.
 
 ``s6.3_replacement_cost``
-~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The step gives every building of ``s5.1_view`` its replacement cost in the
 world, excluded buildings included. ``ReplacementCostImputer`` takes the
@@ -957,7 +997,7 @@ frozen, over the worlds, as the computed stage ``s6.3_replacement_cost`` (see
 ``s7.1_output``).
 
 ``s6.4_building_type``
-~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^
 
 The step gives every building without a local ``BuildingType``, excluded
 buildings included, the building type of its structure type in the world: ``W``,
@@ -977,8 +1017,11 @@ has run in that world by then, so such a building has served as a donor like any
 other. The building types are frozen, over the worlds, as the computed stage
 ``s6.4_building_type`` (see ``s7.1_output``).
 
+``s7`` Output
+~~~~~~~~~~~~~
+
 ``s7.1_output``
-~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^
 
 The step writes the values of the last steps into the world's merged
 inventory. Every building receives ``Excluded``, true where the report lists
