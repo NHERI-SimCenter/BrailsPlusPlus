@@ -95,7 +95,11 @@ Create Regional-Scale Inventories
       :link: https://github.com/NHERI-SimCenter/BrailsPlusPlus/blob/master/examples/hazus_eq_compiler/filter_county_file_for_r2d.ipynb
       :text-align: center
 
-      Keep the buildings of a city from a county inventory of ten possible worlds, see how the worlds are stored, and write one world for the R2D tool with integer ids, the asset type ``building`` and the class RES3 for multifamily housing.
+      Keep the buildings of a city from a county inventory of ten possible worlds,
+      such as a hybrid inventory of the San Francisco Bay Area. See how the worlds
+      are stored and where each value came from, and write one world for the R2D
+      tool with integer ids, the asset type ``building`` and the class RES3 for
+      multifamily housing.
 
 Data Scraping
 ^^^^^^^^^^^^^

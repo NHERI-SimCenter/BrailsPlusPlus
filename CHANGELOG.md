@@ -327,10 +327,11 @@ compiler runs. The README beside each module describes that module in full.
   Berkeley's local inventory, or a synthetic one without it. It then writes the
   result and maps it, and it counts the local values kept and withheld and the
   buildings of one world by the source of each value.
-  `filter_county_file_for_r2d.ipynb` cuts a county file of ten possible worlds to
-  Berkeley with `filter_to_region` and takes one world. It writes that world for R2D
-  with integer ids, the asset type `building` and the class `RES3` in place of
-  `RES3A` to `RES3F`.
+  `filter_county_file_for_r2d.ipynb` cuts the hybrid inventory of Alameda County to
+  Berkeley with `filter_to_region` and takes one world. It counts the buildings of
+  that world by the source of each value and maps the source of the year built. It
+  writes that world for R2D with integer ids, the asset type `building` and the
+  class `RES3` in place of `RES3A` to `RES3F`.
 
 ### Changed
 - **Python 3.9 is no longer supported.** BRAILS++ requires Python 3.10, 3.11 or 3.12.
