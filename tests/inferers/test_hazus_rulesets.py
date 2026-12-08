@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
+    WEST_COAST,
     get_hazus_general_type_membership,
     get_hazus_height_classes_by_type,
     get_hazus_occ_type_mapping,
@@ -47,7 +48,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_sampling_height_bands,
     get_hazus_state_region_mapping,
     get_hazus_story_count,
-    get_hazus_west_coast_within_type_splits,
+    get_hazus_within_type_splits,
 )
 
 if TYPE_CHECKING:
@@ -265,30 +266,31 @@ def test_type_lists_stay_within_the_structure_types() -> None:
 
 
 # ---------------------------------------------------------------------
-# get_hazus_west_coast_within_type_splits
+# get_hazus_within_type_splits
+
+REGIONS = (WEST_COAST, 'Mid-West', 'East Coast')
 
 
-def _split_cells() -> Iterator[tuple[str, str, str, dict]]:
-    """Yield (occupancy class, story band, era, split) for every split."""
-    for occupancy, bands in get_hazus_west_coast_within_type_splits().items():
+def _split_cells(region: str = WEST_COAST) -> Iterator[tuple[str, str, str, dict]]:
+    """Yield (occupancy class, story band, era, split) for each split of a region."""
+    for occupancy, bands in get_hazus_within_type_splits()[region].items():
         for band, eras in bands.items():
             for era, split in eras.items():
                 yield occupancy, band, era, split
 
 
-def test_within_type_splits_cover_only_building_types_without_weight() -> None:
+@pytest.mark.parametrize('region', REGIONS)
+def test_within_type_splits_cover_only_building_types_without_weight(
+    region: str,
+) -> None:
     """A building type with a split outside RES1 has no weight in its printed row."""
     type_lists, type_weights = get_hazus_occ_type_mapping()
     membership = get_hazus_general_type_membership()
-    for occupancy, band, era, split in _split_cells():
+    for occupancy, band, era, split in _split_cells(region):
         if occupancy == 'RES1':
             continue
-        row = dict(
-            zip(
-                type_lists['West Coast'][band],
-                type_weights['West Coast'][occupancy][band][era],
-            )
-        )
+        cell = type_weights[region][occupancy][band]
+        row = dict(zip(type_lists[region][band], cell[era] if era else cell))
         assert row, (occupancy, band, era)
         assert set(split) <= set(row)
         for members in membership.values():
@@ -319,7 +321,7 @@ def test_res1_splits_concrete_to_c2_in_every_era() -> None:
     """The RES1 split gives C2 100 in each era, where California gives C2 none."""
     type_lists, type_weights = get_hazus_occ_type_mapping()
     position = type_lists['West Coast']['RES1'].index('C2')
-    splits = get_hazus_west_coast_within_type_splits()['RES1']
+    splits = get_hazus_within_type_splits()[WEST_COAST]['RES1']
     assert splits == {
         '': {era: {'C2': 100} for era in ('pre_1950', '1950_to_1970', 'post_1970')}
     }
@@ -338,7 +340,7 @@ def test_the_within_type_splits_number_36() -> None:
     }
     assert len(held) == 36
     assert ('GOV2', 'low_rise', '1950_to_1970', 'S') not in held
-    splits = get_hazus_west_coast_within_type_splits()
+    splits = get_hazus_within_type_splits()[WEST_COAST]
     mid_rise = splits['IND4']['mid_rise']['1950_to_1970']
     assert {name: mid_rise[name] for name in ('S1', 'S2', 'S4', 'S5')} == {
         'S1': 36,
@@ -354,6 +356,76 @@ def test_the_within_type_splits_number_36() -> None:
     assert splits['RES6']['low_rise']['post_1970']['S4'] == 50
     for era in ('pre_1950', '1950_to_1970', 'post_1970'):
         assert splits['EDU2']['high_rise'][era] == {'RM2': 100}
+
+
+@pytest.mark.parametrize(('region', 'count'), [('Mid-West', 21), ('East Coast', 2)])
+def test_the_one_era_regions_hold_their_splits_under_one_era(
+    region: str, count: int
+) -> None:
+    """The Mid-West holds 21 splits and the East Coast 2, under the era ``''``."""
+    membership = get_hazus_general_type_membership()
+    held = {
+        (occupancy, band, building_type)
+        for occupancy, band, era, split in _split_cells(region)
+        if era == ''
+        for building_type, members in membership.items()
+        if set(members) & set(split)
+    }
+    assert len(held) == count
+    assert len(list(_split_cells(region))) == len({cell[:2] for cell in held})
+    assert {cell for cell in held if cell[0] == 'RES1'} == (
+        {('RES1', '', 'C'), ('RES1', '', 'M')}
+        if region == 'Mid-West'
+        else {('RES1', '', 'C')}
+    )
+
+
+def test_spot_values_of_the_mid_west_and_east_coast_splits() -> None:
+    """Spot values of Tables A-11 to A-14 of the 7.0 edition."""
+    splits = get_hazus_within_type_splits()
+    mid_west, east_coast = splits['Mid-West'], splits['East Coast']
+    for occupancy in ('RES3', 'RES4', 'RES5', 'RES6'):
+        low_rise = mid_west[occupancy]['low_rise']['']
+        assert {name: low_rise[name] for name in ('S1', 'S2', 'S3', 'S4', 'S5')} == {
+            'S1': 7,
+            'S2': 13,
+            'S3': 37,
+            'S4': 20,
+            'S5': 23,
+        }
+    assert mid_west['RES6']['low_rise']['']['PC1'] == 49
+    assert 'C1' not in mid_west['RES5']['low_rise']['']
+    assert mid_west['COM10']['mid_rise'][''] == {'RM1': 0, 'RM2': 20, 'URM': 80}
+    assert mid_west['RES5']['high_rise'][''] == {
+        'S1': 15,
+        'S2': 65,
+        'S4': 20,
+        'S5': 0,
+        'RM2': 100,
+    }
+    assert east_coast['COM10'] == {'low_rise': {'': {'W1': 0, 'W2': 100}}}
+
+
+@pytest.mark.parametrize('region', ['Mid-West', 'East Coast'])
+def test_a_one_era_res1_split_serves_every_state_without_the_building_type(
+    region: str,
+) -> None:
+    """C2 100 for concrete, and URM 100 for masonry where Texas gives URM none."""
+    type_lists, type_weights = get_hazus_occ_type_mapping()
+    types = type_lists[region]['RES1']
+    split = get_hazus_within_type_splits()[region]['RES1']['']['']
+    without = {
+        name: sorted(
+            state
+            for state, row in type_weights[region]['RES1'].items()
+            if row[types.index(name)] == 0
+        )
+        for name in ('C2', 'URM')
+    }
+    assert types == ['W1', 'C2', 'URM']
+    assert split == ({'C2': 100, 'URM': 100} if without['URM'] else {'C2': 100})
+    assert without['URM'] == (['Texas'] if region == 'Mid-West' else [])
+    assert len(without['C2']) == (16 if region == 'Mid-West' else 14)
 
 
 # ---------------------------------------------------------------------

@@ -60,7 +60,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_state_region_mapping,
     get_hazus_story_count,
     get_hazus_unreinforced_design_levels,
-    get_hazus_west_coast_within_type_splits,
+    get_hazus_within_type_splits,
     get_hazus_year_classes,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
@@ -203,12 +203,12 @@ class HazusEQStructureTypeInferer(InferenceEngine):
     Two restrictions narrow that cell before the draw. An observed general building
     type keeps only the Hazus types belonging to it, and a design level outside the
     region's legality set removes S5, C3 and URM. What remains is renormalized, so a
-    cell reduced to one type draws that type with certainty. Where a West Coast cell
-    gives the asset's building type no weight, the draw takes the within-type split
-    of ``get_hazus_west_coast_within_type_splits``, whether or not the asset is named
-    in ``trusted_building_type_assets``. An asset named there can draw from
-    ``STRUCTURE_TYPE_FALLBACKS`` or ``FALLBACK_STORY_BANDS`` where neither gives its
-    building type weight.
+    cell reduced to one type draws that type with certainty. Where a cell gives the
+    asset's building type no weight, the draw takes the within-type split that
+    ``get_hazus_within_type_splits`` holds for the cell in its region, whether or
+    not the asset is named in ``trusted_building_type_assets``. An asset named
+    there can draw from ``STRUCTURE_TYPE_FALLBACKS`` or ``FALLBACK_STORY_BANDS``
+    where neither gives its building type weight.
 
     Where the cell comes out empty, ``check`` reports which features would each, on
     their own, give the asset something to draw. It does not rank them: which of them
@@ -347,11 +347,7 @@ class HazusEQStructureTypeInferer(InferenceEngine):
         if self.complete_tables:
             self._completed_weights = get_completed_weights(self.region)
             self._fill_routes = get_fill_routes(self.region)
-        self._within_type_splits = (
-            get_hazus_west_coast_within_type_splits()
-            if self.region == WEST_COAST
-            else {}
-        )
+        self._within_type_splits = get_hazus_within_type_splits()[self.region]
         self.trusted_building_type_assets = frozenset(trusted_building_type_assets)
 
     def _legality_set(self, override: tuple[str, ...] | None) -> tuple:
@@ -829,8 +825,8 @@ class HazusEQStructureTypeInferer(InferenceEngine):
             tuple[tuple, tuple]:
                 Structure types and their weights, both empty where the frame selects
                 no row at all. Where the row gives the asset's building type no
-                weight, the weights come from the within-type splits of the West
-                Coast tables, and a frame with ``fallback`` set can take them from
+                weight, the weights come from the within-type splits of the
+                region's tables, and a frame with ``fallback`` set can take them from
                 ``STRUCTURE_TYPE_FALLBACKS`` or from the cell of the story band that
                 ``FALLBACK_STORY_BANDS`` names.
         """

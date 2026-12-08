@@ -61,11 +61,11 @@ mid-rise band. `get_fill_routes` states the rule in full.
 
 ## Within-type splits
 
-Where a printed West Coast row of the 6.0 weights gives a building type no weight,
+Where a printed row of the 6.0 weights gives a building type no weight,
 7.0 can still print how that building type divides among its structure types, because
 it prints each row within each building type: a within-type split.
-`get_hazus_west_coast_within_type_splits` holds these splits, read from the West
-Coast tables of 7.0. The structure type inferer draws from a within-type split for an
+`get_hazus_within_type_splits` holds these splits, read from the tables of 7.0 for
+each region group. The structure type inferer draws from a within-type split for an
 asset whose building type is known, whether or not the asset is named in
 `trusted_building_type_assets`. The splits change no 6.0 weight. Where the row gives
 the building type weight, the draw renormalizes the row within the building type, and
@@ -75,8 +75,8 @@ building type's weight on `URM`, `C3` or `S5` alone, no split is taken, even whe
 that bars them leaves the asset without a structure type. No cell of the completed
 tables has a split, since no edition prints a row for it.
 
-`get_hazus_west_coast_within_type_splits` holds 36 such splits, in 31 cells of
-occupancy class, story band and era. In 15 of them the building type is masonry at
+`get_hazus_within_type_splits` holds 36 such splits for the West Coast, in 31 cells
+of occupancy class, story band and era. In 15 of them the building type is masonry at
 high-rise, where `RM2` is the table's only masonry column and is printed 100, so a
 masonry building at high-rise in these cells always draws `RM2`. In 3, one per era,
 the building type is concrete on `RES1`, whose tables have no story band. Tables A-18
@@ -100,10 +100,14 @@ concrete that Tables A-18 and A-19 print for the later eras: `C2` is the only
 concrete structure type on the `RES1` type list in every era, so a split within C can
 only be `C2` 100.
 
-For `RES1`, BRAILS holds the split of concrete alone, and the other building types
-without weight on `RES1` draw only as the section "Building types without weight on
-RES1" states. BRAILS takes no split from the Mid-West and East Coast tables, which
-7.0 prints in the same form, so no split adds to the 6.0 weights there.
+For `RES1` on the West Coast, BRAILS holds the split of concrete alone, and the
+other building types without weight on `RES1` draw only as the section "Building
+types without weight on RES1" states, so a masonry `RES1` in Alaska, whose row gives
+masonry no weight, has no structure type. From the Mid-West and East Coast tables,
+which 7.0 prints in the same form, BRAILS takes 21 and 2 splits by the rule above.
+Two of the Mid-West ones and one of the East Coast ones are for `RES1`: concrete as
+`C2` 100 in both regions, and in the Mid-West also masonry as `URM` 100, which serves
+Texas, whose `RES1` row gives `URM` no weight.
 
 ## Scope
 
@@ -145,10 +149,11 @@ The rule on unreinforced types applies as it does to a printed row: at a design 
 that does not admit `S5` (Pre-Code alone admits it on the West Coast, unless
 `unreinforced_design_levels` gives another set), an asset of building type S draws
 `S3` alone. The `RES1` type lists of the Mid-West and East Coast tables hold no steel
-structure type, so an asset of building type S there stays infeasible. BRAILS takes
-no split from those tables and holds no fallback for C, so a concrete `RES1` there
-whose row gives `C2` no weight stays infeasible too, whether or not it is named in
-`trusted_building_type_assets`. An asset not named in `trusted_building_type_assets`,
+structure type, so an asset of building type S there stays infeasible. A concrete
+`RES1` there whose row gives `C2` no weight draws `C2` from the split of its region.
+A masonry `RES1` there draws `URM` at Pre-Code and Low-Code, from its row or, in
+Texas, from the split, and above Low-Code it has no structure type.
+An asset not named in `trusted_building_type_assets`,
 and every other pair of occupancy class and building type to which neither the cell
 nor a within-type split gives weight, stays infeasible. The one exception is a wood
 asset at mid-rise named in `trusted_building_type_assets` (the section "Wood at
@@ -172,7 +177,11 @@ Where the tables print no row for the mid-rise cell, the asset draws only under
 
 No fallback is taken for an occupancy class and story band in `IMPLAUSIBLE_PAIRS`,
 which holds `RES2` and `AGR1` above low-rise and eight occupancy classes at
-high-rise, so an `AGR1` of wood at mid-rise stays infeasible. A wood `RES2` or
-`COM10` stays infeasible at every story count: their low-rise rows give wood no
-weight in every region, and 7.0 prints zero on both wood columns, so no split exists
-either. Wood at high-rise takes no fallback.
+high-rise, so an `AGR1` of wood at mid-rise stays infeasible. A wood `RES2`, and a
+wood `COM10` on the West Coast, stays infeasible at every story count: their low-rise
+rows give wood no weight in every region, and 7.0 prints zero on both wood columns
+of those rows, so no split exists either.
+In the Mid-West and East Coast, 7.0 prints `W2` 100 within wood for `COM10` at
+low-rise, so a wood `COM10` there draws `W2` at low-rise, and at mid-rise where it
+is named in `trusted_building_type_assets`.
+Wood at high-rise takes no fallback.

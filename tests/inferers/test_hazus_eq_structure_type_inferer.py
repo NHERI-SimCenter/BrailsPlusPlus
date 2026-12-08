@@ -60,7 +60,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     get_hazus_general_type_membership,
     get_hazus_occ_type_mapping,
     get_hazus_unreinforced_design_levels,
-    get_hazus_west_coast_within_type_splits,
+    get_hazus_within_type_splits,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     get_completed_weights,
@@ -1183,33 +1183,75 @@ def test_masonry_at_high_rise_draws_rm2_where_the_row_gives_masonry_none(
     assert _inferer().draw(inventory)['a'] == 'RM2'
 
 
+# For each region, a state, the least count of checked selections, and a masonry
+# split put where the row gives masonry weight on URM alone, which Moderate-Code
+# bars. The Mid-West and East Coast ones are what Tables A-11 and A-15 of the 7.0
+# edition print for RES6 at low-rise and COM10 at mid-rise.
+SPLIT_READ_CASES = {
+    WEST_COAST: (
+        'California',
+        300,
+        ('COM8', 'mid_rise', 'pre_1950'),
+        {'RM1': 100, 'RM2': 0, 'URM': 0},
+    ),
+    'Mid-West': (
+        'Iowa',
+        200,
+        ('RES6', 'low_rise', ''),
+        {'RM1': 10, 'RM2': 0, 'URM': 90},
+    ),
+    'East Coast': (
+        'Pennsylvania',
+        200,
+        ('COM10', 'mid_rise', ''),
+        {'RM1': 0, 'RM2': 10, 'URM': 90},
+    ),
+}
+
+
+@pytest.mark.parametrize('region', SPLIT_READ_CASES)
 @pytest.mark.parametrize('design_level', ['Pre-Code', 'Moderate-Code'])
 def test_a_split_is_read_only_where_the_row_gives_the_building_type_no_weight(
-    design_level: str, monkeypatch: pytest.MonkeyPatch
+    design_level: str, region: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A split is read only where the row gives the building type no weight."""
     # A masonry split where the row puts masonry on URM alone, which Moderate-Code
     # bars: the row gives masonry weight, so the split is not read.
+    state, least_checked, (occupancy_put, band_put, era_put), masonry = (
+        SPLIT_READ_CASES[region]
+    )
+    # the masonry split is added to the splits held, which all stay
+    region_splits = get_hazus_within_type_splits()[region]
+    bands_held = region_splits.get(occupancy_put, {})
+    eras_held = bands_held.get(band_put, {})
     splits = {
-        **get_hazus_west_coast_within_type_splits(),
-        'COM8': {'mid_rise': {'pre_1950': {'RM1': 100, 'RM2': 0, 'URM': 0}}},
+        **region_splits,
+        occupancy_put: {
+            **bands_held,
+            band_put: {
+                **eras_held,
+                era_put: {**eras_held.get(era_put, {}), **masonry},
+            },
+        },
     }
     monkeypatch.setattr(
         hazus_eq_structure_type_inferer,
-        'get_hazus_west_coast_within_type_splits',
-        lambda: splits,
+        'get_hazus_within_type_splits',
+        lambda: {region: splits},
     )
-    inferer = _inferer()
+    inferer = _inferer(state=state)
     type_lists, type_weights = get_hazus_occ_type_mapping()
     barred = () if design_level == 'Pre-Code' else UNREINFORCED_MASONRY_TYPES
     building_types = {None: None, **get_hazus_general_type_membership()}
     checked = 0
-    for occupancy, bands in type_weights['West Coast'].items():
+    for occupancy, bands in type_weights[region].items():
         if occupancy == 'RES1':
             continue
         for band, eras in bands.items():
-            types = type_lists['West Coast'][band]
-            for era, row in eras.items():
+            types = type_lists[region][band]
+            # a table of one era holds its row under the era ''
+            rows = eras if region == WEST_COAST else {'': eras}
+            for era, row in rows.items():
                 if not row:
                     continue
                 split = splits.get(occupancy, {}).get(band, {}).get(era, {})
@@ -1232,7 +1274,7 @@ def test_a_split_is_read_only_where_the_row_gives_the_building_type_no_weight(
                     features = {
                         'OccupancyClass': occupancy,
                         'NumberOfStories': STORIES_BY_BAND[band],
-                        'YearBuilt': YEAR_BY_ERA[era],
+                        'YearBuilt': YEAR_BY_ERA.get(era, 1990),
                         'DesignLevel': design_level,
                     }
                     if building_type is not None:
@@ -1243,7 +1285,7 @@ def test_a_split_is_read_only_where_the_row_gives_the_building_type_no_weight(
                         checked += 1
                     else:
                         assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
-    assert checked > 300
+    assert checked > least_checked
 
 
 def test_a_within_type_split_loses_the_unreinforced_types_above_pre_code(
@@ -1259,8 +1301,8 @@ def test_a_within_type_split_loses_the_unreinforced_types_above_pre_code(
     }
     monkeypatch.setattr(
         hazus_eq_structure_type_inferer,
-        'get_hazus_west_coast_within_type_splits',
-        lambda: splits,
+        'get_hazus_within_type_splits',
+        lambda: {WEST_COAST: splits},
     )
     features = {
         'OccupancyClass': 'RES2',
@@ -1348,13 +1390,39 @@ def test_a_concrete_res1_keeps_the_weight_its_row_gives_c2() -> None:
         assert (verdict.types, verdict.weights) == (('C2',), (float(weight),))
 
 
-@pytest.mark.parametrize('state', ['Texas', 'Pennsylvania'])
-def test_outside_the_west_coast_a_concrete_res1_stays_infeasible(state: str) -> None:
-    """In Texas and Pennsylvania a RES1 with C is infeasible, named or not."""
+@pytest.mark.parametrize('trusted', [False, True], ids=['unnamed', 'named'])
+@pytest.mark.parametrize(
+    ('state', 'region'), [('Texas', 'Mid-West'), ('Pennsylvania', 'East Coast')]
+)
+def test_outside_the_west_coast_a_concrete_res1_draws_c2_from_its_split(
+    state: str,
+    region: str,
+    trusted: bool,  # noqa: FBT001
+) -> None:
+    """In Texas and Pennsylvania, whose rows give C2 none, a RES1 with C draws C2."""
+    type_lists, type_weights = get_hazus_occ_type_mapping()
+    position = type_lists[region]['RES1'].index('C2')
+    assert type_weights[region]['RES1'][state][position] == 0
     inferer = _inferer(state=state)
-    unnamed = inferer._resolve(dict(CONCRETE_RES1), set())
-    named = inferer._resolve(dict(CONCRETE_RES1), set(), fallback=True)
-    assert unnamed.diagnosis == named.diagnosis == DIAGNOSIS_INFEASIBLE
+    for design_level in ('Pre-Code', *LATER_LEVELS):
+        features = dict(CONCRETE_RES1, DesignLevel=design_level)
+        verdict = inferer._resolve(features, set(), fallback=trusted)
+        assert (verdict.types, verdict.weights) == (('C2',), (100.0,))
+
+
+@pytest.mark.parametrize(
+    ('design_level', 'drawn'),
+    [('Pre-Code', ('URM',)), ('Low-Code', ('URM',)), ('Moderate-Code', ())],
+)
+def test_a_masonry_res1_in_texas_draws_urm_where_the_design_level_admits_it(
+    design_level: str, drawn: tuple
+) -> None:
+    """A masonry RES1 in Texas draws URM at Pre-Code and Low-Code, nothing later."""
+    features = dict(HOME, BuildingType='M', DesignLevel=design_level)
+    verdict = _inferer(state='Texas')._resolve(features, set())
+    assert verdict.types == drawn
+    if not drawn:
+        assert verdict.diagnosis == DIAGNOSIS_INFEASIBLE
 
 
 def test_an_untrusted_steel_res1_stays_infeasible(

@@ -50,7 +50,7 @@ from brails.inferers.hazus_inferer_earthquake.hazus_rulesets import (
     UNREINFORCED_MASONRY_TYPES,
     WEST_COAST,
     get_hazus_occ_type_mapping,
-    get_hazus_west_coast_within_type_splits,
+    get_hazus_within_type_splits,
 )
 from brails.inferers.hazus_inferer_earthquake.hazus_table_completion import (
     HALF_MASS,
@@ -441,7 +441,7 @@ def test_the_west_coast_completion_equals_the_stored_values() -> None:
     assert routes == WEST_COAST_STORED['fill_routes']
     assert rows == WEST_COAST_STORED['filled_rows']
     assert (
-        get_hazus_west_coast_within_type_splits()
+        get_hazus_within_type_splits()[WEST_COAST]
         == WEST_COAST_STORED['within_type_splits']
     )
 

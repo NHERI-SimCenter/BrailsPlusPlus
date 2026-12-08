@@ -181,13 +181,17 @@ compiler runs. The README beside each module describes that module in full.
   print 71 West Coast mid-rise and high-rise cells, and `complete_tables=True` fills
   them. Where a printed West Coast row gives a building type no weight,
   `HazusEQStructureTypeInferer` draws from the within-type split of that building
-  type, where `get_hazus_west_coast_within_type_splits` holds one, whatever the
+  type, where `get_hazus_within_type_splits` holds one, whatever the
   source of the building type. A compilation without a local inventory therefore
   draws from these splits for the building types that NSI gives. The getter holds 36
-  within-type splits from the West Coast tables of the 7.0 edition. Three of them are
+  within-type splits from the West Coast tables of the 7.0 edition, 21 from the
+  Mid-West tables and 2 from the East Coast tables. Three of the West Coast ones are
   for `RES1`, on which the building type C (concrete) divides as `C2` at 100 percent
   in each era. A West Coast `RES1` of building type C draws `C2` whatever the source
-  of its building type, NSI included. Two West Coast tables of the 7.0 edition are
+  of its building type, NSI included, and so does a concrete `RES1` in the 16
+  Mid-West and 14 East Coast states whose row gives `C2` none. A masonry `RES1` in
+  Texas, whose row gives `URM` none, draws `URM` at Pre-Code and Low-Code.
+  Two West Coast tables of the 7.0 edition are
   misprinted, that of `RES1` before 1950 and that of low-rise for 1950 to 1970. The
   getter therefore holds the split of the later eras for `RES1` before 1950, and none
   for steel on `GOV2` at low-rise for 1950 to 1970. `yields_structure_type` says

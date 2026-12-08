@@ -50,7 +50,7 @@ README beside this module states which editions of the manual the tables come fr
       get_hazus_height_classes_by_type
       get_hazus_unreinforced_design_levels
       get_hazus_general_type_membership
-      get_hazus_west_coast_within_type_splits
+      get_hazus_within_type_splits
       get_hazus_base_replacement_cost
       get_hazus_region_to_garage
       get_hazus_income_to_const_class
@@ -1634,30 +1634,35 @@ def get_hazus_general_type_membership() -> dict[str, list[str]]:
     }
 
 
-def get_hazus_west_coast_within_type_splits() -> dict[
-    str, dict[str, dict[str, dict]]
+def get_hazus_within_type_splits() -> dict[
+    str, dict[str, dict[str, dict[str, dict]]]
 ]:
     """
-    Return the within-type splits of the West Coast tables.
+    Return the within-type splits of the Appendix A tables of each region group.
 
     The 6.0 rows of :func:`get_hazus_occ_type_mapping` give some building types no
-    weight in a printed West Coast cell, where the 7.0 edition still prints how the
-    building type divides among its structure types. These within-type splits are
-    transcribed from Tables A-2 to A-10, A-18 and A-19 of the 7.0 edition, Appendix
-    A. The RES1 split before 1950, where Table A-17 is misprinted, repeats the later
-    ones. None is held for a building type that the 6.0 row gives weight, except for
-    RES1, whose rows differ by state: its split of C serves the states whose row
-    gives C none. The section "Within-type splits" of the README beside this module
-    states which are taken.
+    weight in a printed cell, where the 7.0 edition still prints how the building
+    type divides among its structure types. These within-type splits are
+    transcribed from Appendix A of the 7.0 edition: Tables A-2 to A-10, A-18 and A-19
+    for the West Coast, A-11 to A-13 and A-20 for the Mid-West, and A-14 to A-16 and
+    A-21 for the East Coast. The West Coast RES1 split before 1950, where Table A-17
+    is misprinted, repeats the later ones. None is held for a building type that the
+    6.0 row gives weight, except for RES1, whose rows differ by state: its split of
+    a building type serves the states whose row gives that building type none, C in
+    every region and M in the Mid-West, where the row of Texas gives M none. The
+    section "Within-type splits" of the README beside this module states which are
+    taken.
 
     Returns:
-        dict[str, dict[str, dict[str, dict]]]:
-            Occupancy class to story band to era to the printed percentages of the
-            structure types of each building type that has a split, which sum to 100
-            within that building type. RES1, whose tables have no story band, is
-            held under the story band ``''``.
+        dict[str, dict[str, dict[str, dict[str, dict]]]]:
+            Region group to occupancy class to story band to era to the printed
+            percentages of the structure types of each building type that has a
+            split, which sum to 100 within that building type. RES1, whose tables
+            have no story band, is held under the story band ``''``, and the rows of
+            the Mid-West and East Coast tables, which have one era, under the era
+            ``''``.
     """
-    return {
+    west_coast = {
         'RES1': {
             '': {
                 'pre_1950': {'C2': 100},
@@ -1803,6 +1808,128 @@ def get_hazus_west_coast_within_type_splits() -> dict[
                 '1950_to_1970': {'S1': 100, 'S2': 0, 'S4': 0, 'S5': 0},
             },
         },
+    }
+    mid_west = {
+        'RES1': {
+            '': {
+                '': {'C2': 100, 'URM': 100},
+            },
+        },
+        'RES3': {
+            'low_rise': {
+                '': {
+                    'S1': 7,
+                    'S2': 13,
+                    'S3': 37,
+                    'S4': 20,
+                    'S5': 23,
+                    'C1': 9,
+                    'C2': 29,
+                    'C3': 4,
+                    'PC1': 49,
+                    'PC2': 9,
+                },
+            },
+        },
+        'RES4': {
+            'low_rise': {
+                '': {
+                    'S1': 7,
+                    'S2': 13,
+                    'S3': 37,
+                    'S4': 20,
+                    'S5': 23,
+                    'C1': 9,
+                    'C2': 29,
+                    'C3': 4,
+                    'PC1': 49,
+                    'PC2': 9,
+                },
+            },
+        },
+        'RES5': {
+            'low_rise': {
+                '': {'S1': 7, 'S2': 13, 'S3': 37, 'S4': 20, 'S5': 23},
+            },
+            'mid_rise': {
+                '': {
+                    'S1': 0,
+                    'S2': 50,
+                    'S4': 35,
+                    'S5': 15,
+                    'RM1': 0,
+                    'RM2': 10,
+                    'URM': 90,
+                },
+            },
+            'high_rise': {
+                '': {'S1': 15, 'S2': 65, 'S4': 20, 'S5': 0, 'RM2': 100},
+            },
+        },
+        'RES6': {
+            'low_rise': {
+                '': {
+                    'S1': 7,
+                    'S2': 13,
+                    'S3': 37,
+                    'S4': 20,
+                    'S5': 23,
+                    'C1': 9,
+                    'C2': 29,
+                    'C3': 4,
+                    'PC1': 49,
+                    'PC2': 9,
+                },
+            },
+        },
+        'COM6': {
+            'low_rise': {
+                '': {'W1': 0, 'W2': 100},
+            },
+        },
+        'COM9': {
+            'low_rise': {
+                '': {'W1': 0, 'W2': 100},
+            },
+        },
+        'COM10': {
+            'low_rise': {
+                '': {'W1': 0, 'W2': 100, 'RM1': 10, 'RM2': 0, 'URM': 90},
+            },
+            'mid_rise': {
+                '': {'RM1': 0, 'RM2': 20, 'URM': 80},
+            },
+            'high_rise': {
+                '': {'RM2': 100},
+            },
+        },
+        'IND1': {
+            'low_rise': {
+                '': {'W1': 0, 'W2': 100},
+            },
+        },
+        'IND4': {
+            'low_rise': {
+                '': {'W1': 0, 'W2': 100},
+            },
+        },
+    }
+    east_coast = {
+        'RES1': {
+            '': {
+                '': {'C2': 100},
+            },
+        },
+        'COM10': {
+            'low_rise': {
+                '': {'W1': 0, 'W2': 100},
+            },
+        },
+    }
+    return {
+        WEST_COAST: west_coast,
+        'Mid-West': mid_west,
+        'East Coast': east_coast,
     }
 
 
