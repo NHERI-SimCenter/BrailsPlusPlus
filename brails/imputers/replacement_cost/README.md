@@ -66,7 +66,7 @@ applies no adjustment to a rate.
 `NSIFootprintJoin`, which also gives `GrossArea`. The join returns the value one NSI
 record of a footprint states and the sum over several records in two inventories, and
 `AssetInventory.merge` codes them `N` and `R` when they are merged under the labels
-`nsi` and `derived`. `brails/scrapers/nsi_parser/README.rst` defines the NSI fields
+`nsi` and `derived`. `brails/scrapers/nsi_parser/README.md` defines the NSI fields
 the two features are read from, in "The fields and the features they become", and
 states, in its section on NSI's footprint, how the `GrossArea` NSI states compares
 with the area of NSI's own footprint times NSI's story count. A local inventory can
@@ -163,7 +163,7 @@ same.
 
 The same-class neighbor draw serves every building that has no own rate and no donor
 with one. The measurements below are of records of the NSI 2026 Base. A record's rate
-is the value that `brails/scrapers/nsi_parser/README.rst` calls NSI's full
+is the value that `brails/scrapers/nsi_parser/README.md` calls NSI's full
 replacement value, over its `GrossArea`. Within one county, NSI's rate varies with
 location only for single-family homes, through the adjustment NSI makes for the
 income of the Census tract. Across the 210 San Francisco tracts that hold a
@@ -201,7 +201,7 @@ the imputer's default weights of 1 and 1.
 
 The occupancy class filter also pools NSI's single-family subtypes, since the
 occupancy class `NSIFootprintJoin` gives a footprint carries no subtype
-(`brails/scrapers/nsi_parser/README.rst`, "The fields and the features they become").
+(`brails/scrapers/nsi_parser/README.md`, "The fields and the features they become").
 In San Francisco the median rate for `RES1-1SNB` is 316 dollars per square foot and
 for `RES1-1SWB` 381. A candidate whose occupancy class was itself imputed or drawn is
 left out of the draw (`NEIGHBOR_CLASS_CODES`).

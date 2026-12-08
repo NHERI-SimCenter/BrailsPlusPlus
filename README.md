@@ -49,10 +49,10 @@ and the file it writes. Each main step of the compiler has a page of its own, wh
 states what the step does, how, and where its packaged values come from, including
 the benchmarks against which some of them were calibrated:
 
-- Scrapers: [Overture Maps](brails/scrapers/overture_maps_scraper/README.rst),
-  [National Structure Inventory](brails/scrapers/nsi_parser/README.rst),
-  [American Community Survey tables](brails/scrapers/us_census_scrapers/README.rst),
-  [mobile-home parks](brails/scrapers/mobile_home_park_scraper/README.rst).
+- Scrapers: [Overture Maps](brails/scrapers/overture_maps_scraper/README.md),
+  [National Structure Inventory](brails/scrapers/nsi_parser/README.md),
+  [American Community Survey tables](brails/scrapers/us_census_scrapers/README.md),
+  [mobile-home parks](brails/scrapers/mobile_home_park_scraper/README.md).
 - Aggregators: [stacked-footprint merge](brails/aggregators/stacked_footprints/README.md).
 - Inferers: [overview](brails/inferers/README.md),
   [stories from footprint height](brails/inferers/stories_from_height_inferer/README.md),

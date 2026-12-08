@@ -112,11 +112,11 @@ brails = [
     "inferers/hazus_inferer_earthquake/README.md",
     "compilers/README.md",
     "compilers/hazus_earthquake/README.md",
-    "scrapers/overture_maps_scraper/README.rst",
-    "scrapers/nsi_parser/README.rst",
+    "scrapers/overture_maps_scraper/README.md",
+    "scrapers/nsi_parser/README.md",
     "aggregators/points_to_polygons/README.md",
-    "scrapers/mobile_home_park_scraper/README.rst",
-    "scrapers/us_census_scrapers/README.rst",
+    "scrapers/mobile_home_park_scraper/README.md",
+    "scrapers/us_census_scrapers/README.md",
     "types/housing_unit_inventory_schema.json"
     
 ]
