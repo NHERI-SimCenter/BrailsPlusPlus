@@ -116,7 +116,7 @@ compiler runs. The README beside each module describes that module in full.
   makes no dwelling stays in the inventory as a building of a lodging or
   nonresidential occupancy class, which it takes from a donor. Many of those under
   1,000 sq ft are garages and sheds, which the plan area alone cannot tell apart from
-  other small buildings. In a block group without census counts, s05 draws whether a
+  other small buildings. In a block group without census counts, s4.1 draws whether a
   footprint is a dwelling, in each world.
 - **The unit maximum.** Every compilation, with a local inventory or without one,
   limits the housing units of a building to its capacity, the units its gross area
@@ -211,13 +211,13 @@ compiler runs. The README beside each module describes that module in full.
   local inventory and that holds no structure type, the compiler checks three values
   with `yields_structure_type`: a story count drawn before the unit budget where the
   footprint has its own occupancy class, an occupancy class or story count copied at
-  s05, and a value re-drawn at s07. It refuses a value that leaves no structure type
-  and tries another donor. The check reads the era of a year and a design level that
-  the building holds or that its year gives. A building that no tried donor passes
-  keeps its first draw, or at s07 the values it had, and is excluded where its
-  structure type is drawn, and so is one whose year, given later, selects an era or a
-  design level without a structure type. A compilation without a local building type
-  draws as it would without the check.
+  s4.1, and a value re-drawn at s4.3. It refuses a value that leaves no structure
+  type and tries another donor. The check reads the era of a year and a design level
+  that the building holds or that its year gives. A building that no tried donor
+  passes keeps its first draw, or at s4.3 the values it had, and is excluded where
+  its structure type is drawn, and so is one whose year, given later, selects an era
+  or a design level without a structure type. A compilation without a local building
+  type draws as it would without the check.
 - **Census and footprint inferers.** `ACSUnitBudget` places the ACS B25024 housing
   units of a block group on its footprints. Its `allocate` takes claims (`UnitClaim`,
   also in `brails.inferers`), reached footprints whose unit count the budget sets,
