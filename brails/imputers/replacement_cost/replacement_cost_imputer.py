@@ -114,7 +114,7 @@ RATE_VALUE_CODES = (
 
 # Source codes a candidate's occupancy class may carry in the same-class neighbor
 # draw: local, footprint, NSI or derived, never imputed or drawn. README.md beside
-# this module, "Scope".
+# this module, "The same-class neighbor draw".
 NEIGHBOR_CLASS_CODES = tuple(
     SOURCE_CODES[label] for label in ('local', 'footprint', 'nsi', 'derived')
 )
@@ -133,7 +133,7 @@ OUTCOME_NO_CLASS = 'no_class'
 
 # Source code of a building's value by its outcome: local where the value is kept,
 # derived for the building's own rate, imputed for another building's. An outcome not
-# listed gives no value. README.md beside this module, "Procedure".
+# listed gives no value. README.md beside this module, "Results".
 OUTCOME_VALUE_CODES = MappingProxyType(
     {
         OUTCOME_LOCAL_VALUE: SOURCE_CODES['local'],
@@ -203,7 +203,7 @@ class ReplacementCostImputer(Imputation):
     by the same-class neighbor draw. Every rate is read from the stage, never from a
     value the imputer wrote. A value coded local is kept and gives a rate as a value
     coded NSI does, and every other stated value is replaced. A building without a
-    rate or a gross area gets no value, and the log says why. The section "Procedure"
+    rate or a gross area gets no value, and the log says why. The section "Method"
     of the README beside this module describes the run.
 
     Every constructor argument is stored as an attribute of the same name, read-only
@@ -300,7 +300,7 @@ class ReplacementCostImputer(Imputation):
         self.source_features = source_features
         self.seed = secrets.randbits(64) if seed is None else int(seed)
         # The defaults of the draw's five options: README.md beside this module,
-        # "Scope".
+        # "The same-class neighbor draw".
         self.k = k
         self.cap_m = cap_m
         self.location_scale_m = location_scale_m
