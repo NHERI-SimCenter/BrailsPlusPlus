@@ -322,8 +322,11 @@ compiler runs. The README beside each module describes that module in full.
   and, for a merged footprint, the floor counts of its parts. It gives `None` where
   the plan area or the story count is missing.
 - **Example notebooks** in `examples/hazus_eq_compiler/`.
-  `compile_city_inventory.ipynb` stores the Census API key and compiles Berkeley,
-  California, with `compile_place`. It then writes the result and maps it.
+  `compile_city_inventory.ipynb` stores the Census API key and compiles a hybrid
+  inventory of Berkeley, California, with `compile_place(..., local=...)` and
+  Berkeley's local inventory, or a synthetic one without it. It then writes the
+  result and maps it, and it counts the local values kept and withheld and the
+  buildings of one world by the source of each value.
   `filter_county_file_for_r2d.ipynb` cuts a county file of ten possible worlds to
   Berkeley with `filter_to_region` and takes one world. It writes that world for R2D
   with integer ids, the asset type `building` and the class `RES3` in place of

@@ -84,7 +84,12 @@ Create Regional-Scale Inventories
       :link: https://github.com/NHERI-SimCenter/BrailsPlusPlus/blob/master/examples/hazus_eq_compiler/compile_city_inventory.ipynb
       :text-align: center
 
-      Build the building inventory of a city for a Hazus earthquake assessment from its name and seismic zone, with ten possible worlds, from public data: census boundaries and tables, Overture Maps footprints, the National Structure Inventory and mobile home park locations.
+      Build the hybrid building inventory of a city for a Hazus earthquake assessment
+      from its name, its seismic zone and its local inventory, with ten possible
+      worlds, or a synthetic inventory without a local inventory. Public data give
+      the other inputs: census boundaries and tables, Overture Maps footprints, the
+      National Structure Inventory and mobile home park locations. See which local
+      values the compilation kept and the source of each value.
 
    .. grid-item-card:: Cut a County Inventory to a City for R2D
       :link: https://github.com/NHERI-SimCenter/BrailsPlusPlus/blob/master/examples/hazus_eq_compiler/filter_county_file_for_r2d.ipynb
