@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from brails.types.asset_inventory import AssetInventory
 
 # First year of the open oldest B25034 bin, which the table leaves without one; see
-# the README beside this module, "Defaults and scope".
+# the README beside this module, "The draw".
 OLDEST_YEAR = 1890
 
 # Last year of the open newest B25034 bin: the final survey year of the ACS 2024
@@ -175,8 +175,8 @@ B25127_CELLS = (
 ACS_YEAR_PURPOSE = 'year_built_b25034'
 
 # Pseudo-units of the county-pooled conditional distribution added to each class row
-# of a tract's B25127 counts; see the README beside this module, "Defaults and
-# scope".
+# of a tract's B25127 counts; see the README beside this module, "The size-class
+# rows".
 DEFAULT_SMOOTHING = 20.0
 
 # The raking stops when the largest bin residual, as a share of the block group's
