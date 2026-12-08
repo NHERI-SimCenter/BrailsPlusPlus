@@ -1911,10 +1911,7 @@ a change to the code, not an argument. A pair the re-draw only logs stays
 implausible. The structure type inferer still draws a type for such an
 asset under ``complete_tables=True``. Its tables give a distribution of
 structure types for each cell, a combination of occupancy class, story band
-(none for RES1) and, in the West Coast tables, era. The completed tables fill
-the cells of those pairs that the Hazus manual leaves without a distribution,
-which in the West Coast tables is every cell of every pair except the pre-1950
-cell of ``AGR1`` in the mid-rise band.
+(none for RES1) and, in the West Coast tables, era.
 
 A re-drawn asset keeps its other features, so a RES2 asset re-drawn to another
 occupancy class keeps the year drawn for it as RES2.
