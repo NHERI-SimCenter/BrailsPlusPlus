@@ -5926,11 +5926,14 @@ class HazusEQInventoryCompiler:
         inferer: StoriesFromHeightInferer,
     ) -> _StoryCountsBeforeJoin:
         """
-        Run s2.1, which precedes the NSI join and reads footprint heights.
+        Run ``s2.1_infer_story_counts`` before the NSI join, on footprint heights.
 
         Args:
             sources (_WorldSources):
-                The sources of s1.2, whose merged world 0 the inferers read.
+                The sources as ``s1.2_footprints`` leaves them. The method merges
+                them for world 0, whose values up to ``s2.3_rank_story_counts`` are
+                those of every world. There ``inferer`` reads the footprint heights,
+                and an inferer of the local heights reads the local heights.
             logs (dict[str, pandas.DataFrame]):
                 The logs, which receive ``stories``.
             inferer (StoriesFromHeightInferer):
@@ -6180,7 +6183,10 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s2.3. Read and not changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. Not changed here.
             donors (AssetInventory):
                 The observed donors, those of ``s4.1_imputation``.
             check (Callable[[object, Mapping[str, Any]], bool]):
@@ -6324,7 +6330,10 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s2.3. Read and not changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. Not changed here.
             local_claims (_LocalClaims):
                 The local records as the budget reads them, whose claims are not cut
                 here.
@@ -6481,7 +6490,10 @@ class HazusEQInventoryCompiler:
             sources (_WorldSources):
                 The sources, whose parts of the NSI join hold the join's values.
             merged (AssetInventory):
-                World 0 merged after s2.3. Read and not changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. Not changed here.
             plans (Mapping[str, float]):
                 Each footprint's plan area in square feet.
             floors (Mapping[str, Sequence[tuple[float, float]]]):
@@ -6636,8 +6648,11 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s2.3, which s4.1 reads as well. Read and not
-                changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. Not changed here, since
+                ``s4.1_imputation`` reads it after the budget.
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``, as
                 :func:`_read_occupancy_sources` reads it.
@@ -6874,7 +6889,10 @@ class HazusEQInventoryCompiler:
             budget (ACSUnitBudget):
                 The unit budget, built with the compiler's settings.
             merged (AssetInventory):
-                World 0 merged after s2.3. Read and not changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. Not changed here.
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``.
             drawn (Mapping[str, list[int | None]]):
@@ -6999,7 +7017,10 @@ class HazusEQInventoryCompiler:
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``.
             merged (AssetInventory):
-                World 0 merged after s2.3. Read and not changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. Not changed here.
             read_class (Collection[str]):
                 The claims whose occupancy class the reading of the local records
                 already replaces.
@@ -7138,8 +7159,12 @@ class HazusEQInventoryCompiler:
             gaps (pandas.DataFrame):
                 The budget's log ``budget_gaps``, with the column ``world``.
             merged (AssetInventory):
-                World 0 merged after s2.3, which gives the block group of each
-                footprint inside the boundary. Read and not changed.
+                World 0's inventory as ``s2.3_rank_story_counts`` leaves it: one
+                asset per footprint, each feature from the first source in
+                :data:`PRECEDENCE` with a value for it that is not withheld. Up to
+                that step every world holds the same values. The method reads from it
+                the block group of each footprint inside the boundary, and does not
+                change it.
             boundary_assets (frozenset[str] | None):
                 The footprints inside the boundary, whose block groups the notice of
                 the gaps counts, or ``None`` without a boundary.
@@ -7282,8 +7307,11 @@ class HazusEQInventoryCompiler:
             n_computed (int):
                 The number of worlds computed.
             merged (AssetInventory):
-                World 0 merged after s2.3, as ``s3.3_unit_budget`` read it. Read and
-                not changed.
+                The inventory that ``s3.3_unit_budget`` read, world 0's as
+                ``s2.3_rank_story_counts`` leaves it: one asset per footprint, each
+                feature from the first source in :data:`PRECEDENCE` with a value for
+                it that is not withheld. Up to that step every world holds the same
+                values. Not changed here.
             occupancy_source (Mapping[str, str | None]):
                 The source of each footprint's occupancy class in ``merged``, as
                 ``s3.3_unit_budget`` read it.
@@ -7654,12 +7682,12 @@ class HazusEQInventoryCompiler:
         check: Callable[[object, Mapping[str, Any]], bool],
     ) -> None:
         """
-        Run s4.3 in every world: re-draw implausible pairs of class and stories.
+        Re-draw implausible pairs of occupancy class and story count in every world.
 
-        Each world's re-draw reads that world merged after s4.2, and its donors are
-        the observed donors of the world's realization of the view
-        :data:`STAGE_S4_1_VIEW`. The section "The run" of the README beside this
-        module states the procedure.
+        In ``s4.3_pair_redraw``, each world's re-draw reads that world's inventory,
+        merged from the sources after ``s4.2_residential_year``, and its donors are
+        the observed donors of the view :data:`STAGE_S4_1_VIEW` in that world. The
+        section "The run" of the README beside this module states the procedure.
 
         Args:
             sources (_WorldSources):
@@ -7805,9 +7833,10 @@ class HazusEQInventoryCompiler:
         Give each building its design level, structure type and height class.
 
         This runs in every world and also applies the W1 carve-out. Each world's
-        draws read that world merged after s4.3. A building excluded from the world
-        by an earlier step, which can only be s4.2, takes none. The section "The run"
-        of the README beside this module states the procedure.
+        draws read that world's inventory, merged from the sources after
+        ``s4.3_pair_redraw``. A building excluded from the world by an earlier step,
+        which can only be ``s4.2_residential_year``, takes none. The section "The
+        run" of the README beside this module states the procedure.
 
         Args:
             sources (_WorldSources):
