@@ -1282,7 +1282,8 @@ class ACSUnitBudget:
         """
         Decide each bin's buildings, hold its claims and reserve its dwellings.
 
-        Step 4 of the README beside this module states the rules.
+        The section "Reserving the dwellings" of the README beside this module
+        states the rules.
 
         Args:
             call (_BudgetCall):
@@ -1409,7 +1410,8 @@ class ACSUnitBudget:
         """
         Give the dwellings and the claims their bins and units in every world.
 
-        Step 5 of the README beside this module states the rules.
+        The section "Giving the units in each world" of the README beside this
+        module states the rules.
 
         Args:
             call (_BudgetCall):
