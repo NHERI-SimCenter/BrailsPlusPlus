@@ -54,11 +54,11 @@ the benchmarks against which some of them were calibrated:
   [American Community Survey tables](brails/scrapers/us_census_scrapers/README.rst),
   [mobile-home parks](brails/scrapers/mobile_home_park_scraper/README.rst).
 - Aggregators: [stacked-footprint merge](brails/aggregators/stacked_footprints/README.md).
-- Inferers: [overview](brails/inferers/README.rst),
-  [stories from footprint height](brails/inferers/stories_from_height_inferer/README.rst),
-  [ACS unit budget](brails/inferers/acs_unit_budget/README.rst),
-  [ACS year-built sampler](brails/inferers/acs_year_built_sampler/README.rst),
-  [Hazus earthquake inventory tables](brails/inferers/hazus_inferer_earthquake/README.rst).
+- Inferers: [overview](brails/inferers/README.md),
+  [stories from footprint height](brails/inferers/stories_from_height_inferer/README.md),
+  [ACS unit budget](brails/inferers/acs_unit_budget/README.md),
+  [ACS year-built sampler](brails/inferers/acs_year_built_sampler/README.md),
+  [Hazus earthquake inventory tables](brails/inferers/hazus_inferer_earthquake/README.md).
 - Imputers: [overview](brails/imputers/README.md),
   [observed-donor imputer](brails/imputers/observed_donor_imputer/README.md),
   [replacement cost imputer](brails/imputers/replacement_cost/README.md),

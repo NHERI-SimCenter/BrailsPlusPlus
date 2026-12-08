@@ -96,7 +96,7 @@ if TYPE_CHECKING:
 PURPOSE_UNIT_BUDGET = 'unit_budget'
 
 # The B25024 size bins, by label, with the table lines each sums. The table
-# and the Hazus occupancy classes the bins take: README.rst beside this module, "The
+# and the Hazus occupancy classes the bins take: README.md beside this module, "The
 # census table and the occupancy classes".
 B25024_BINS = {
     '1': ('002', '003'),
@@ -1301,7 +1301,7 @@ class ACSUnitBudget:
                 of each claim no bin holds, all the same in every world.
         """
         labels = list(B25024_BINS)
-        # The midpoints of the Hazus occupancy classes: README.rst beside this
+        # The midpoints of the Hazus occupancy classes: README.md beside this
         # module, "The census table and the occupancy classes".
         needed = [residual[b] / UNIT_MIDPOINTS[BIN_CLASSES[b]] for b in labels]
         # half up, not round()'s half to even

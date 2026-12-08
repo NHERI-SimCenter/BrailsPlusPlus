@@ -334,7 +334,7 @@ class StoriesFromHeightInferer(InferenceEngine):
         if scaled is None:
             return diagnosis, detail, None
         scale, maximum, name = scaled
-        # The provenance of the scales: README.rst beside this module, "The packaged
+        # The provenance of the scales: README.md beside this module, "The packaged
         # scales".
         count = max(1, math.floor(height * self._meters_per_unit / scale + 0.5))
         if maximum is not None and count > maximum:

@@ -548,7 +548,7 @@ cases occupancy class, the budget sets (see "Local inputs" below). The other
 footprints are the budget's targets. `ACSUnitBudget`, configured by the compiler's
 `budget_options`, distributes among the targets and the claims the housing units that
 table B25024 counts in their block group, less the units of the footprints that
-already have an occupancy class, as `brails/inferers/acs_unit_budget/README.rst`
+already have an occupancy class, as `brails/inferers/acs_unit_budget/README.md`
 states. Near a mobile-home park point, it makes some footprints mobile homes. It
 converts only targets and footprints whose single-family occupancy class came from
 NSI or the join, other than claims. It converts no footprint whose occupancy class
@@ -691,7 +691,7 @@ The step runs world by world on the world's realization of `s4.1_view`.
 configured by the compiler's `sampler_options`. It draws a construction year for each
 building of a residential occupancy class that has none, from the census tables of
 the building's block group and tract, as
-`brails/inferers/acs_year_built_sampler/README.rst` states. Its fits are the log
+`brails/inferers/acs_year_built_sampler/README.md` states. Its fits are the log
 `year_fit`. The years are frozen, over the worlds, as `s4.2_residential_year`, a part
 of the `drawn` source.
 
@@ -754,7 +754,7 @@ leaves without a distribution, and it names in `trusted_building_type_assets` th
 buildings whose building type comes from the local inventory (see "Local inputs"). A
 general building type the building holds, such as NSI's building type `W`, restricts
 the draw to its structure types. The inferer's README,
-`brails/inferers/hazus_inferer_earthquake/README.rst`, states which editions of the
+`brails/inferers/hazus_inferer_earthquake/README.md`, states which editions of the
 manual its tables come from and what the draw takes where they give the building type
 no weight. A `RES3` building whose housing records in NSI are all mobile homes keeps
 the building type of its governing record, `MH` where NSI gives the code `H`, so it
@@ -1163,7 +1163,7 @@ The compilation reads a record's occupancy class, occupancy group and unit count
 together, in `s2.2_nsi_join` and `s3.3_unit_budget`, as the table below states. The
 unit budget takes a claim's units from the census counts of its block group where
 they leave units for it, and otherwise gives it units beyond the census, as the
-section "Claims" of `brails/inferers/acs_unit_budget/README.rst` states. A *minimum*
+section "Claims" of `brails/inferers/acs_unit_budget/README.md` states. A *minimum*
 is a unit count that `NumberOfUnitsIsMinimum` flags as a lower bound. A unit count
 NSI states for a footprint is one the NSI join writes from the counts that every
 housing record states, not a total it fills at the midpoint of an occupancy class.
@@ -1254,7 +1254,7 @@ Some local values act on more than their own feature:
   building so named can draw from a fallback of the inferer where neither its tables
   nor a within-type split give the building type weight, as the sections "Building
   types without weight on RES1" and "Wood at mid-rise" of
-  `brails/inferers/hazus_inferer_earthquake/README.rst` state. A story count or an
+  `brails/inferers/hazus_inferer_earthquake/README.md` state. A story count or an
   occupancy class that `s3.1_story_draw`, `s4.1_imputation` or `s4.3_pair_redraw`
   draws or copies for a building with a local building type (at `s3.1_story_draw`,
   only where the footprint holds an occupancy class of its own) is refused where the
@@ -1699,7 +1699,7 @@ The implausible pairs are those of the completed West Coast tables.
 the code, not an argument. A pair the re-draw only logs stays implausible. The
 structure type inferer still draws a type for such an asset under
 `complete_tables=True`, from the filled cells that the section "The completed West
-Coast tables" of `brails/inferers/hazus_inferer_earthquake/README.rst` describes.
+Coast tables" of `brails/inferers/hazus_inferer_earthquake/README.md` describes.
 
 A re-drawn asset keeps its other features, so a RES2 asset re-drawn to another
 occupancy class keeps the year drawn for it as RES2.

@@ -60,5 +60,5 @@ read from `BLOCK_GROUP_KEY`, where a target without a donor nearby looks for one
   residential occupancy classes here are those of `UNIT_COUNT_CLASSES`: RES1, RES2
   and RES3A to RES3F, without RES4 to RES6. It runs the donor search of
   `ObservedDonorImputer` but has the interface of an inferer, `check`, `draw` and
-  `infer`, which `brails/inferers/README.rst` describes. Described in
+  `infer`, which `brails/inferers/README.md` describes. Described in
   `residential_neighbor_year_sampler/README.md`.
