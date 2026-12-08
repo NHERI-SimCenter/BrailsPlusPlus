@@ -1402,12 +1402,12 @@ Some local values act on more than their own feature:
 - A local ``BuildingType``, the general building type (``W``, ``S``, ``C``, ``M`` or
   ``MH``), restricts the structure type draw to the structure types of that building
   type, and it is written as it is. A local structure type is never re-drawn. The
-  compiler names the buildings whose building type comes from the local inventory
-  in the structure type inferer's ``trusted_building_type_assets``; the buildings
-  whose building type comes from NSI or from a caller's footprints are not named.
-  A building so named can draw from a fallback of the inferer where neither its
-  tables nor a within-type split give the building type weight, as the sections
-  "Building types without weight on RES1" and "Wood at mid-rise" of
+  compiler names the buildings whose building type comes from the local inventory in
+  the structure type inferer's ``trusted_building_type_assets``; the buildings whose
+  building type comes from NSI or from a caller's footprints are not named. A
+  building so named can draw from a fallback of the inferer where neither its tables
+  nor a within-type split give the building type weight, as the sections "Building
+  types without weight on RES1" and "Wood at mid-rise" of
   ``brails/inferers/hazus_inferer_earthquake/README.rst`` state. A story count or an
   occupancy class that ``s3.1_story_draw``, ``s4.1_imputation`` or
   ``s4.3_pair_redraw`` draws or copies for a building with a local building type (at
@@ -1896,9 +1896,9 @@ Scope
 ~~~~~
 
 The implausible pairs are those of the completed West Coast tables.
-``IMPLAUSIBLE_PAIRS`` is a module constant, so a list for another region is
-a change to the code, not an argument. A pair the re-draw only logs stays
-implausible. The structure type inferer still draws a type for such an asset under
+``IMPLAUSIBLE_PAIRS`` is a module constant, so a list for another region is a change
+to the code, not an argument. A pair the re-draw only logs stays implausible. The
+structure type inferer still draws a type for such an asset under
 ``complete_tables=True``, from the filled cells that the section "The completed West
 Coast tables" of ``brails/inferers/hazus_inferer_earthquake/README.rst`` describes.
 

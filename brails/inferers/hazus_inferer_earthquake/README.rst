@@ -54,18 +54,16 @@ weight on them, renormalized with the rest, and the structure type
 inferer removes them at draw time where the design level bars them, as it
 does for a printed row.
 
-A cell that neither source fills combines the printed rows of its story
-band and era within each building type. This last route takes that form
-because the 7.0 edition prints its Appendix A distributions within each building
-type (the section "Within-type splits"), so that an asset whose building type is
-known draws that building type's structure types in the shares the printed rows give
-them. Cells of the
-pairs in ``IMPLAUSIBLE_PAIRS`` are filled too, so that an asset with such
-a pair still draws a type, and never serve as sources. The completed tables fill the
-cells of those pairs that the Hazus manual leaves without a distribution, which in
-the West Coast tables is every cell of every pair except the pre-1950 cell of
-``AGR1`` in the mid-rise band. ``get_west_coast_fill_routes`` states the rule in
-full.
+A cell that neither source fills combines the printed rows of its story band and era
+within each building type. This last route takes that form because the 7.0 edition
+prints its Appendix A distributions within each building type (the section
+"Within-type splits"), so that an asset whose building type is known draws that
+building type's structure types in the shares the printed rows give them. Cells of
+the pairs in ``IMPLAUSIBLE_PAIRS`` are filled too, so that an asset with such a pair
+still draws a type, and never serve as sources. The completed tables fill the cells
+of those pairs that the Hazus manual leaves without a distribution, which in the West
+Coast tables is every cell of every pair except the pre-1950 cell of ``AGR1`` in the
+mid-rise band. ``get_west_coast_fill_routes`` states the rule in full.
 
 Within-type splits
 ------------------
