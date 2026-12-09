@@ -67,5 +67,19 @@ of the footprints' bounding box. `mh_park_radius_m` is an option of the
 - The points are as current as the archive's copy of HIFLD, which the scraper does
   not check against any other source.
 
+## References
+
+The use of mobile-home parks to find mobile homes was inspired by Lochhead,
+Zsarnóczay and Deierlein (2026), who found that the National Structure Inventory and
+Hazus 6.1 undercount the mobile homes of three census blocks of Hayward, California,
+and assigned footprints to mobile homes with outlines of the HIFLD parks that they
+drew by hand. The scraper reads the points of the parks and draws no outline.
+
+M. Lochhead, Á. Zsarnóczay and G. G. Deierlein, "Exposure matters: A synthesis
+framework for high-resolution building inventory development", *International Journal
+of Disaster Risk Reduction* 139 (2026) 106148,
+[https://doi.org/10.1016/j.ijdrr.2026.106148].
+
 [Scope]: #scope
 [unit budget]: ../../inferers/acs_unit_budget/README.md
+[https://doi.org/10.1016/j.ijdrr.2026.106148]: https://doi.org/10.1016/j.ijdrr.2026.106148

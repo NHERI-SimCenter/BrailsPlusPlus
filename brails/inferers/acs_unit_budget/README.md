@@ -721,6 +721,19 @@ functions, so replacing them changes the join as well. A census table of another
 country replaces `B25024_BINS` and `MOBILE_HOME_BIN` the same way. Either change is
 made in the code, not through an argument.
 
+## References
+
+Placing housing units so that they agree with census counts was inspired by Lochhead,
+Zsarnóczay and Deierlein (2026), who estimate the unit counts of multifamily
+buildings by scaling their populations in the National Structure Inventory to the
+housing units that the 2020 census counts in their census block. The budget of this
+module differs from their estimate.
+
+M. Lochhead, Á. Zsarnóczay and G. G. Deierlein, "Exposure matters: A synthesis
+framework for high-resolution building inventory development", *International Journal
+of Disaster Risk Reduction* 139 (2026) 106148,
+[https://doi.org/10.1016/j.ijdrr.2026.106148].
+
 [The census table and the occupancy classes]: #the-census-table-and-the-occupancy-classes
 [The footprints]: #the-footprints
 [Measuring the footprints]: #measuring-the-footprints
@@ -738,3 +751,4 @@ made in the code, not through an argument.
 [The diagnostic]: #the-diagnostic
 [Possible worlds]: #possible-worlds
 [The defaults]: #the-defaults
+[https://doi.org/10.1016/j.ijdrr.2026.106148]: https://doi.org/10.1016/j.ijdrr.2026.106148

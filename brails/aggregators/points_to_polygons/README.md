@@ -524,6 +524,18 @@ distance for every record, and a caller can set another with `cap_m`.
 > unlinked: 11,117 at 15 m, 8,599 at 30 m and 6,064 at 60 m. The three caps agree
 > with the assessor's records almost equally.
 
+## References
+
+The assignment of NSI records to footprints by `NSIFootprintJoin` was inspired by the
+point-to-footprint attribution of Lochhead, Zsarnóczay and Deierlein (2026), which
+limits how far a record may move from its point and checks what a footprint can hold.
+The method of the join differs from theirs.
+
+M. Lochhead, Á. Zsarnóczay and G. G. Deierlein, "Exposure matters: A synthesis
+framework for high-resolution building inventory development", *International Journal
+of Disaster Risk Reduction* 139 (2026) 106148,
+[https://doi.org/10.1016/j.ijdrr.2026.106148].
+
 [The basic allocator]: #the-basic-allocator
 [The NSI footprint join]: #the-nsi-footprint-join
 [The occupancy class of a record]: #the-occupancy-class-of-a-record
@@ -534,3 +546,4 @@ distance for every record, and a caller can set another with `cap_m`.
 [Footprints of known use]: #footprints-of-known-use
 [Results]: #results
 [Scope]: #scope
+[https://doi.org/10.1016/j.ijdrr.2026.106148]: https://doi.org/10.1016/j.ijdrr.2026.106148

@@ -12,6 +12,15 @@ view, computed stage, source and donor. The section [Composition and
 assembly][compilers-composition-and-assembly] of that page states how a source is put
 together from frozen stages. The docstrings state what a caller passes and receives.
 
+The compiler grew out of the inventory synthesis framework of Lochhead, Zsarnóczay
+and Deierlein ([2026][lochhead-2026]). It keeps the structure of that framework: the
+sources are attributed to building footprints, disagreements between sources are
+settled by a stated order of precedence, and the gaps are filled, by imputation where
+a feature is missing for some buildings and by inference where no source states it.
+The methods of its steps differ from those of the paper, and this page states what
+the compiler does. If you use the compiler in your work, please cite the paper beside
+BRAILS++.
+
 The table gives the four classes that carry out a run, each with the file it is in
 and its sections:
 
@@ -2704,6 +2713,13 @@ inferer. When the structure type inferer in BRAILS is given a building type othe
 than `W`, `S`, `C`, `M` or `MH`, it refuses the asset as invalid and names no
 feature. The type is then not withheld, and the asset is filed as `missing_input`.
 
+## References
+
+M. Lochhead, Á. Zsarnóczay and G. G. Deierlein, "Exposure matters: A synthesis
+framework for high-resolution building inventory development", *International Journal
+of Disaster Risk Reduction* 139 (2026) 106148,
+[https://doi.org/10.1016/j.ijdrr.2026.106148].
+
 [Inputs]: #inputs
 [The inventory and its inputs]: #the-inventory-and-its-inputs
 [The imputer's settings]: #the-imputers-settings
@@ -2804,3 +2820,5 @@ feature. The type is then not withheld, and the asset is filed as `missing_input
 [census-api-key]: ../../scrapers/us_census_scrapers/README.md#the-census-api-key
 [mh-park-scraper]: ../../scrapers/mobile_home_park_scraper/README.md
 [stories-from-height]: ../../inferers/stories_from_height_inferer/README.md
+[lochhead-2026]: #references
+[https://doi.org/10.1016/j.ijdrr.2026.106148]: https://doi.org/10.1016/j.ijdrr.2026.106148

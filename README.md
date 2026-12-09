@@ -118,6 +118,10 @@ This work is based on material supported by the National Science Foundation unde
 
 Want to see who made this possible? Check out the full list of contributors [here](./contributors.md).
 
+If you contribute a module, close its README with a section "References" that lists
+the published work the module builds on. Where a module grew out of such work, its
+opening should indicate it and may ask users to cite it.
+
 ## Contact
 
 NHERI-SimCenter nheri-simcenter@berkeley.edu
