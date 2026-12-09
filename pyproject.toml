@@ -37,7 +37,7 @@ dependencies = [
     "matplotlib",
     "opencv-python",
     "geopandas~=1.0",
-    "pandas",
+    "pandas<3",
     "pillow",
     "plotly",
     "pycocotools",
