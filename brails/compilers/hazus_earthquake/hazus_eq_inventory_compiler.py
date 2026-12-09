@@ -344,7 +344,7 @@ RESERVED_LOCAL_FEATURES = (
 )
 
 # The share of a footprint's area above which the local polygons that cover it remove
-# it. The README's "Local inputs" provides more details.
+# it. The README's section "s1.1_local_join" provides more details.
 DEFAULT_LOCAL_OVERLAP_SHARE = 0.5
 
 # The footprint provider of a local polygon for which neither its record nor the
@@ -638,7 +638,7 @@ _NSI_ABOVE_MAX_REASON = (
 _PLAIN_DECIMAL = re.compile(r'[0-9]+(?:\.[0-9]+)?')
 
 # The settings the compiler gives ObservedDonorImputer, which imputer_options
-# override key by key. Their origin is described in README.md.
+# override key by key. The README's "The imputer's settings" states their record.
 DEFAULT_IMPUTER_OPTIONS: Mapping[str, object] = MappingProxyType(
     {'k': 10, 'location_scale_m': 500.0, 'area_weight': 2.0}
 )
@@ -6049,8 +6049,9 @@ class HazusEQInventoryCompiler:
         """
         Run s2.3, after the NSI join: write the story counts of heights.
 
-        The section "The run" of the README beside this module states the procedure.
-        A footprint's occupancy class is read as it was before the cuts of s2.2.
+        The section "s2.3_rank_story_counts" of the README beside this module states
+        the procedure. A footprint's occupancy class is read as it was before the
+        cuts of s2.2.
 
         Args:
             sources (_WorldSources):
@@ -6205,7 +6206,8 @@ class HazusEQInventoryCompiler:
         """
         Run s3.1_story_draw: draw a story count for every footprint without one.
 
-        The section "The run" of the README beside this module states the procedure.
+        The section "s3.1_story_draw" of the README beside this module states the
+        procedure.
 
         Args:
             logs (dict[str, pandas.DataFrame]):
@@ -6343,7 +6345,8 @@ class HazusEQInventoryCompiler:
         """
         Run s3.2_unit_cut: cut unit counts to the capacity a drawn story count gives.
 
-        The section "The run" of the README beside this module states the procedure.
+        The section "s3.2_unit_cut" of the README beside this module states the
+        procedure.
 
         Args:
             inputs (CompilerInputs):
@@ -6652,9 +6655,9 @@ class HazusEQInventoryCompiler:
         """
         Run s3.3_unit_budget: the unit budget, called once per world.
 
-        The section "The run" of the README beside this module states the procedure,
-        and the section "Local inputs" states which local records the step passes as
-        claims and which targets it names.
+        The section "s3.3_unit_budget" of the README beside this module states the
+        procedure, and the section "Local inputs" states which local records the step
+        passes as claims and which targets it names.
 
         Args:
             inputs (CompilerInputs):
@@ -7333,8 +7336,8 @@ class HazusEQInventoryCompiler:
         The targets hold, in each world, their features in that world's merged
         inventory after ``s3.3_unit_budget``, and for a target whose residential
         status the budget decided, the imputer takes that status in place of its own
-        status round. The section "The run" of the README beside this module states
-        the procedure.
+        status round. The section "s4.1_imputation" of the README beside this module
+        states the procedure.
 
         Args:
             sources (_WorldSources):
@@ -7637,7 +7640,8 @@ class HazusEQInventoryCompiler:
         """
         Run s4.2 in every world: the year built of residential buildings.
 
-        The section "The run" of the README beside this module states the procedure.
+        The section "s4.2_residential_year" of the README beside this module states
+        the procedure.
 
         Args:
             inputs (CompilerInputs):
@@ -7729,8 +7733,9 @@ class HazusEQInventoryCompiler:
 
         In ``s4.3_pair_redraw``, each world's re-draw reads that world's inventory,
         merged from the sources after ``s4.2_residential_year``, and its donors are
-        the observed donors of the view :data:`STAGE_S4_1_VIEW` in that world. The
-        section "The run" of the README beside this module states the procedure.
+        selected again in the view :data:`STAGE_S4_1_VIEW` in that world. The
+        section "s4.3_pair_redraw" of the README beside this module states the
+        procedure.
 
         Args:
             sources (_WorldSources):
@@ -7878,8 +7883,8 @@ class HazusEQInventoryCompiler:
         This runs in every world and also applies the W1 carve-out. Each world's
         draws read that world's inventory, merged from the sources after
         ``s4.3_pair_redraw``. A building excluded from the world by an earlier step,
-        which can only be ``s4.2_residential_year``, takes none. The section "The
-        run" of the README beside this module states the procedure.
+        which can only be ``s4.2_residential_year``, takes none. The section
+        "s5.1_structure" of the README beside this module states the procedure.
 
         Args:
             sources (_WorldSources):
@@ -7980,7 +7985,8 @@ class HazusEQInventoryCompiler:
         The structure type inferer receives the assets whose building type comes from
         the local inventory as ``trusted_building_type_assets``.
 
-        The section "The run" of the README beside this module states the procedure.
+        The section "s5.1_structure" of the README beside this module states the
+        procedure.
 
         Args:
             world (int):
@@ -8230,7 +8236,8 @@ class HazusEQInventoryCompiler:
         is timed in each world, and the freeze of its parts once, under its own
         label.
 
-        The section "The run" of the README beside this module states the procedure.
+        The sections "s5.2_nonresidential_year" and "s5.3_nonresidential_structure"
+        of the README beside this module state the procedure.
 
         Args:
             sources (_WorldSources):
@@ -8442,8 +8449,8 @@ class HazusEQInventoryCompiler:
         footprint with rows in ``floors`` and a positive story count is
         :func:`~brails.utils.unit_count_rules.gross_area` over its rows, which adds
         each floor of its parts once and never exceeds its plan area times its story
-        count. The section "The run" of the README beside this module states the
-        procedure.
+        count. The section "s6.2_gross_area" of the README beside this module states
+        the procedure.
 
         Args:
             world (int):
@@ -8652,8 +8659,9 @@ class HazusEQInventoryCompiler:
         Run s6.3 in one world: the value of every building.
 
         Every building of the view :data:`STAGE_S5_1_VIEW` is valued, excluded ones
-        included, at its gross area of s6.2 in the world. The section "The run" of
-        the README beside this module states the procedure.
+        included, at its gross area of s6.2 in the world. The section
+        "s6.3_replacement_cost" of the README beside this module states the
+        procedure.
 
         Args:
             world (int):
