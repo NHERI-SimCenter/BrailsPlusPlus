@@ -612,10 +612,17 @@ class PyncodaHousingUnitAllocator:
         assignment process using the pyncoda workflow.
 
         Returns:
-            None: The function modifies the bound `AssetInventory` object in-place.
+            None: The function links a `HousingUnitInventory` to the bound
+            `AssetInventory` in place. Where no building is valid or no housing unit
+            is assigned, it prints a message and links none.
 
         Raises:
-            FileNotFoundError: If required files are not found.
+            FileNotFoundError: If the FIPS or state abbreviation lookup file is not
+                found.
+            ValueError: If no census tract is found for the buildings.
+            RuntimeError: If pyncoda raises an `OSError`, `ValueError`, `TypeError`
+                or `KeyError`, which is its cause. Under pandas 3 or later, the
+                message adds that the pyncoda fork does not support pandas 3.
         """
         output_dir = Path(self.work_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -693,8 +700,13 @@ class PyncodaHousingUnitAllocator:
             )
             assigned_housing_units = workflow.process_communities()
         except (OSError, ValueError, TypeError, KeyError, FileNotFoundError) as e:
-            print(f'An error occurred while running pyncoda: {e}')
-            return
+            msg = f'An error occurred while running pyncoda: {e}'
+            if int(pd.__version__.split('.')[0]) >= 3:  # noqa: PLR2004
+                msg += (
+                    '. The pyncoda fork, simcenter-pyncoda-fork, does not support '
+                    'pandas 3, and this allocator needs pandas below 3.'
+                )
+            raise RuntimeError(msg) from e
 
         # Validate pyncoda output columns
         self._validate_pyncoda_output(assigned_housing_units)
