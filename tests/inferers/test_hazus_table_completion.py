@@ -440,7 +440,10 @@ def _assert_matches_stored(routes: dict, rows: dict, stored: dict) -> None:
     for key, (route, source, kept_mass) in routes.items():
         stored_route, stored_source, stored_kept_mass = stored['fill_routes'][key]
         assert (route, source) == (stored_route, stored_source), key
-        assert kept_mass == pytest.approx(stored_kept_mass, rel=STORED_REL_TOL), key
+        # A route without a kept mass stores None, which approx does not take.
+        if stored_kept_mass is not None:
+            stored_kept_mass = pytest.approx(stored_kept_mass, rel=STORED_REL_TOL)
+        assert kept_mass == stored_kept_mass, key
     assert rows.keys() == stored['filled_rows'].keys()
     for key, row in rows.items():
         expected = stored['filled_rows'][key]
