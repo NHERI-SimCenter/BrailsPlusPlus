@@ -43,6 +43,12 @@ California, and of Clatsop County, Oregon; everywhere else, the rest of the West
 Coast region included, it is not benchmarked. The section "Scope" of its
 README states the limits.
 
+Inventories compiled with BRAILS++ are published on Zenodo: the hybrid 
+inventories that are complete and ready to be used in simulations,
+[doi:10.5281/zenodo.24994898](https://doi.org/10.5281/zenodo.24994898), and the
+local inventories they take their local values from,
+[doi:10.5281/zenodo.24995299](https://doi.org/10.5281/zenodo.24995299).
+
 Two notebooks in `examples/hazus_eq_compiler/` show how to compile an inventory and
 how to prepare one for R2D. The compiler is documented in README files beside the code. Start with
 [`brails/compilers/README.md`](brails/compilers/README.md), which defines the terms

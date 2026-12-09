@@ -350,7 +350,11 @@ A local inventory, `CompilerInputs.local`, holds values known locally, in one
 possible world. The subsections [Records by id and by polygon], [Features and their
 values] and [The checks] state how the records of a local inventory are read, what
 they may hold and what `compile` checks. Those from [Precedence and its exceptions]
-to [Limits] state what the compilation does with their values.
+to [Limits] state what the compilation does with their values. The local inventories
+of the San Francisco Bay Area and Clatsop County are published on Zenodo,
+[https://doi.org/10.5281/zenodo.24995299], and the hybrid inventories
+compiled with them are also available publicly,
+[https://doi.org/10.5281/zenodo.24994898].
 
 #### Records by id and by polygon
 
@@ -2821,4 +2825,6 @@ of Disaster Risk Reduction* 139 (2026) 106148,
 [mh-park-scraper]: ../../scrapers/mobile_home_park_scraper/README.md
 [stories-from-height]: ../../inferers/stories_from_height_inferer/README.md
 [lochhead-2026]: #references
+[https://doi.org/10.5281/zenodo.24995299]: https://doi.org/10.5281/zenodo.24995299
+[https://doi.org/10.5281/zenodo.24994898]: https://doi.org/10.5281/zenodo.24994898
 [https://doi.org/10.1016/j.ijdrr.2026.106148]: https://doi.org/10.1016/j.ijdrr.2026.106148
